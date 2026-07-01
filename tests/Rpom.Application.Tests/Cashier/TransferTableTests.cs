@@ -5,6 +5,7 @@ using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Cashier.AcquireTableLock;
@@ -185,7 +186,7 @@ public sealed class TransferTableTests : IAsyncLifetime
     }
 
     private async Task Send(long ticketId) =>
-        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
     private AddCartItem.Handler Add() => new(

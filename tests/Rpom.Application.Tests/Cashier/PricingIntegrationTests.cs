@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -282,7 +283,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         var a = await AddItem(ticket, _phoId, 2);
         var b = await AddItem(ticket, _cocaId, 1);
 
-        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticket, new List<long> { a.Value.CartItemId }), CancellationToken.None);
         send.IsSuccess.Should().BeTrue();
 
@@ -481,7 +482,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
     private Task<Result<SendOrder.Response>> Send(long ticketId)
     {
-        return new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+        return new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
     }
 

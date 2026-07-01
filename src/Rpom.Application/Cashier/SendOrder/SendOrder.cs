@@ -3,6 +3,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -40,7 +41,8 @@ public static class SendOrder
         IDateTimeProvider clock,
         ITableOperationGuard guard,
         ITicketRecomputeService ticketRecompute,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        IPrintJobEnqueuer printEnqueuer) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -240,6 +242,14 @@ public static class SendOrder
                     Summary = $"Refund {Math.Abs(c.Quantity)} x {c.ItemName} (ticket {ticket.Id})"
                 });
             }
+            await db.SaveChangesAsync(ct);
+
+            // Enqueue kitchen print jobs for the items just sent (BEP).
+            var sentOrderItemIds = await db.OrderItems
+                .Where(oi => oi.OrderId == order.Id)
+                .Select(oi => oi.Id)
+                .ToListAsync(ct);
+            await printEnqueuer.EnqueueKitchenJobsAsync(sentOrderItemIds, ct);
             await db.SaveChangesAsync(ct);
 
             await ticketRecompute.RecomputeAsync(ticket.Id, ct);
