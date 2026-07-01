@@ -303,9 +303,6 @@ public static class PrintJobErrors
     public static readonly Error ConfigMissing = Error.Conflict(
         "PrintJob.ConfigMissing", "Chưa cấu hình máy in cho loại in này.");
 
-    public static readonly Error NoOpenCashDrawer = Error.Conflict(
-        "PrintJob.NoOpenCashDrawer", "Quầy chưa mở ca tiền mặt nên không xác định được quầy in.");
-
     public static readonly Error InvalidPrintType = Error.Failure(
         "PrintJob.InvalidPrintType", "Loại in không hợp lệ.");
 
@@ -658,11 +655,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
-using Rpom.Application.Abstraction.User;
 using Rpom.Application.Printing.EnqueuePrintJob;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Restaurant;
-using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
 using Testcontainers.PostgreSql;
 
@@ -674,6 +669,7 @@ public sealed class EnqueuePrintJobTests : IAsyncLifetime
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
     private ApplicationDbContext _ctx = null!;
     private int _counterId;
+    private long _ticketId;
 
     public async Task InitializeAsync()
     {
@@ -692,21 +688,29 @@ public sealed class EnqueuePrintJobTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
         _counterId = counter.Id;
 
-        // open cash drawer for staff 42 at the counter so the handler can resolve scope.
-        // NOTE: fill required CashDrawerSession fields — ShiftId, OpeningCash, OpenedAt,
-        // CreatedAt, UpdatedAt (see CashDrawerSession.cs). ShiftId needs a seeded Shift row.
-        _ctx.CashDrawerSessions.Add(new CashDrawerSession
-        {
-            CounterId = _counterId,
-            OpenedByStaffAccountId = 42,
-            Status = CashDrawerStatus.Open
-        });
+        // Seed a Ticket at the counter — the handler derives CounterId from it.
+        // NOTE: Ticket has several NOT NULL FKs (TableId, AreaId, CounterId,
+        // CashDrawerSessionId, ShiftId). Seed the minimal graph: Area → Table, Shift,
+        // CashDrawerSession, then the Ticket. Inspect Ticket.cs / OpenTicket.cs for the
+        // exact required fields. Store the created id into _ticketId.
+        _ticketId = await SeedTicketAsync(_counterId);
+
         _ctx.PrintConfigs.Add(new PrintConfig
         {
             CounterId = _counterId, PrintType = PrintType.TamTinh,
             PrinterName = "EPSON_A", UpdatedAt = DateTime.UtcNow
         });
         await _ctx.SaveChangesAsync();
+    }
+
+    /// <summary>Seeds the minimal FK graph for one OPEN ticket at the counter; returns its id.</summary>
+    private async Task<long> SeedTicketAsync(int counterId)
+    {
+        // Implementer: build Area (CounterId), Table (AreaId), Shift, CashDrawerSession,
+        // then Ticket { TableId, AreaId, CounterId, CashDrawerSessionId, ShiftId, Code,
+        // Status = TicketStatus.Open, OpenedAt, CreatedAt, UpdatedAt, GuestCount }.
+        // Save and return ticket.Id.
+        throw new NotImplementedException("seed ticket graph");
     }
 
     public async Task DisposeAsync()
@@ -722,19 +726,12 @@ public sealed class EnqueuePrintJobTests : IAsyncLifetime
         return c;
     }
 
-    private static ICurrentStaff Staff()
-    {
-        var s = Substitute.For<ICurrentStaff>();
-        s.StaffAccountId.Returns(42);
-        return s;
-    }
-
     [Fact]
-    public async Task TamTinh_resolves_printer_from_config_and_enqueues_pending()
+    public async Task TamTinh_resolves_printer_from_ticket_counter_and_enqueues_pending()
     {
-        var handler = new EnqueuePrintJob.Handler(_ctx, Staff(), Clock());
+        var handler = new EnqueuePrintJob.Handler(_ctx, Clock());
         var result = await handler.Handle(
-            new EnqueuePrintJob.Command(PrintType.TamTinh, PrintEntityType.Ticket, 123),
+            new EnqueuePrintJob.Command(PrintType.TamTinh, PrintEntityType.Ticket, _ticketId),
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -748,18 +745,31 @@ public sealed class EnqueuePrintJobTests : IAsyncLifetime
     [Fact]
     public async Task Missing_config_returns_ConfigMissing()
     {
-        var handler = new EnqueuePrintJob.Handler(_ctx, Staff(), Clock());
+        // Only TAM_TINH is configured; KET_THUC has no config → ConfigMissing.
+        var handler = new EnqueuePrintJob.Handler(_ctx, Clock());
         var result = await handler.Handle(
-            new EnqueuePrintJob.Command(PrintType.KetThuc, PrintEntityType.Ticket, 123),
+            new EnqueuePrintJob.Command(PrintType.KetThuc, PrintEntityType.Ticket, _ticketId),
             CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
         result.Error.Should().Be(PrintJobErrors.ConfigMissing);
     }
+
+    [Fact]
+    public async Task Unknown_ticket_returns_EntityNotFound()
+    {
+        var handler = new EnqueuePrintJob.Handler(_ctx, Clock());
+        var result = await handler.Handle(
+            new EnqueuePrintJob.Command(PrintType.TamTinh, PrintEntityType.Ticket, 999999),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(PrintJobErrors.EntityNotFound);
+    }
 }
 ```
 
-> `ICurrentStaff` does NOT expose `CounterId` (only `StaffAccountId`, `Username`, `KitchenStationId`). The handler resolves the counter from the caller's OPEN `CashDrawerSession` (`OpenedByStaffAccountId == StaffAccountId && Status == OPEN`) — same source-of-truth as `OpenTicket`. Fill the `CashDrawerSession` seed with the non-null fields its schema requires (inspect `CashDrawerSession.cs`: `ShiftId`, `OpeningCash`, `OpenedAt`, `CreatedAt`, `UpdatedAt`; `ShiftId` needs a seeded `Shift`).
+> The counter is derived server-side from `Ticket.CounterId` (denormalized on the ticket) — authoritative, not FE-supplied, and needs no cash-drawer lookup. The handler therefore does NOT depend on `ICurrentStaff`. Add a `private long _ticketId;` field to the test class.
 
 - [ ] **Step 2: Run test — verify it fails to compile**
 
@@ -774,17 +784,15 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
-using Rpom.Application.Abstraction.User;
 using Rpom.Domain.Common;
 using Rpom.Domain.Operations;
-using Rpom.Domain.Sales.CashDrawer;
 
 namespace Rpom.Application.Printing.EnqueuePrintJob;
 
 /// <summary>
-///     Cashier-facing enqueue for TAM_TINH / KET_THUC. Resolves the counter from the
-///     staff's OPEN cash drawer, looks up the PrintConfig printer for the type, and
-///     inserts a PENDING PrintJob. Does NOT close the ticket — the "In kết thúc"
+///     Cashier-facing enqueue for TAM_TINH / KET_THUC. Derives the counter from the
+///     target Ticket (Ticket.CounterId), looks up the PrintConfig printer for the type,
+///     and inserts a PENDING PrintJob. Does NOT close the ticket — the "In kết thúc"
 ///     endpoint runs CloseTicket first, then calls this.
 /// </summary>
 public static class EnqueuePrintJob
@@ -796,7 +804,6 @@ public static class EnqueuePrintJob
 
     internal sealed class Handler(
         IDbContext db,
-        ICurrentStaff currentStaff,
         IDateTimeProvider clock) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
@@ -807,15 +814,16 @@ public static class EnqueuePrintJob
                 return Result.Failure<Response>(PrintJobErrors.InvalidPrintType);
             }
 
-            // Resolve the counter from the caller's OPEN cash drawer session.
-            int? counterId = await db.CashDrawerSessions
-                .Where(d => d.Status == CashDrawerStatus.Open
-                            && d.OpenedByStaffAccountId == currentStaff.StaffAccountId)
-                .Select(d => (int?)d.CounterId)
+            // Counter is derived server-side from the ticket itself (Ticket.CounterId is
+            // denormalized). TAM_TINH/KET_THUC always target a TICKET, so EntityId == ticketId.
+            // Authoritative (not FE-supplied) and needs no cash-drawer lookup.
+            int? counterId = await db.Tickets
+                .Where(t => t.Id == request.EntityId)
+                .Select(t => (int?)t.CounterId)
                 .FirstOrDefaultAsync(ct);
             if (counterId is null)
             {
-                return Result.Failure<Response>(PrintJobErrors.NoOpenCashDrawer);
+                return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
             }
 
             string? printerName = await db.PrintConfigs
