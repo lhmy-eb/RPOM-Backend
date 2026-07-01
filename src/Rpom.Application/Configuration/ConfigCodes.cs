@@ -31,6 +31,9 @@ public static class ConfigCodes
     // ============ Printing ============
     public const string KdsPrintCopiesDefault = "printer.copies_default";
 
+    /// <summary>BOOL — true: auto-create KET_THUC print job + close ticket once fully paid; false: cashier must click "In kết thúc".</summary>
+    public const string PrintAutoCloseAfterPayment = "print.auto_close_after_payment";
+
     // ============ Table operation lock ============
     public const string TableLockTtlSeconds = "table.lock_ttl_seconds";
 

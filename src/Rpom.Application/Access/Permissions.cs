@@ -73,6 +73,17 @@ public static class Permissions
     public const string CashierViewTicket = "ticket:view_cashier";
     public const string CashierViewMenu = "menu:view_cashier";
 
+    // ============ Printing ============
+    /// <summary>Cashier triggers a print (tạm tính / kết thúc) + manages print config.</summary>
+    public const string PrintTrigger = "print:trigger";
+    public const string PrintConfigManage = "print:config_manage";
+
+    /// <summary>ERP manages .repx templates.</summary>
+    public const string PrintTemplateManage = "print:template_manage";
+
+    /// <summary>Print Service service-account scope (poll jobs, post status, sync, register).</summary>
+    public const string PrintServiceAccess = "print:service_access";
+
     // ============ Reporting — Manager/Owner ============
     public const string ReportRevenue = "report:revenue";
     public const string ReportShift = "report:shift";

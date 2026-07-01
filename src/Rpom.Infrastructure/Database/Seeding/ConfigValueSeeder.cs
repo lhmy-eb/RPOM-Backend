@@ -48,6 +48,8 @@ public sealed class ConfigValueSeeder(
 
             // ----- Printing -----
             (ConfigCodes.KdsPrintCopiesDefault, "1", ConfigValueType.Number, "Số bản in mặc định cho printer"),
+            (ConfigCodes.PrintAutoCloseAfterPayment, "false", ConfigValueType.Bool,
+                "Auto tạo lệnh in KET_THUC + close ticket sau khi thanh toán đủ; false = cashier tự click In kết thúc"),
 
             // ----- Table operation lock -----
             (ConfigCodes.TableLockTtlSeconds, "60", ConfigValueType.Number,
