@@ -1,22 +1,56 @@
 # Rpom Backend — Changelog
 
-Branch: `feature/reservation`
+Branch: `feature/cashier-pricing`
 
 ---
 
-## 1. Infrastructure
+## 1. Print Backend (2026-07-01)
 
-### 1.1 Transaction Pipeline (ACID)
+### 1.1 New Tables
+- `print_jobs` — job queue consumed by the Print Service (polling + status update).
+- `print_configs` — printer/auto-print configuration per counter/station.
+- `print_templates` — .repx template catalog managed via ERP.
+
+### 1.2 New Endpoints
+| Area | Route | Permission |
+|---|---|---|
+| Print Service (internal) | `POST /api/print/jobs/poll` | `print:service_access` |
+| Print Service (internal) | `POST /api/print/jobs/{id}/status` | `print:service_access` |
+| Print Service (internal) | `POST /api/print/printers/sync` | `print:service_access` |
+| Print Service (internal) | `POST /api/print/printers/register` | `print:service_access` |
+| Cashier | `GET/PUT /api/cashier/printers` | `print:config_manage` |
+| Cashier | `GET/PUT /api/cashier/print-config` | `print:config_manage` |
+| ERP | `GET/POST/PUT/DELETE /api/erp/print-templates` | `print:template_manage` |
+
+### 1.3 Triggers
+- **SendOrder** → enqueue BEP (kitchen) print job for each kitchen station that has items in the order.
+- **CloseTicket** (`POST /api/cashier/tickets/{id}/payment`) → enqueue KET_THUC (bill) print job. Auto-print configurable via `print.auto_close_after_payment` system config (default `true`).
+
+### 1.4 New Permissions
+| Code | Group | Assigned To |
+|---|---|---|
+| `print:trigger` | Cashier | Cashier role |
+| `print:config_manage` | Cashier | Cashier role |
+| `print:template_manage` | MasterData | Owner role (via `allPermissions`) |
+| `print:service_access` | Access | Owner role (internal service account only) |
+
+Seeded in `AccessSeeder` + granted to demo Cashier accounts in `CashierDemoSeeder`.
+
+---
+
+## 2. Infrastructure
+
+### 2.1 Transaction Pipeline (ACID)
 - **File**: `src/Rpom.Application/Abstraction/Behaviors/TransactionPipelineBehavior.cs`
 - Mọi `IBaseCommand` handler được auto-wrap trong DB transaction qua `CreateExecutionStrategy` (tương thích Npgsql EnableRetryOnFailure).
 - Handler gọi `SaveChangesAsync` nhiều lần → tất cả atomic (all-or-nothing).
 
-### 1.2 ConcurrencyVersionInterceptor
+### 2.2 ConcurrencyVersionInterceptor
 - **File**: `src/Rpom.Infrastructure/Database/ConcurrencyVersionInterceptor.cs`
 - `SaveChangesInterceptor`: auto-increment `Version` trên mọi Modified entity.
 - `ExceptionHandlingPipelineBehavior` catch `DbUpdateConcurrencyException` → 409.
 
-### 1.3 GetMenu — Ancestor Categories
+### 2.3 GetMenu — Ancestor Categories
 - **File**: `src/Rpom.Application/Cashier/GetMenu/GetMenu.cs:137-147`
 - Sau khi filter visible categories, extract ancestor IDs từ `Path` của mỗi category.
 - Include các ancestor còn thiếu vào response để FE build được drill-down tree.

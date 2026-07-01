@@ -123,6 +123,8 @@ public sealed class CashierDemoSeeder(
                 Permissions.CashDrawerClose,
                 Permissions.PaymentCash,
                 Permissions.PaymentQr,
+                Permissions.PrintTrigger,
+                Permissions.PrintConfigManage,
                 Permissions.TicketClose,
             },
             [Roles.OrderStaff] = new[]

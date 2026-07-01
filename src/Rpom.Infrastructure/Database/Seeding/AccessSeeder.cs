@@ -147,6 +147,11 @@ public sealed class AccessSeeder(
             (Permissions.PermissionAssign, "Assign permissions to accounts", PermissionGroups.Access),
             (Permissions.PageAccessAssign, "Assign page access to accounts", PermissionGroups.Access),
 
+            (Permissions.PrintTrigger, "Trigger print jobs", PermissionGroups.Cashier),
+            (Permissions.PrintConfigManage, "Manage printer/auto-print configuration", PermissionGroups.Cashier),
+            (Permissions.PrintTemplateManage, "Manage print templates (.repx)", PermissionGroups.MasterData),
+            (Permissions.PrintServiceAccess, "Print service internal API access", PermissionGroups.Access),
+
             (Permissions.ConfigView, "View configuration values", PermissionGroups.Access),
             (Permissions.ConfigManage, "Update configuration values", PermissionGroups.Access),
             (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access)
