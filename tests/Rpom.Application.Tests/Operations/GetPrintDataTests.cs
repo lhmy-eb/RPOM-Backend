@@ -1,0 +1,384 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Rpom.Application.Printing.GetPrintData;
+using Rpom.Domain.Access;
+using Rpom.Domain.Configuration;
+using Rpom.Domain.Menu;
+using Rpom.Domain.Operations;
+using Rpom.Domain.Restaurant;
+using Rpom.Domain.Sales;
+using Rpom.Domain.Sales.CashDrawer;
+using Rpom.Infrastructure.Database;
+using Testcontainers.PostgreSql;
+
+namespace Rpom.Application.Tests.Operations;
+
+public sealed class GetPrintDataTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _db =
+        new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
+    private ApplicationDbContext _ctx = null!;
+    private static readonly DateTime BaseTime = new(2026, 6, 30, 10, 0, 0, DateTimeKind.Utc);
+
+    // Seeded FK graph
+    private long _ticketId;
+    private long _orderItemId;
+    private int _counterId;
+    private int _areaId;
+    private int _tableId;
+    private int _shiftId;
+    private int _staffId;
+    private int _itemId;
+    private int _uomId;
+
+    public async Task InitializeAsync()
+    {
+        await _db.StartAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(_db.GetConnectionString(),
+                o => o.MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default).UseVector())
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        _ctx = new ApplicationDbContext(options);
+        await _ctx.Database.MigrateAsync();
+
+        await SeedMinimalGraphAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _ctx.DisposeAsync();
+        await _db.DisposeAsync();
+    }
+
+    private async Task SeedMinimalGraphAsync()
+    {
+        // Restaurant hierarchy
+        var counter = new Counter
+        {
+            Name = "Quay A", DisplayOrder = 1, IsActive = true,
+            CreatedAt = BaseTime, UpdatedAt = BaseTime
+        };
+        var area = new Area
+        {
+            Counter = counter,
+            Name = "Tang 1",
+            DisplayOrder = 1,
+            IsActive = true,
+            ServiceChargePercent = 5m,
+            ServiceChargeVatPercent = 8m,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime
+        };
+        var table = new Table
+        {
+            Area = area,
+            Code = "T01",
+            SeatCount = 4,
+            Status = TableStatus.Available,
+            IsActive = true,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime
+        };
+
+        // Access
+        var role = new Role
+        {
+            Code = "CASHIER", Name = "Thu ngan",
+            IsSystemRole = true, IsActive = true,
+            CreatedAt = BaseTime, UpdatedAt = BaseTime
+        };
+        var staff = new StaffAccount
+        {
+            Role = role,
+            Username = "cashier1",
+            PasswordHash = "hash",
+            FullName = "Nguyen Van A",
+            IsActive = true,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime
+        };
+
+        // Shift + CashDrawerSession
+        var shift = new Shift
+        {
+            Code = "S_MORNING", Name = "Ca sang",
+            BeginTime = new TimeOnly(6, 0), EndTime = new TimeOnly(14, 0),
+            IsActive = true,
+            CreatedAt = BaseTime, UpdatedAt = BaseTime
+        };
+        var drawer = new CashDrawerSession
+        {
+            Counter = counter,
+            Shift = shift,
+            OpenedByStaff = staff,
+            OpenedAt = BaseTime,
+            OpeningCash = 1000000m,
+            Status = CashDrawerStatus.Open,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime
+        };
+
+        // Item + Uom for TicketItemSum
+        var uom = new Uom
+        {
+            Code = "cai", Name = "Cai", IsActive = true,
+            CreatedAt = BaseTime, UpdatedAt = BaseTime
+        };
+        var item = new Item
+        {
+            Code = "BIA01", Name = "Bia Saigon",
+            BaseUom = uom,
+            VatPercent = 10m,
+            IsStockable = false,
+            IsActive = true,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime
+        };
+
+        // Ticket — place counter/area/shift refs after saves
+        _ctx.AddRange(counter, area, table, role, staff, shift, drawer, uom, item);
+        await _ctx.SaveChangesAsync();
+
+        _counterId = counter.Id;
+        _areaId = area.Id;
+        _tableId = table.Id;
+        _shiftId = shift.Id;
+        _staffId = staff.Id;
+        _itemId = item.Id;
+        _uomId = uom.Id;
+
+        var ticket = new Ticket
+        {
+            Code = "T-2026-001",
+            TableId = _tableId,
+            AreaId = _areaId,
+            CounterId = _counterId,
+            ShiftId = _shiftId,
+            CashDrawerSessionId = drawer.Id,
+            GuestCount = 3,
+            WaiterStaffId = _staffId,
+            Status = TicketStatus.Open,
+            OpenedAt = BaseTime,
+            Subtotal = 150000m,
+            DiscountAmount = 5000m,
+            ServiceChargeAmount = 7200m,
+            VatAmount = 14220m,
+            TotalAmount = 166420m,
+            RoundingAdjustment = 0m,
+            PaidAmount = 0m,
+            ChangeAmount = 0m,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime,
+            Version = 1
+        };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+        _ticketId = ticket.Id;
+
+        // TicketItemSum
+        var itemSum = new TicketItemSum
+        {
+            TicketId = _ticketId,
+            ItemId = _itemId,
+            ItemCode = item.Code,
+            ItemName = item.Name,
+            UomId = _uomId,
+            UomCode = uom.Code,
+            UomName = uom.Name,
+            UnitPrice = 50000m,
+            TotalQuantity = 3,
+            TotalLineSubtotal = 150000m,
+            TotalDiscount = 5000m,
+            TotalServiceCharge = 7200m,
+            TotalVat = 14220m,
+            TotalAmount = 166420m,
+            DisplayOrder = 1,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime
+        };
+
+        // ConfigValues — shop info
+        var configs = new List<ConfigValue>
+        {
+            new() { Code = "restaurant.name", Value = "Nha Hang ABC", ValueType = "TEXT",
+                UpdatedAt = BaseTime },
+            new() { Code = "restaurant.address", Value = "123 Duong A, Q1", ValueType = "TEXT",
+                UpdatedAt = BaseTime },
+            new() { Code = "restaurant.phone", Value = "0123456789", ValueType = "TEXT",
+                UpdatedAt = BaseTime },
+            new() { Code = "restaurant.tax_code", Value = "1234567890", ValueType = "TEXT",
+                UpdatedAt = BaseTime }
+        };
+
+        _ctx.AddRange(configs);
+        _ctx.Add(itemSum);
+        await _ctx.SaveChangesAsync();
+    }
+
+    private async Task SeedBepDataAsync()
+    {
+        // KitchenStation + Order + OrderItem for BEP test
+        var station = new KitchenStation
+        {
+            Code = "BN", Name = "Bep Nong", IsActive = true,
+            CreatedAt = BaseTime, UpdatedAt = BaseTime
+        };
+        _ctx.KitchenStations.Add(station);
+        await _ctx.SaveChangesAsync();
+
+        var order = new Order
+        {
+            TicketId = _ticketId,
+            OrderNumber = 1,
+            Status = OrderStatus.Sent,
+            SentAt = BaseTime,
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime,
+            Version = 1
+        };
+        _ctx.Orders.Add(order);
+        await _ctx.SaveChangesAsync();
+
+        var orderItem = new OrderItem
+        {
+            OrderId = order.Id,
+            TicketId = _ticketId,
+            ItemId = _itemId,
+            ItemCode = "BIA01",
+            ItemName = "Bia Saigon",
+            UomId = _uomId,
+            UomCode = "cai",
+            UomName = "Cai",
+            Quantity = 2,
+            UnitPrice = 50000m,
+            LineSubtotal = 100000m,
+            LineTotal = 100000m,
+            Status = OrderItemStatus.Pending,
+            SentAt = BaseTime,
+            KitchenStationId = station.Id,
+            Notes = "Khong da",
+            CreatedAt = BaseTime,
+            UpdatedAt = BaseTime,
+            Version = 1
+        };
+        _ctx.OrderItems.Add(orderItem);
+        await _ctx.SaveChangesAsync();
+        _orderItemId = orderItem.Id;
+    }
+
+    // ─────────── TAM_TINH test ───────────
+
+    [Fact]
+    public async Task TamTinh_returns_ticket_header_and_items()
+    {
+        var handler = new GetPrintData.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.TamTinh, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        // Shop
+        result.Value.Shop.Name.Should().Be("Nha Hang ABC");
+        result.Value.Shop.Address.Should().Be("123 Duong A, Q1");
+        result.Value.Shop.Phone.Should().Be("0123456789");
+        result.Value.Shop.TaxCode.Should().Be("1234567890");
+
+        // Ticket — header level
+        result.Value.Ticket.Should().NotBeNull();
+        result.Value.Ticket!.Code.Should().Be("T-2026-001");
+        result.Value.Ticket.TableCode.Should().Be("T01");
+        result.Value.Ticket.AreaName.Should().Be("Tang 1");
+        result.Value.Ticket.GuestCount.Should().Be(3);
+        result.Value.Ticket.OpenedAt.Should().Be(BaseTime);
+        result.Value.Ticket.WaiterName.Should().Be("Nguyen Van A");
+        result.Value.Ticket.Subtotal.Should().Be(150000m);
+        result.Value.Ticket.DiscountAmount.Should().Be(5000m);
+        result.Value.Ticket.ServiceChargeAmount.Should().Be(7200m);
+        result.Value.Ticket.VatAmount.Should().Be(14220m);
+        result.Value.Ticket.TotalAmount.Should().Be(166420m);
+        result.Value.Ticket.RoundingAdjustment.Should().Be(0m);
+        result.Value.Ticket.PaidAmount.Should().Be(0m);
+        result.Value.Ticket.ChangeAmount.Should().Be(0m);
+
+        // Items — from TicketItemSum
+        result.Value.Items.Should().NotBeNull();
+        result.Value.Items.Should().ContainSingle();
+        var line = result.Value.Items![0];
+        line.ItemName.Should().Be("Bia Saigon");
+        line.Quantity.Should().Be(3);
+        line.UomCode.Should().Be("cai");
+        line.UnitPrice.Should().Be(50000m);
+        line.TotalAmount.Should().Be(166420m);
+        line.DisplayOrder.Should().Be(1);
+
+        // BEP-specific fields should be empty
+        result.Value.Order.Should().BeNull();
+        result.Value.Payments.Should().BeNull();
+    }
+
+    // ─────────── BEP test ───────────
+
+    [Fact]
+    public async Task Bep_order_item_returns_shop_order_and_item()
+    {
+        await SeedBepDataAsync();
+
+        var handler = new GetPrintData.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.Bep, PrintEntityType.OrderItem, _orderItemId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        // Shop
+        result.Value.Shop.Name.Should().Be("Nha Hang ABC");
+
+        // Order
+        result.Value.Order.Should().NotBeNull();
+        result.Value.Order!.OrderNumber.Should().Be(1);
+        result.Value.Order.SentAt.Should().Be(BaseTime);
+        result.Value.Order.TicketCode.Should().Be("T-2026-001");
+        result.Value.Order.TableCode.Should().Be("T01");
+        result.Value.Order.AreaName.Should().Be("Tang 1");
+
+        // Items
+        result.Value.Items.Should().NotBeNull();
+        result.Value.Items.Should().ContainSingle();
+        var line = result.Value.Items![0];
+        line.ItemName.Should().Be("Bia Saigon");
+        line.Quantity.Should().Be(2);
+        line.UomCode.Should().Be("cai");
+        line.Notes.Should().Be("Khong da");
+
+        // TAM_TINH-specific fields should be empty
+        result.Value.Ticket.Should().BeNull();
+        result.Value.Payments.Should().BeNull();
+    }
+
+    // ─────────── Entity not found ───────────
+
+    [Fact]
+    public async Task EntityNotFound_returns_404()
+    {
+        var handler = new GetPrintData.Handler(_ctx);
+
+        // Non-existent ticket
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.TamTinh, PrintEntityType.Ticket, 99999),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be(PrintJobErrors.EntityNotFound.Code);
+
+        // Non-existent order item
+        var result2 = await handler.Handle(
+            new GetPrintData.Query(PrintType.Bep, PrintEntityType.OrderItem, 99999),
+            CancellationToken.None);
+
+        result2.IsFailure.Should().BeTrue();
+        result2.Error.Code.Should().Be(PrintJobErrors.EntityNotFound.Code);
+    }
+}
