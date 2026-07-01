@@ -2391,6 +2391,198 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.ToTable("pos_terminals", "public");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintConfig", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CounterId")
+                        .HasColumnType("integer")
+                        .HasColumnName("counter_id");
+
+                    b.Property<int?>("KitchenStationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("kitchen_station_id");
+
+                    b.Property<string>("PrintType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("print_type");
+
+                    b.Property<string>("PrinterName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("printer_name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_print_configs");
+
+                    b.HasIndex("CounterId", "PrintType")
+                        .IsUnique()
+                        .HasDatabaseName("ux_print_config_counter_type")
+                        .HasFilter("counter_id IS NOT NULL");
+
+                    b.HasIndex("KitchenStationId", "PrintType")
+                        .IsUnique()
+                        .HasDatabaseName("ux_print_config_kitchen_type")
+                        .HasFilter("kitchen_station_id IS NOT NULL");
+
+                    b.ToTable("print_configs", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_print_config_scope", "(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_print_config_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintJob", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int?>("CounterId")
+                        .HasColumnType("integer")
+                        .HasColumnName("counter_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("EntityId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error_message");
+
+                    b.Property<int?>("KitchenStationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("kitchen_station_id");
+
+                    b.Property<string>("PrintType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("print_type");
+
+                    b.Property<DateTime?>("PrintedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("printed_at");
+
+                    b.Property<string>("PrinterName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("printer_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_print_jobs");
+
+                    b.HasIndex("CounterId")
+                        .HasDatabaseName("ix_print_jobs_counter_id");
+
+                    b.HasIndex("KitchenStationId")
+                        .HasDatabaseName("ix_print_jobs_kitchen_station_id");
+
+                    b.HasIndex("Status", "CounterId", "CreatedAt")
+                        .HasDatabaseName("ix_print_job_poll_counter");
+
+                    b.HasIndex("Status", "KitchenStationId", "CreatedAt")
+                        .HasDatabaseName("ix_print_job_poll_kitchen");
+
+                    b.ToTable("print_jobs", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_print_job_scope", "(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_print_job_status", "status IN ('PENDING', 'PRINTED', 'FAILED')");
+
+                            t.HasCheckConstraint("ck_print_job_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintTemplate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<byte[]>("FileContent")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("file_content");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PrintType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("print_type");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_print_templates");
+
+                    b.HasIndex("PrintType")
+                        .IsUnique()
+                        .HasDatabaseName("ix_print_templates_print_type");
+
+                    b.ToTable("print_templates", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_print_template_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                        });
+                });
+
             modelBuilder.Entity("Rpom.Domain.Operations.Printer", b =>
                 {
                     b.Property<int>("Id")
@@ -5587,6 +5779,44 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasConstraintName("fk_pos_terminals_counters_counter_id");
 
                     b.Navigation("Counter");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintConfig", b =>
+                {
+                    b.HasOne("Rpom.Domain.Restaurant.Counter", "Counter")
+                        .WithMany()
+                        .HasForeignKey("CounterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_configs_counters_counter_id");
+
+                    b.HasOne("Rpom.Domain.Operations.KitchenStation", "KitchenStation")
+                        .WithMany()
+                        .HasForeignKey("KitchenStationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_configs_kitchen_stations_kitchen_station_id");
+
+                    b.Navigation("Counter");
+
+                    b.Navigation("KitchenStation");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintJob", b =>
+                {
+                    b.HasOne("Rpom.Domain.Restaurant.Counter", "Counter")
+                        .WithMany()
+                        .HasForeignKey("CounterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_jobs_counters_counter_id");
+
+                    b.HasOne("Rpom.Domain.Operations.KitchenStation", "KitchenStation")
+                        .WithMany()
+                        .HasForeignKey("KitchenStationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_jobs_kitchen_stations_kitchen_station_id");
+
+                    b.Navigation("Counter");
+
+                    b.Navigation("KitchenStation");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Operations.Printer", b =>
