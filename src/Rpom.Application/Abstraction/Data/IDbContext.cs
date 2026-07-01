@@ -57,6 +57,9 @@ public interface IDbContext
     DbSet<Shift> Shifts { get; }
     DbSet<KitchenStation> KitchenStations { get; }
     DbSet<Printer> Printers { get; }
+    DbSet<PrintJob> PrintJobs { get; }
+    DbSet<PrintConfig> PrintConfigs { get; }
+    DbSet<PrintTemplate> PrintTemplates { get; }
     DbSet<StaffNotification> StaffNotifications { get; }
     DbSet<NotificationReadState> NotificationReadStates { get; }
     DbSet<ItemAreaLock> ItemAreaLocks { get; }
