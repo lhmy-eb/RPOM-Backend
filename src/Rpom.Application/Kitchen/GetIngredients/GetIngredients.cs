@@ -3,24 +3,24 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Domain.Common;
+using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
-using Rpom.Domain.Sales;
 
 namespace Rpom.Application.Kitchen.GetIngredients;
 
 /// <summary>
-///     Tồn kho của MỘT khu bếp (kitchen station) cho màn hình bếp/kho — gồm 2 loại stockable item:
+///     Tồn kho của MỘT khu bếp (kitchen station) cho màn hình bếp/kho — gồm 2 nguồn, đều gắn với station
+///     qua <c>Item.KitchenStationId</c>:
 ///     <list type="bullet">
-///         <item><b>MATERIAL</b>: nguyên vật liệu được tiêu thụ (qua BOM active) bởi bất kỳ món bán nào
-///         thuộc station này.</item>
-///         <item><b>MENU_ITEM</b>: chính món bán <c>IsStockable=true</c> thuộc station (trừ trực tiếp bản thân,
-///         không qua recipe).</item>
+///         <item><b>MENU_ITEM</b>: item <c>IsStockable=true</c> gán trực tiếp cho station → lấy chính nó.</item>
+///         <item><b>MATERIAL</b>: nguyên liệu (qua BOM active) của các món <c>HasRecipe</c> gán cho station →
+///         lấy các material đó.</item>
 ///     </list>
 ///     Mỗi dòng kèm tồn hiện tại (<c>CurrentQty</c>) + ngưỡng cảnh báo (<c>LowStockThreshold</c>).
 ///     <para>
-///     Mở rộng: truyền <c>orderItemId</c> (thuộc station này) → tách riêng các stockable item liên quan tới
-///     đúng món đó (nguyên liệu theo BOM, hoặc chính nó nếu là stockable không recipe) vào
-///     <see cref="Response.OrderItemStocks"/>; phần còn lại nằm ở <see cref="Response.OtherStocks"/> (không
+///     Mở rộng: truyền <c>itemId</c> (menu item hoặc set component — đều là Item, thuộc station này) → tách
+///     riêng các stockable item liên quan vào <see cref="Response.ItemStocks"/>: HasRecipe → material
+///     của nó qua BOM; IsStockable → chính nó. Phần còn lại nằm ở <see cref="Response.OtherStocks"/> (không
 ///     trùng lặp). Không truyền → <c>OrderItemStocks</c> rỗng, tất cả nằm ở <c>OtherStocks</c>.
 ///     </para>
 ///     Permission <c>kds:view</c>.
@@ -30,11 +30,11 @@ public static class GetIngredients
     public const string KindMaterial = "MATERIAL";
     public const string KindMenuItem = "MENU_ITEM";
 
-    public sealed record Query(long? OrderItemId, string? Search, bool? IsActive)
+    public sealed record Query(int? ItemId, string? Search, bool? IsActive)
         : IQuery<Response>;
 
     public sealed record Response(
-        IReadOnlyList<StockItem> OrderItemStocks,
+        IReadOnlyList<StockItem> ItemStocks,
         IReadOnlyList<StockItem> OtherStocks);
 
     public sealed record StockItem(
@@ -67,44 +67,40 @@ public static class GetIngredients
             if (!stationOk)
                 return Result.Failure<Response>(KitchenStationErrors.NotFound);
 
-            // Nếu truyền orderItemId → xác định tập stockable item liên quan để tách riêng.
+            // Nếu truyền itemId (menu item / set component đều là Item) → xác định tập stockable item liên
+            // quan để tách riêng: HasRecipe → material của nó qua BOM; IsStockable → chính nó.
             HashSet<int> relatedIds = [];
-            if (request.OrderItemId is long oiId)
+            if (request.ItemId is int itemId)
             {
-                var oi = await dbContext.OrderItems
+                var item = await dbContext.Items
                     .AsNoTracking()
-                    .Where(o => o.Id == oiId)
-                    .Select(o => new
-                    {
-                        o.ItemId,
-                        o.KitchenStationId,
-                        o.Item.HasRecipe,
-                        o.Item.IsStockable
-                    })
+                    .Where(i => i.Id == itemId)
+                    .Select(i => new { i.Id, i.KitchenStationId, i.HasRecipe, i.IsStockable })
                     .FirstOrDefaultAsync(ct);
 
-                if (oi is null)
-                    return Result.Failure<Response>(OrderItemErrors.NotFound);
-                if (oi.KitchenStationId != station)
-                    return Result.Failure<Response>(OrderItemErrors.WrongStation);
+                if (item is null)
+                    return Result.Failure<Response>(ItemErrors.NotFound);
+                if (item.KitchenStationId != station)
+                    return Result.Failure<Response>(ItemErrors.WrongStation);
 
-                if (oi.HasRecipe)
+                if (item.HasRecipe)
                 {
                     relatedIds = (await dbContext.BomLines
                         .AsNoTracking()
-                        .Where(bl => bl.SellableItemId == oi.ItemId && bl.IsActive)
+                        .Where(bl => bl.SellableItemId == item.Id && bl.IsActive)
                         .Select(bl => bl.MaterialItemId)
                         .Distinct()
                         .ToListAsync(ct)).ToHashSet();
                 }
-                else if (oi.IsStockable)
+                else if (item.IsStockable)
                 {
-                    relatedIds = [oi.ItemId];
+                    relatedIds = [item.Id];
                 }
             }
 
-            // Tập stockable item của station: (A) nguyên liệu tiêu thụ qua BOM bởi món của station,
-            // (B) chính món bán stockable thuộc station.
+            // Tập stockable item của station:
+            //   (B) item stockable gán trực tiếp cho station (lấy chính nó), HOẶC
+            //   (A) nguyên liệu tiêu thụ (qua BOM active) bởi món HasRecipe gán cho station.
             var q = dbContext.Items
                 .AsNoTracking()
                 .Where(x => x.IsStockable
@@ -112,6 +108,7 @@ public static class GetIngredients
                                 || dbContext.BomLines.Any(bl =>
                                     bl.MaterialItemId == x.Id
                                     && bl.IsActive
+                                    && bl.SellableItem.HasRecipe
                                     && bl.SellableItem.KitchenStationId == station)));
 
             if (request.IsActive.HasValue)
