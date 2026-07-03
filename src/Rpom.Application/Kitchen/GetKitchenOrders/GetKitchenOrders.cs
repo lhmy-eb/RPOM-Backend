@@ -51,7 +51,9 @@ public static class GetKitchenOrders
         DateTime SentAt,
         DateTime? StartCookAt,
         DateTime? ReadyAt,
-        string? Notes);
+        string? Notes,
+        bool IsReturn,            // dòng trả hàng (refund line/component) — hiện để xử lý process-return, KHÔNG nấu
+        bool? ParentIsReturn);    // chỉ component set/combo: parent OrderItem có phải dòng trả hàng không; null với món đơn
 
     private sealed record Flat(
         int AreaId, string AreaName,
@@ -59,7 +61,8 @@ public static class GetKitchenOrders
         long TicketId, string TicketCode, int TableId, string TableCode,
         bool IsSetComponent, long Id, long? ParentOrderItemId, string? ParentSetName,
         int ItemId, string? ItemCode, string ItemName, decimal Quantity, string? UomCode,
-        string Status, DateTime ItemSentAt, DateTime? StartCookAt, DateTime? ReadyAt, string? Notes);
+        string Status, DateTime ItemSentAt, DateTime? StartCookAt, DateTime? ReadyAt, string? Notes,
+        bool IsReturn, bool? ParentIsReturn);
 
     internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff) : IQueryHandler<Query, Response>
     {
@@ -77,7 +80,8 @@ public static class GetKitchenOrders
                 .FirstOrDefaultAsync(ct);
             if (station is null) return Result.Failure<Response>(KitchenStationErrors.NotFound);
 
-            // (a) Món đơn thuộc station (set container có station = null nên tự loại).
+            // (a) Món đơn thuộc station (set container có station = null nên tự loại). Bao gồm cả dòng
+            // trả hàng (refund, OriginalOrderItemId != null) — đánh dấu IsReturn để FE hiển thị riêng.
             var lineRows = await db.OrderItems
                 .Where(oi => oi.KitchenStationId == stationId.Value
                              && ActiveStatuses.Contains(oi.Status)
@@ -89,10 +93,11 @@ public static class GetKitchenOrders
                     oi.TicketId, oi.Ticket.Code, oi.Ticket.TableId, oi.Ticket.Table.Code,
                     false, oi.Id, null, null,
                     oi.ItemId, oi.ItemCode, oi.ItemName, oi.Quantity, oi.UomCode,
-                    oi.Status, oi.SentAt, oi.StartCookAt, oi.ReadyAt, oi.Notes))
+                    oi.Status, oi.SentAt, oi.StartCookAt, oi.ReadyAt, oi.Notes,
+                    oi.OriginalOrderItemId != null, null))
                 .ToListAsync(ct);
 
-            // (b) Thành phần set menu thuộc station.
+            // (b) Thành phần set menu thuộc station (kể cả refund component — IsReturn=true).
             var compRows = await db.OrderItemDetails
                 .Where(d => d.KitchenStationId == stationId.Value
                             && ActiveStatuses.Contains(d.Status)
@@ -105,7 +110,8 @@ public static class GetKitchenOrders
                     d.OrderItem.TicketId, d.OrderItem.Ticket.Code, d.OrderItem.Ticket.TableId, d.OrderItem.Ticket.Table.Code,
                     true, (long)d.Id, d.OrderItemId, d.OrderItem.ItemName,
                     d.ItemId, null, d.ItemName, d.Quantity * d.OrderItem.Quantity, null,
-                    d.Status, d.OrderItem.SentAt, d.StartCookAt, d.ReadyAt, d.Notes))
+                    d.Status, d.OrderItem.SentAt, d.StartCookAt, d.ReadyAt, d.OrderItem.Notes,
+                    d.OrderItem.OriginalOrderItemId != null, d.OrderItem.OriginalOrderItemId != null))
                 .ToListAsync(ct);
 
             var all = lineRows.Concat(compRows).ToList();
@@ -137,7 +143,8 @@ public static class GetKitchenOrders
                                 .Select(x => new KitchenItem(
                                     x.IsSetComponent, x.Id, x.ParentOrderItemId, x.ParentSetName,
                                     x.ItemId, x.ItemCode, x.ItemName, x.Quantity, x.UomCode,
-                                    x.Status, x.ItemSentAt, x.StartCookAt, x.ReadyAt, x.Notes))
+                                    x.Status, x.ItemSentAt, x.StartCookAt, x.ReadyAt, x.Notes,
+                                    x.IsReturn, x.ParentIsReturn))
                                 .ToList()))
                         .ToList()))
                 .ToList();

@@ -10,11 +10,11 @@ internal sealed class MarkDoneComponentEndpoint : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapPost("api/cashier/order-item-components/mark-done",
-                async ([FromBody] Request request, ISender sender, CancellationToken ct) =>
+        app.MapPost("api/cashier/tickets/{ticketId:long}/order-items-components/mark-done",
+                async (long ticketId, [FromBody] Request request, ISender sender, CancellationToken ct) =>
                 {
                     var result = await sender.Send(
-                        new MarkDoneComponent.Command(request.TicketId, request.OrderItemDetailIds ?? []), ct);
+                        new MarkDoneComponent.Command(ticketId, request.OrderItemDetailIds ?? []), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.OrderItemMarkDone)
@@ -22,10 +22,10 @@ internal sealed class MarkDoneComponentEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithTags("OrderItems")
+            .WithTags("Tickets")
             .WithName("MarkDoneComponent")
             .WithSummary("Cashier/Order staff have completed the set menu components (READY→DONE). Table lock is required.");
     }
 
-    internal sealed record Request(long TicketId, IReadOnlyList<int>? OrderItemDetailIds);
+    internal sealed record Request(IReadOnlyList<int>? OrderItemDetailIds);
 }
