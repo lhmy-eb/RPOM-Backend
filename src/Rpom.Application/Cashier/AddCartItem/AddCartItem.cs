@@ -159,6 +159,18 @@ public static class AddCartItem
                 return Result.Failure<Response>(OrderErrors.DetailsNotAllowed);
             }
 
+            // block when having at least 1 isLocked Item is component/modifier in set menu/combo
+            if (detailRows.Count > 0)
+            {
+                var detailItemIds = detailRows.Select(d => d.ItemId).Distinct().ToList();
+                bool anyDetailLocked = await db.ItemAreaLocks
+                    .AnyAsync(l => detailItemIds.Contains(l.ItemId) && l.AreaId == ticket.AreaId, ct);
+                if (anyDetailLocked)
+                {
+                    return Result.Failure<Response>(ItemErrors.Locked);
+                }
+            }
+
             // Get-or-create the ticket's DRAFT order.
             Order? order = await db.Orders
                 .FirstOrDefaultAsync(o => o.TicketId == ticket.Id && o.Status == OrderStatus.Draft, ct);
