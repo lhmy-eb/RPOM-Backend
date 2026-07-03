@@ -42,6 +42,8 @@ public static class MarkReadyComponent
                 return Result.Failure<Response>(OrderItemDetailErrors.NotProcessing);
 
             var parentIds = comps.Select(d => d.OrderItemId).Distinct().ToList();
+            if (await db.OrderItems.AnyAsync(o => parentIds.Contains(o.Id) && o.OriginalOrderItemId != null, ct))
+                return Result.Failure<Response>(OrderItemDetailErrors.CannotCookReturn);
             var ticketIds = await db.OrderItems
                 .Where(o => parentIds.Contains(o.Id)).Select(o => o.TicketId).Distinct().ToListAsync(ct);
             var openTicketIds = (await db.Tickets

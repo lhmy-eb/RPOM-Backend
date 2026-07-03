@@ -51,6 +51,8 @@ public static class StartCookComponent
 
             var parentIds = comps.Select(d => d.OrderItemId).Distinct().ToList();
             var parents = await db.OrderItems.Where(o => parentIds.Contains(o.Id)).ToListAsync(ct);
+            if (parents.Any(p => p.OriginalOrderItemId != null))
+                return Result.Failure<Response>(OrderItemDetailErrors.CannotCookReturn);
 
             var ticketIds = parents.Select(o => o.TicketId).Distinct().ToList();
             var openTicketIds = (await db.Tickets
