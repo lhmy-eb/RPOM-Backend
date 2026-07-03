@@ -134,6 +134,34 @@ public static class AddRefundLine
             db.CartItems.Add(cartItem);
             await db.SaveChangesAsync(ct);
 
+            // Set menu/combo: mirror the original's components onto the refund line so SendOrder creates
+            // refund OrderItemDetails (each with its station snapshot). The kitchen then processes the
+            // return per-component; the set's status flips only when every component is returned. Pricing
+            // is unaffected — the parent line already carries ChoicePricePerUnit; components add no money.
+            var originalDetails = await db.OrderItemDetails
+                .Where(d => d.OrderItemId == original.Id)
+                .ToListAsync(ct);
+            if (originalDetails.Count > 0)
+            {
+                foreach (var d in originalDetails)
+                {
+                    db.CartItemDetails.Add(new CartItemDetail
+                    {
+                        CartItemId = cartItem.Id,
+                        ChoiceCategoryId = d.ChoiceCategoryId,
+                        ItemId = d.ItemId,
+                        ItemName = d.ItemName,
+                        ComponentType = d.ComponentType,
+                        Quantity = d.Quantity,
+                        ExtraPrice = d.ExtraPrice,
+                        Notes = d.Notes,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    });
+                }
+                await db.SaveChangesAsync(ct);
+            }
+
             await cartRecompute.RecomputeAsync(order.Id, ct);
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Refund.AddLine(ticketId={ticket.Id})", ct);

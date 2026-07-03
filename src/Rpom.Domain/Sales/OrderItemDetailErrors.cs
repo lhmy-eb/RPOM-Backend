@@ -31,4 +31,8 @@ public static class OrderItemDetailErrors
     public static readonly Error WrongTicket = Error.BadRequest(
         "OrderItemDetail.WrongTicket",
         "Một hoặc nhiều thành phần không thuộc phiếu này.");
+
+    public static readonly Error CannotCookReturn = Error.Conflict(
+        "OrderItemDetail.CannotCookReturn",
+        "Đây là thành phần của dòng trả hàng — hãy dùng xử lý trả hàng (process-return), không nấu.");
 }

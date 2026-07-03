@@ -205,25 +205,69 @@ internal sealed class StockMovementService(
         await dbContext.SaveChangesAsync(ct);
     }
 
-    public async Task RestockReturnAsync(long refundOrderItemId, int staffId, CancellationToken ct)
+    public async Task<IReadOnlyList<ReturnIngredient>> GetReturnBreakdownAsync(
+        long refundOrderItemId, CancellationToken ct)
+    {
+        var refund = await dbContext.OrderItems
+            .Include(oi => oi.Item)
+            .FirstOrDefaultAsync(oi => oi.Id == refundOrderItemId, ct);
+        if (refund is null || refund.Quantity >= 0) return [];
+
+        return await BuildBreakdownAsync(refund.Item, -refund.Quantity, ct);
+    }
+
+    public async Task RestockReturnLinesAsync(
+        long refundOrderItemId, IReadOnlyList<ReturnIngredient> lines, int staffId, CancellationToken ct)
     {
         // Idempotency: already restocked for this refund line → no-op.
         bool already = await dbContext.StockMovements.AnyAsync(
             sm => sm.ReferenceType == StockMovementReferenceType.OrderReturn
                   && sm.ReferenceId == refundOrderItemId, ct);
-        if (already) return;
+        if (already || lines.Count == 0) return;
 
-        var refund = await dbContext.OrderItems
-            .Include(oi => oi.Item)
-            .FirstOrDefaultAsync(oi => oi.Id == refundOrderItemId, ct);
-        if (refund is null) return;
-        if (refund.Quantity >= 0) return; // chỉ dòng trả hàng (âm) mới hoàn kho
+        await PostReturnLinesAsync(lines, StockMovementReferenceType.OrderReturn, refundOrderItemId, staffId, ct);
+        await dbContext.SaveChangesAsync(ct);
+    }
 
-        var item = refund.Item;
-        if (item is null || (!item.IsStockable && !item.HasRecipe)) return;
+    public async Task<IReadOnlyList<ReturnIngredient>> GetComponentReturnBreakdownAsync(
+        int refundOrderItemDetailId, CancellationToken ct)
+    {
+        var detail = await dbContext.OrderItemDetails
+            .Include(d => d.Item)
+            .Include(d => d.OrderItem)
+            .FirstOrDefaultAsync(d => d.Id == refundOrderItemDetailId, ct);
+        if (detail is null) return [];
 
-        decimal returnedQty = -refund.Quantity; // dương
-        DateTime now = clock.UtcNow;
+        // Parent refund line carries negative Quantity; component Quantity is per-set positive.
+        decimal units = -detail.OrderItem.Quantity * detail.Quantity;
+        if (units <= 0) return [];
+
+        return await BuildBreakdownAsync(detail.Item, units, ct);
+    }
+
+    public async Task RestockReturnComponentLinesAsync(
+        int refundOrderItemDetailId, IReadOnlyList<ReturnIngredient> lines, int staffId, CancellationToken ct)
+    {
+        bool already = await dbContext.StockMovements.AnyAsync(
+            sm => sm.ReferenceType == StockMovementReferenceType.OrderReturnComponent
+                  && sm.ReferenceId == refundOrderItemDetailId, ct);
+        if (already || lines.Count == 0) return;
+
+        await PostReturnLinesAsync(
+            lines, StockMovementReferenceType.OrderReturnComponent, refundOrderItemDetailId, staffId, ct);
+        await dbContext.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    ///     Expand an item into the stockable amounts it consumes for <paramref name="units"/> sold/returned
+    ///     units: recipe → each active BOM material (converted to base UoM) × units; stockable non-recipe →
+    ///     the item itself × units; otherwise empty.
+    /// </summary>
+    private async Task<IReadOnlyList<ReturnIngredient>> BuildBreakdownAsync(
+        Item? item, decimal units, CancellationToken ct)
+    {
+        if (item is null || units <= 0 || (!item.IsStockable && !item.HasRecipe))
+            return [];
 
         if (item.HasRecipe)
         {
@@ -238,54 +282,47 @@ internal sealed class StockMovementService(
                 })
                 .ToListAsync(ct);
 
+            var result = new List<ReturnIngredient>(bomLines.Count);
             foreach (var bl in bomLines)
             {
                 decimal perUnitBase = await uomConverter.ToBaseAsync(
                     bl.MaterialItemId, bl.MaterialBaseUomId, bl.UomId, bl.Quantity, ct)
                     ?? bl.Quantity;
-                decimal signedQty = perUnitBase * returnedQty; // dương = cộng lại
-                decimal lastBalance = await GetLastBalanceAsync(bl.MaterialItemId, ct);
-                decimal newBalance = lastBalance + signedQty;
-
-                dbContext.StockMovements.Add(new StockMovement
-                {
-                    ItemId = bl.MaterialItemId,
-                    MovementType = StockMovementType.ReturnIn,
-                    QtyInBase = signedQty,
-                    BalanceAfter = newBalance,
-                    ReferenceType = StockMovementReferenceType.OrderReturn,
-                    ReferenceId = refundOrderItemId,
-                    Reason = $"Hoàn kho trả hàng: {item.Code} x{returnedQty}",
-                    CreatedByStaffId = staffId,
-                    CreatedAt = now
-                });
-
-                await UpsertItemStockAsync(bl.MaterialItemId, newBalance, now, ct);
+                result.Add(new ReturnIngredient(bl.MaterialItemId, perUnitBase * units));
             }
+            return result;
         }
-        else
+
+        return [new ReturnIngredient(item.Id, units)];
+    }
+
+    /// <summary>Post a RETURN_IN row per line (positive qty) under one polymorphic reference.</summary>
+    private async Task PostReturnLinesAsync(
+        IReadOnlyList<ReturnIngredient> lines, string referenceType, long referenceId,
+        int staffId, CancellationToken ct)
+    {
+        DateTime now = clock.UtcNow;
+        foreach (var line in lines)
         {
-            decimal signedQty = returnedQty; // dương
-            decimal lastBalance = await GetLastBalanceAsync(item.Id, ct);
-            decimal newBalance = lastBalance + signedQty;
+            if (line.BaseQty <= 0) continue;
+            decimal lastBalance = await GetLastBalanceAsync(line.ItemId, ct);
+            decimal newBalance = lastBalance + line.BaseQty;
 
             dbContext.StockMovements.Add(new StockMovement
             {
-                ItemId = item.Id,
-                MovementType = StockMovementType.AdjustIn,
-                QtyInBase = signedQty,
+                ItemId = line.ItemId,
+                MovementType = StockMovementType.ReturnIn,
+                QtyInBase = line.BaseQty,
                 BalanceAfter = newBalance,
-                ReferenceType = StockMovementReferenceType.OrderReturn,
-                ReferenceId = refundOrderItemId,
-                Reason = $"Hoàn kho trả hàng: {item.Code} x{returnedQty}",
+                ReferenceType = referenceType,
+                ReferenceId = referenceId,
+                Reason = $"Hoàn kho trả hàng x{line.BaseQty}",
                 CreatedByStaffId = staffId,
                 CreatedAt = now
             });
 
-            await UpsertItemStockAsync(item.Id, newBalance, now, ct);
+            await UpsertItemStockAsync(line.ItemId, newBalance, now, ct);
         }
-
-        await dbContext.SaveChangesAsync(ct);
     }
 
     private async Task<decimal> GetLastBalanceAsync(int itemId, CancellationToken ct)
