@@ -11,10 +11,10 @@ internal sealed class GetIngredientsEndpoint : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("api/kitchen/ingredients",
-                async ([FromQuery] long? orderItemId, [FromQuery] string? search, [FromQuery] bool? isActive,
+                async ([FromQuery] int? itemId, [FromQuery] string? search, [FromQuery] bool? isActive,
                        ISender sender, CancellationToken ct) =>
                 {
-                    var result = await sender.Send(new GetIngredients.Query(orderItemId, search, isActive), ct);
+                    var result = await sender.Send(new GetIngredients.Query(itemId, search, isActive), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.KdsView)
@@ -22,6 +22,6 @@ internal sealed class GetIngredientsEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithTags("Kitchen")
             .WithName("GetKitchenIngredients")
-            .WithSummary("Station stock: materials (via BOM) + stockable menu items, with qty + threshold. Pass orderItemId to split out that item's related stock.");
+            .WithSummary("Station stock: materials (via BOM) + stockable menu items, with qty + threshold. Pass itemId (menu item or set component) to split out that item's related stock.");
     }
 }
