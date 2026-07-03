@@ -1198,8 +1198,8 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("reference_id");
 
                     b.Property<string>("ReferenceType")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
                         .HasColumnName("reference_type");
 
                     b.HasKey("Id")
@@ -1222,9 +1222,9 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.ToTable("stock_movements", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_stock_movement_reference_type", "reference_type IS NULL OR reference_type IN ('ORDER_DISH', 'MANUAL')");
+                            t.HasCheckConstraint("ck_stock_movement_reference_type", "reference_type IS NULL OR reference_type IN ('ORDER_DISH', 'MANUAL', 'ORDER_RETURN', 'ORDER_RETURN_COMPONENT')");
 
-                            t.HasCheckConstraint("ck_stock_movement_type", "movement_type IN ('STOCK_IN', 'ADJUST_IN', 'ADJUST_OUT', 'DEDUCT')");
+                            t.HasCheckConstraint("ck_stock_movement_type", "movement_type IN ('STOCK_IN', 'ADJUST_IN', 'ADJUST_OUT', 'DEDUCT', 'RETURN_IN')");
                         });
                 });
 

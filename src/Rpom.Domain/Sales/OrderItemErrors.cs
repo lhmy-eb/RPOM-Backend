@@ -51,4 +51,32 @@ public static class OrderItemErrors
     public static readonly Error SetUseComponent = Error.Conflict(
         "OrderItem.SetUseComponent",
         "Đây là set menu — hãy thao tác theo từng thành phần (component) thay vì cả set.");
+
+    public static readonly Error ReturnIngredientInvalid = Error.BadRequest(
+        "OrderItem.ReturnIngredientInvalid",
+        "Nguyên liệu/hàng hoàn không hợp lệ cho món này.");
+
+    public static readonly Error ReturnQuantityExceedsBom = Error.Conflict(
+        "OrderItem.ReturnQuantityExceedsBom",
+        "Số lượng hoàn vượt quá định mức theo công thức (BOM × số lượng).");
+
+    public static readonly Error ReturnQuantityInvalid = Error.BadRequest(
+        "OrderItem.ReturnQuantityInvalid",
+        "Số lượng hoàn phải lớn hơn 0.");
+
+    public static readonly Error ReturnNotSetMenu = Error.BadRequest(
+        "OrderItem.ReturnNotSetMenu",
+        "Món này không phải set menu/combo — không gửi danh sách component.");
+
+    public static readonly Error ReturnIsSetMenu = Error.BadRequest(
+        "OrderItem.ReturnIsSetMenu",
+        "Đây là set menu/combo — phải hoàn theo từng component, không hoàn ở cấp set.");
+
+    public static readonly Error ReturnComponentsIncomplete = Error.BadRequest(
+        "OrderItem.ReturnComponentsIncomplete",
+        "Phải gửi đầy đủ tất cả component thuộc khu bếp của bạn trong một lần xử lý trả hàng.");
+
+    public static readonly Error CannotCookReturn = Error.Conflict(
+        "OrderItem.CannotCookReturn",
+        "Đây là dòng trả hàng — hãy dùng xử lý trả hàng (process-return), không nấu như món thường.");
 }

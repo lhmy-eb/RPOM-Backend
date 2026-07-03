@@ -385,3 +385,23 @@ Tất cả handler trong `src/Rpom.Application/Cashier/{Action}OrderItem/`, endp
 - **Permissions** (4 new): `reservation:view`, `reservation:create`, `reservation:seat`, `reservation:cancel` (seeded in `AccessSeeder`).
 - **AuditLog**: `CREATE` (UC-R1), `SEAT` (UC-R4), `CANCEL` (UC-R5). Bump `FLOOR_PLAN` (tables, tickets).
 - **⚠️ Doc Reconciliation Pending**: Canonical docs (`RPOM_Glossary.md` §4.8/§6.7/§7.5, `RPOM_Business_Flows.md` F6, `RPOM_Features_and_Screens.md`, `RPOM_Requirements.md`, Logical ERD) still describe pre-redesign single-table model. Reconciliation deferred post-merge.
+
+---
+
+## 23. Process Return — per-ingredient restock + set menu components (2026-07-01)
+
+- **Mục đích**: bếp xử lý trả hàng được phép hoàn kho theo **từng nguyên liệu với số lượng cụ thể** (thay vì chỉ hoàn full theo BOM), và hỗ trợ **set menu/combo hoàn theo từng component**.
+- **API** `POST /api/kitchen/order-items/{orderItemId}/process-return` — body mới:
+  - `RestockFull` (bool): `true` → BE tự hoàn theo BOM × số lượng (bỏ qua `Ingredients`). `false` → hoàn đúng `Ingredients` đã gửi.
+  - `Ingredients: [{ itemId, quantity }]`: từng nguyên liệu/hàng stockable + số lượng (base UoM). Mỗi loại **≤ định mức BOM × qty** (cap); rỗng = không hoàn kho.
+  - `Components: [{ orderItemDetailId, restockFull, ingredients }]`: cho set menu — danh sách component thuộc **khu bếp đang xử lý**. Một lần gọi phải gửi **đầy đủ** component đang chờ của station đó.
+- **Set menu**:
+  - `AddRefundLine` giờ copy component gốc (`OrderItemDetail`) sang `CartItemDetail` của refund line → `SendOrder` tạo refund `OrderItemDetail` (kèm snapshot station). Pricing không đổi (parent đã mang `ChoicePricePerUnit`).
+  - Set chỉ chuyển `DONE` khi **mọi component kitchen-routed (kể cả khác station)** đã hoàn; chưa đủ → parent `PROCESSING`.
+- **Restock cap**: số lượng nhập tay mỗi ingredient không vượt BOM × qty (`OrderItem.ReturnQuantityExceedsBom`); ingredient không thuộc món → `ReturnIngredientInvalid`.
+- **StockMovementService**: thay `RestockReturnAsync` bằng `GetReturnBreakdownAsync` + `RestockReturnLinesAsync` (line) và `GetComponentReturnBreakdownAsync` + `RestockReturnComponentLinesAsync` (component). Movement `RETURN_IN`, idempotent theo reference.
+- **Reference type mới**: `ORDER_RETURN_COMPONENT` (ReferenceId = refund `OrderItemDetail.Id`).
+- **KDS**: `GetKitchenOrders` loại bỏ dòng/refund component (`OriginalOrderItemId != null`) khỏi màn nấu — refund chỉ xử lý ở process-return.
+- **Errors mới** (`OrderItemErrors`): `ReturnIngredientInvalid`, `ReturnQuantityExceedsBom`, `ReturnQuantityInvalid`, `ReturnNotSetMenu`, `ReturnIsSetMenu`, `ReturnComponentsIncomplete`.
+- **Không có migration** (không đổi schema — tái dùng `OrderItemDetail`/`CartItemDetail`, ReferenceType là giá trị chuỗi).
+- 
