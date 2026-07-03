@@ -89,7 +89,8 @@ public static class ProcessReturnItem
             if (ticketStatus != TicketStatus.Open)
                 return Result.Failure<Response>(TicketErrors.NotOpen);
 
-            bool isSet = await db.OrderItemDetails.AnyAsync(d => d.OrderItemId == refund.Id, ct);
+            bool isSet = await db.Items.AnyAsync(i => i.Id == refund.ItemId && i.SetMenu != null, ct);
+
             int staffId = currentStaff.StaffAccountId;
             DateTime now = clock.UtcNow;
 
