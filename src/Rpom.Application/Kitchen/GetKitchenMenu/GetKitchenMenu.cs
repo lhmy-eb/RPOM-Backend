@@ -36,6 +36,7 @@ public static class GetKitchenMenu
         string UomName,
         IReadOnlyList<int> CategoryIds,
         bool IsStockable,
+        bool IsSetMenu,          // set menu/combo (chứa component thuộc station này) — không nấu trực tiếp
         bool InStock,
         bool IsLocked,
         string? LockNote,
@@ -76,7 +77,9 @@ public static class GetKitchenMenu
                 .Where(c => ancestorIds.Contains(c.Id) && visibleCategories.All(vc => vc.Id != c.Id)));
             var visibleCategoryIds = visibleCategories.Select(c => c.Id).ToHashSet();
 
-            // 2. Items trong các category đó, active, VÀ thuộc đúng khu bếp của phiên.
+            // 2. Items trong các category đó, active, VÀ liên quan khu bếp của phiên:
+            //    (a) món đơn thuộc station (KitchenStationId), hoặc
+            //    (b) set menu/combo có ít nhất 1 COMPONENT thuộc station này (qua SetMenuDetail).
             var itemCategoryLinks = await db.ItemCategories
                 .Where(ic => visibleCategoryIds.Contains(ic.CategoryId))
                 .Select(ic => new { ic.ItemId, ic.CategoryId })
@@ -84,7 +87,12 @@ public static class GetKitchenMenu
             var itemIds = itemCategoryLinks.Select(l => l.ItemId).Distinct().ToList();
 
             var items = await db.Items
-                .Where(i => itemIds.Contains(i.Id) && i.IsActive && i.KitchenStationId == stationId.Value)
+                .Where(i => itemIds.Contains(i.Id) && i.IsActive
+                            && (i.KitchenStationId == stationId.Value
+                                || db.SetMenuDetails.Any(d =>
+                                    d.SetMenuItemId == i.Id
+                                    && d.ComponentItemId != null
+                                    && d.ComponentItem!.KitchenStationId == stationId.Value)))
                 .Select(i => new
                 {
                     i.Id,
@@ -94,7 +102,8 @@ public static class GetKitchenMenu
                     i.ImageUrl,
                     UomCode = i.BaseUom.Code,
                     UomName = i.BaseUom.Name,
-                    i.IsStockable
+                    i.IsStockable,
+                    IsSetMenu = i.SetMenu != null
                 })
                 .ToListAsync(ct);
             var realItemIds = items.Select(i => i.Id).ToList();
@@ -124,7 +133,7 @@ public static class GetKitchenMenu
                 return new MenuItem(
                     i.Id, i.Code, i.Name, i.Description, i.ImageUrl, i.UomCode, i.UomName,
                     categoryIdsByItem.GetValueOrDefault(i.Id) ?? [],
-                    i.IsStockable, inStock,
+                    i.IsStockable, i.IsSetMenu, inStock,
                     lk is not null, lk?.Note, lk?.LockedAt);
             }).ToList();
 
