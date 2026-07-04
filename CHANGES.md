@@ -414,3 +414,19 @@ Tất cả handler trong `src/Rpom.Application/Cashier/{Action}OrderItem/`, endp
   - `POST /api/kitchen/items/{itemId}/unlock` → `UnlockItemArea` (chỉ gỡ chính món, không cascade).
 - Logic chung (gate station + set-menu involvement, resolve target area, serving-area lookup, phát notification + audit) gom vào helper `ItemAreaLockSupport`.
 - Bỏ endpoint/use case cũ `SetItemAreaLock`. Không đổi schema.
+
+---
+
+## 25. Ingredient lock toàn hệ thống (global, qua BOM) (2026-07-04)
+
+- **Mục đích**: khoá/mở "hết hàng" NGUYÊN LIỆU ở phạm vi toàn hệ thống (kho dùng chung, không theo Area/Station). Khoá 1 nguyên liệu → mọi món HasRecipe dùng nó (qua BomLine) bị khoá lây → luồng order chặn tự động.
+- **Lưu trạng thái** (theo dev chốt):
+  - `IngredientLock` (bảng mới, PK=ItemId, global) — khoá của chính nguyên liệu.
+  - Món HasRecipe bị cascade → lưu vào `ItemAreaLock` (tái dùng cơ chế F5) với cờ mới `IsIngredientLock=true`, ở TẤT CẢ area phục vụ món. Nhờ đó AddCartItem/SendOrder/GetMenu chặn/hiển thị tự động, không cần sửa.
+- **3 API** (persona Kitchen, quyền `item:toggle_availability`):
+  - `GET /api/kitchen/ingredient-locks?search=` — list nguyên liệu (material qua BOM active) + `isLocked` + danh sách món HasRecipe bị ảnh hưởng.
+  - `POST /api/kitchen/ingredients/{itemId}/lock` — validate item là material (BomLine.MaterialItemId active) → INSERT IngredientLock + cascade ItemAreaLock.
+  - `POST /api/kitchen/ingredients/{itemId}/unlock` — DELETE IngredientLock; gỡ cascade cho các món KHÔNG còn nguyên liệu nào khác đang khoá; chỉ gỡ dòng `IsIngredientLock=true`.
+- **UnlockItemArea** (F5) chỉ gỡ dòng `!IsIngredientLock` — F5 không vô tình mở món đang thiếu nguyên liệu.
+- **Error mới**: `Item.NotAnIngredient`. **Migration** `AddIngredientLock` (bảng `ingredient_locks` + cột `is_ingredient_lock`).
+- Chưa gửi StaffNotification cho ingredient lock (có thể thêm sau).
