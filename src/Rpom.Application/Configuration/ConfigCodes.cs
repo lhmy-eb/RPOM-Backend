@@ -19,6 +19,9 @@ public static class ConfigCodes
     public const string ReservationPreBufferMinutes = "reservation.pre_buffer_minutes";
     public const string ReservationGracePeriodMinutes = "reservation.grace_period_minutes";
 
+    /// <summary>Đặt bàn phải đặt trước tối thiểu bao nhiêu phút so với hiện tại. 0 = tắt (cho phép cả quá khứ).</summary>
+    public const string ReservationMinAdvanceMinutes = "reservation.min_advance_minutes";
+
     // ============ Kitchen ============
     public const string KitchenLateThresholdMinutes = "kitchen.late_threshold_minutes";
 

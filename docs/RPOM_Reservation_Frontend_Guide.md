@@ -296,6 +296,7 @@ Content-Type: application/json
 | 404 | `Table.NotFound` | bàn không tồn tại / đã inactive | refresh sơ đồ bàn |
 | 409 | `Reservation.TablesCrossCounter` | có bàn khác quầy | "Mọi bàn phải cùng một quầy" |
 | 409 | `Reservation.TableOverlap` | có bàn trùng khung giờ với reservation BOOKED khác | "Bàn X đã có người đặt trùng giờ" — gợi ý chọn bàn/giờ khác |
+| 409 | `Reservation.TooSoon` | giờ hẹn quá gần hiện tại (chưa đủ đặt-trước tối thiểu) hoặc ở quá khứ | "Phải đặt trước tối thiểu N phút" — chặn ô chọn giờ ở các mốc quá gần/quá khứ |
 
 > Note: duplicate `tableIds` (vd `[3,3]`) được BE tự khử trùng → 1 bàn. FE không cần lo.
 

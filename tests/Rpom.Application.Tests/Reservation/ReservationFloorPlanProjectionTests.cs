@@ -144,6 +144,7 @@ public sealed class ReservationFloorPlanProjectionTests : IAsyncLifetime
     {
         var c = Substitute.For<IConfigValueService>();
         c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        c.GetAsync(ConfigCodes.ReservationMinAdvanceMinutes, Arg.Any<CancellationToken>()).Returns("0");
         return c;
     }
 

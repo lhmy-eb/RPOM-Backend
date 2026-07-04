@@ -24,4 +24,7 @@ public static class ReservationErrors
 
     public static readonly Error SeatTablesCrossCounter = Error.Conflict(
         "Reservation.SeatTablesCrossCounter", "Bàn được chọn không thuộc quầy của đặt bàn.");
+
+    public static readonly Error TooSoon = Error.Conflict(
+        "Reservation.TooSoon", "Giờ đặt quá gần hiện tại — chưa đủ thời gian đặt trước tối thiểu.");
 }
