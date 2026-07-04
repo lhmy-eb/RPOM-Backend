@@ -405,3 +405,12 @@ Tất cả handler trong `src/Rpom.Application/Cashier/{Action}OrderItem/`, endp
 - **Errors mới** (`OrderItemErrors`): `ReturnIngredientInvalid`, `ReturnQuantityExceedsBom`, `ReturnQuantityInvalid`, `ReturnNotSetMenu`, `ReturnIsSetMenu`, `ReturnComponentsIncomplete`.
 - **Không có migration** (không đổi schema — tái dùng `OrderItemDetail`/`CartItemDetail`, ReferenceType là giá trị chuỗi).
 - 
+
+---
+
+## 24. Tách SetItemAreaLock → LockItemArea + UnlockItemArea (2026-07-04)
+- Tách use case `SetItemAreaLock` (dùng `Lock: bool`) thành 2 use case riêng để dễ thêm logic tình huống về sau:
+  - `POST /api/kitchen/items/{itemId}/lock` → `LockItemArea` (kèm `lockContainingSetMenus` + cascade set menu).
+  - `POST /api/kitchen/items/{itemId}/unlock` → `UnlockItemArea` (chỉ gỡ chính món, không cascade).
+- Logic chung (gate station + set-menu involvement, resolve target area, serving-area lookup, phát notification + audit) gom vào helper `ItemAreaLockSupport`.
+- Bỏ endpoint/use case cũ `SetItemAreaLock`. Không đổi schema.

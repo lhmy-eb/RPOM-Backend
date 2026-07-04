@@ -103,13 +103,20 @@ public static class SendOrder
             }
 
             // Chặn gửi bếp món đang bị khoá out-of-stock tại area của phiếu — kể cả món đã
-            // được thêm vào cart TRƯỚC khi khoá. Dòng refund (Quantity < 0) là trả hàng, không chặn.
+            // được thêm vào cart TRƯỚC khi khoá. Gồm cả component/modifier của set menu
+            // (CartItemDetail). Dòng refund (Quantity < 0) là trả hàng, không chặn.
+            var positiveSelectedIds = selected.Where(c => c.Quantity > 0).Select(c => c.Id).ToList();
             var lockCandidateItemIds = selected
-                .Where(c => c.Quantity > 0).Select(c => c.ItemId).Distinct().ToList();
-            if (lockCandidateItemIds.Count > 0)
+                .Where(c => c.Quantity > 0).Select(c => c.ItemId).ToList();
+            var detailLockCandidateItemIds = await db.CartItemDetails
+                .Where(d => positiveSelectedIds.Contains(d.CartItemId))
+                .Select(d => d.ItemId).ToListAsync(ct);
+            var allLockCandidateItemIds = lockCandidateItemIds
+                .Concat(detailLockCandidateItemIds).Distinct().ToList();
+            if (allLockCandidateItemIds.Count > 0)
             {
                 bool anyLocked = await db.ItemAreaLocks.AnyAsync(
-                    l => l.AreaId == ticket.AreaId && lockCandidateItemIds.Contains(l.ItemId), ct);
+                    l => l.AreaId == ticket.AreaId && allLockCandidateItemIds.Contains(l.ItemId), ct);
                 if (anyLocked)
                 {
                     return Result.Failure<Response>(ItemErrors.Locked);
