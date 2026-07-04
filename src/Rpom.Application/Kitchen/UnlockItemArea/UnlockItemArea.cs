@@ -63,8 +63,10 @@ public static class UnlockItemArea
             DateTime now = clock.UtcNow;
             int staffId = currentStaff.StaffAccountId;
 
+            // Chỉ gỡ khoá F5 thủ công; dòng khoá do cascade nguyên liệu (IsIngredientLock) chỉ được gỡ
+            // khi mở nguyên liệu (UnlockIngredient) — tránh F5 vô tình mở món đang thiếu nguyên liệu.
             var existing = await db.ItemAreaLocks
-                .Where(l => l.ItemId == item.Id && targetAreaIds.Contains(l.AreaId))
+                .Where(l => l.ItemId == item.Id && targetAreaIds.Contains(l.AreaId) && !l.IsIngredientLock)
                 .ToListAsync(ct);
 
             var affectedPairs = existing.Select(l => (l.ItemId, l.AreaId)).ToList();

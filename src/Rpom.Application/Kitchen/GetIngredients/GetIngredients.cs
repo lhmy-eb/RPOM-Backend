@@ -48,6 +48,7 @@ public static class GetIngredients
         bool IsActive,
         decimal CurrentQty,
         decimal? LowStockThreshold,
+        bool IsLocked,
         int? PrimaryCategoryId,
         string? PrimaryCategoryName);
 
@@ -136,6 +137,8 @@ public static class GetIngredients
                         .Select(st => (decimal?)st.CurrentQty)
                         .FirstOrDefault() ?? 0m,
                     x.LowStockThreshold,
+                    dbContext.IngredientLocks.Any(l => l.ItemId == x.Id)
+                        || dbContext.ItemAreaLocks.Any(l => l.ItemId == x.Id),
                     x.ItemCategories.Where(ic => ic.IsMain).Select(ic => (int?)ic.CategoryId).FirstOrDefault(),
                     x.ItemCategories.Where(ic => ic.IsMain).Select(ic => ic.Category.Name).FirstOrDefault()))
                 .ToListAsync(ct);
