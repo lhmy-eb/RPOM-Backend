@@ -2208,6 +2208,33 @@ namespace Rpom.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Operations.IngredientLock", b =>
+                {
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_id");
+
+                    b.Property<DateTime>("LockedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("LockedByStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("locked_by_staff_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.HasKey("ItemId")
+                        .HasName("pk_ingredient_locks");
+
+                    b.ToTable("ingredient_locks", "public");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Operations.ItemAreaLock", b =>
                 {
                     b.Property<int>("ItemId")
@@ -2217,6 +2244,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int>("AreaId")
                         .HasColumnType("integer")
                         .HasColumnName("area_id");
+
+                    b.Property<bool>("IsIngredientLock")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_ingredient_lock");
 
                     b.Property<DateTime>("LockedAt")
                         .ValueGeneratedOnAdd()
@@ -5598,6 +5631,18 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Area");
 
                     b.Navigation("DiscountPolicy");
+
+                    b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.IngredientLock", b =>
+                {
+                    b.HasOne("Rpom.Domain.Menu.Item", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ingredient_locks_items_item_id");
 
                     b.Navigation("Item");
                 });

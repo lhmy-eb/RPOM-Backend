@@ -56,6 +56,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<StaffNotification> StaffNotifications => Set<StaffNotification>();
     public DbSet<NotificationReadState> NotificationReadStates => Set<NotificationReadState>();
     public DbSet<ItemAreaLock> ItemAreaLocks => Set<ItemAreaLock>();
+    public DbSet<IngredientLock> IngredientLocks => Set<IngredientLock>();
     public DbSet<PosTerminal> PosTerminals => Set<PosTerminal>();
     public DbSet<CustomerDisplay> CustomerDisplays => Set<CustomerDisplay>();
     public DbSet<KitchenOrderPin> KitchenOrderPins => Set<KitchenOrderPin>();
