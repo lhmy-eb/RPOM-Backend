@@ -116,7 +116,22 @@ public static class GetTicketDetails
         string? CancellationNote,
         long? OriginalOrderItemId,
         string? Notes,
-        IReadOnlyList<ItemComponent> Components);
+        IReadOnlyList<OrderedComponent> Components);
+
+    public sealed record OrderedComponent(
+        int OrderItemDetailId,
+        int ItemId,
+        string ItemName,
+        string ComponentType,
+        decimal Quantity,
+        decimal ExtraPrice,
+        string? Notes,
+        int? KitchenStationId,
+        string? KitchenStationName,
+        string Status,
+        DateTime? StartCookAt,
+        DateTime? ReadyAt,
+        DateTime? DoneAt);
 
     public sealed record OrderingItem(
         long CartItemId,
@@ -323,7 +338,12 @@ public static class GetTicketDetails
             var orderItemDetails = await db.OrderItemDetails
                 .Where(d => orderItemIds.Contains(d.OrderItemId))
                 .Select(d => new
-                { d.OrderItemId, d.ItemId, d.ItemName, d.ComponentType, d.Quantity, d.ExtraPrice, d.Notes })
+                {
+                    d.Id, d.OrderItemId, d.ItemId, d.ItemName, d.ComponentType, d.Quantity, d.ExtraPrice, d.Notes,
+                    d.KitchenStationId,
+                    KitchenStationName = d.KitchenStation != null ? d.KitchenStation.Name : null,
+                    d.Status, d.StartCookAt, d.ReadyAt, d.DoneAt
+                })
                 .ToListAsync(ct);
             var oiDetailsByItem = orderItemDetails.GroupBy(d => d.OrderItemId)
                 .ToDictionary(g => g.Key, g => g.ToList());
@@ -335,8 +355,10 @@ public static class GetTicketDetails
                         oi.Status, oi.KitchenStationId, oi.KitchenStationName,
                         oi.SentAt, oi.StartCookAt, oi.ReadyAt, oi.DoneAt,
                         oi.CancellationReasonId, oi.CancellationReasonName, oi.CancellationNote, oi.OriginalOrderItemId, oi.Notes,
-                        (oiDetailsByItem.GetValueOrDefault(oi.Id) ?? new()).Select(d => new ItemComponent(
-                            d.ItemId, d.ItemName, d.ComponentType, d.Quantity, d.ExtraPrice, d.Notes)).ToList()))
+                        (oiDetailsByItem.GetValueOrDefault(oi.Id) ?? new()).Select(d => new OrderedComponent(
+                            d.Id, d.ItemId, d.ItemName, d.ComponentType, d.Quantity, d.ExtraPrice, d.Notes,
+                            d.KitchenStationId, d.KitchenStationName, d.Status,
+                            d.StartCookAt, d.ReadyAt, d.DoneAt)).ToList()))
                     .ToList());
 
             var orderBatches = orderRows.Select(o => new OrderBatch(
