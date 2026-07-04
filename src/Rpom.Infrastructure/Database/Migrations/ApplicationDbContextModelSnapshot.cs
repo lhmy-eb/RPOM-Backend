@@ -1198,8 +1198,8 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("reference_id");
 
                     b.Property<string>("ReferenceType")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
                         .HasColumnName("reference_type");
 
                     b.HasKey("Id")
@@ -1222,9 +1222,9 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.ToTable("stock_movements", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_stock_movement_reference_type", "reference_type IS NULL OR reference_type IN ('ORDER_DISH', 'MANUAL')");
+                            t.HasCheckConstraint("ck_stock_movement_reference_type", "reference_type IS NULL OR reference_type IN ('ORDER_DISH', 'MANUAL', 'ORDER_RETURN', 'ORDER_RETURN_COMPONENT')");
 
-                            t.HasCheckConstraint("ck_stock_movement_type", "movement_type IN ('STOCK_IN', 'ADJUST_IN', 'ADJUST_OUT', 'DEDUCT')");
+                            t.HasCheckConstraint("ck_stock_movement_type", "movement_type IN ('STOCK_IN', 'ADJUST_IN', 'ADJUST_OUT', 'DEDUCT', 'RETURN_IN')");
                         });
                 });
 
@@ -2208,6 +2208,33 @@ namespace Rpom.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Operations.IngredientLock", b =>
+                {
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_id");
+
+                    b.Property<DateTime>("LockedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("locked_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("LockedByStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("locked_by_staff_id");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("note");
+
+                    b.HasKey("ItemId")
+                        .HasName("pk_ingredient_locks");
+
+                    b.ToTable("ingredient_locks", "public");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Operations.ItemAreaLock", b =>
                 {
                     b.Property<int>("ItemId")
@@ -2217,6 +2244,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int>("AreaId")
                         .HasColumnType("integer")
                         .HasColumnName("area_id");
+
+                    b.Property<bool>("IsIngredientLock")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_ingredient_lock");
 
                     b.Property<DateTime>("LockedAt")
                         .ValueGeneratedOnAdd()
@@ -2240,6 +2273,38 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDatabaseName("ix_item_area_lock_area");
 
                     b.ToTable("item_area_locks", "public");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.KitchenOrderPin", b =>
+                {
+                    b.Property<int>("KitchenStationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("kitchen_station_id");
+
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("order_id");
+
+                    b.Property<DateTime>("PinnedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("pinned_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("PinnedByStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("pinned_by_staff_id");
+
+                    b.HasKey("KitchenStationId", "OrderId")
+                        .HasName("pk_kitchen_order_pins");
+
+                    b.HasIndex("KitchenStationId")
+                        .HasDatabaseName("ix_kitchen_order_pin_station");
+
+                    b.HasIndex("OrderId")
+                        .HasDatabaseName("ix_kitchen_order_pins_order_id");
+
+                    b.ToTable("kitchen_order_pins", "public");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Operations.KitchenStation", b =>
@@ -4172,6 +4237,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<DateTime?>("DoneAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("done_at");
+
                     b.Property<decimal>("ExtraPrice")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)
@@ -4189,6 +4258,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("item_name");
 
+                    b.Property<int?>("KitchenStationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("kitchen_station_id");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
@@ -4205,6 +4278,28 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(1m)
                         .HasColumnName("quantity");
 
+                    b.Property<DateTime?>("ReadyAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ready_at");
+
+                    b.Property<DateTime?>("StartCookAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("start_cook_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
                     b.HasKey("Id")
                         .HasName("pk_order_item_details");
 
@@ -4217,9 +4312,14 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.HasIndex("OrderItemId")
                         .HasDatabaseName("ix_order_item_details_order_item_id");
 
+                    b.HasIndex("KitchenStationId", "Status")
+                        .HasDatabaseName("ix_order_item_detail_station_status");
+
                     b.ToTable("order_item_details", "public", t =>
                         {
                             t.HasCheckConstraint("ck_order_item_detail_component_type", "component_type IN ('MAIN_COMPONENT', 'MODIFIER')");
+
+                            t.HasCheckConstraint("ck_order_item_detail_status", "status IN ('PENDING', 'PROCESSING', 'READY', 'DONE', 'CANCELLED')");
                         });
                 });
 
@@ -5727,6 +5827,18 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Item");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Operations.IngredientLock", b =>
+                {
+                    b.HasOne("Rpom.Domain.Menu.Item", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ingredient_locks_items_item_id");
+
+                    b.Navigation("Item");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Operations.ItemAreaLock", b =>
                 {
                     b.HasOne("Rpom.Domain.Restaurant.Area", "Area")
@@ -5746,6 +5858,27 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Area");
 
                     b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.KitchenOrderPin", b =>
+                {
+                    b.HasOne("Rpom.Domain.Operations.KitchenStation", "KitchenStation")
+                        .WithMany()
+                        .HasForeignKey("KitchenStationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_kitchen_order_pins_kitchen_stations_kitchen_station_id");
+
+                    b.HasOne("Rpom.Domain.Sales.Order", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_kitchen_order_pins_orders_order_id");
+
+                    b.Navigation("KitchenStation");
+
+                    b.Navigation("Order");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Operations.NotificationReadState", b =>
@@ -6180,6 +6313,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_order_item_details_items_item_id");
 
+                    b.HasOne("Rpom.Domain.Operations.KitchenStation", "KitchenStation")
+                        .WithMany()
+                        .HasForeignKey("KitchenStationId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_order_item_details_kitchen_stations_kitchen_station_id");
+
                     b.HasOne("Rpom.Domain.Sales.OrderItem", "OrderItem")
                         .WithMany("Details")
                         .HasForeignKey("OrderItemId")
@@ -6190,6 +6329,8 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("ChoiceCategory");
 
                     b.Navigation("Item");
+
+                    b.Navigation("KitchenStation");
 
                     b.Navigation("OrderItem");
                 });

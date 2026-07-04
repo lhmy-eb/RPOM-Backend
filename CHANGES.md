@@ -419,3 +419,48 @@ Tất cả handler trong `src/Rpom.Application/Cashier/{Action}OrderItem/`, endp
 - **Permissions** (4 new): `reservation:view`, `reservation:create`, `reservation:seat`, `reservation:cancel` (seeded in `AccessSeeder`).
 - **AuditLog**: `CREATE` (UC-R1), `SEAT` (UC-R4), `CANCEL` (UC-R5). Bump `FLOOR_PLAN` (tables, tickets).
 - **⚠️ Doc Reconciliation Pending**: Canonical docs (`RPOM_Glossary.md` §4.8/§6.7/§7.5, `RPOM_Business_Flows.md` F6, `RPOM_Features_and_Screens.md`, `RPOM_Requirements.md`, Logical ERD) still describe pre-redesign single-table model. Reconciliation deferred post-merge.
+
+---
+
+## 23. Process Return — per-ingredient restock + set menu components (2026-07-01)
+
+- **Mục đích**: bếp xử lý trả hàng được phép hoàn kho theo **từng nguyên liệu với số lượng cụ thể** (thay vì chỉ hoàn full theo BOM), và hỗ trợ **set menu/combo hoàn theo từng component**.
+- **API** `POST /api/kitchen/order-items/{orderItemId}/process-return` — body mới:
+  - `RestockFull` (bool): `true` → BE tự hoàn theo BOM × số lượng (bỏ qua `Ingredients`). `false` → hoàn đúng `Ingredients` đã gửi.
+  - `Ingredients: [{ itemId, quantity }]`: từng nguyên liệu/hàng stockable + số lượng (base UoM). Mỗi loại **≤ định mức BOM × qty** (cap); rỗng = không hoàn kho.
+  - `Components: [{ orderItemDetailId, restockFull, ingredients }]`: cho set menu — danh sách component thuộc **khu bếp đang xử lý**. Một lần gọi phải gửi **đầy đủ** component đang chờ của station đó.
+- **Set menu**:
+  - `AddRefundLine` giờ copy component gốc (`OrderItemDetail`) sang `CartItemDetail` của refund line → `SendOrder` tạo refund `OrderItemDetail` (kèm snapshot station). Pricing không đổi (parent đã mang `ChoicePricePerUnit`).
+  - Set chỉ chuyển `DONE` khi **mọi component kitchen-routed (kể cả khác station)** đã hoàn; chưa đủ → parent `PROCESSING`.
+- **Restock cap**: số lượng nhập tay mỗi ingredient không vượt BOM × qty (`OrderItem.ReturnQuantityExceedsBom`); ingredient không thuộc món → `ReturnIngredientInvalid`.
+- **StockMovementService**: thay `RestockReturnAsync` bằng `GetReturnBreakdownAsync` + `RestockReturnLinesAsync` (line) và `GetComponentReturnBreakdownAsync` + `RestockReturnComponentLinesAsync` (component). Movement `RETURN_IN`, idempotent theo reference.
+- **Reference type mới**: `ORDER_RETURN_COMPONENT` (ReferenceId = refund `OrderItemDetail.Id`).
+- **KDS**: `GetKitchenOrders` loại bỏ dòng/refund component (`OriginalOrderItemId != null`) khỏi màn nấu — refund chỉ xử lý ở process-return.
+- **Errors mới** (`OrderItemErrors`): `ReturnIngredientInvalid`, `ReturnQuantityExceedsBom`, `ReturnQuantityInvalid`, `ReturnNotSetMenu`, `ReturnIsSetMenu`, `ReturnComponentsIncomplete`.
+- **Không có migration** (không đổi schema — tái dùng `OrderItemDetail`/`CartItemDetail`, ReferenceType là giá trị chuỗi).
+- 
+
+---
+
+## 24. Tách SetItemAreaLock → LockItemArea + UnlockItemArea (2026-07-04)
+- Tách use case `SetItemAreaLock` (dùng `Lock: bool`) thành 2 use case riêng để dễ thêm logic tình huống về sau:
+  - `POST /api/kitchen/items/{itemId}/lock` → `LockItemArea` (kèm `lockContainingSetMenus` + cascade set menu).
+  - `POST /api/kitchen/items/{itemId}/unlock` → `UnlockItemArea` (chỉ gỡ chính món, không cascade).
+- Logic chung (gate station + set-menu involvement, resolve target area, serving-area lookup, phát notification + audit) gom vào helper `ItemAreaLockSupport`.
+- Bỏ endpoint/use case cũ `SetItemAreaLock`. Không đổi schema.
+
+---
+
+## 25. Ingredient lock toàn hệ thống (global, qua BOM) (2026-07-04)
+
+- **Mục đích**: khoá/mở "hết hàng" NGUYÊN LIỆU ở phạm vi toàn hệ thống (kho dùng chung, không theo Area/Station). Khoá 1 nguyên liệu → mọi món HasRecipe dùng nó (qua BomLine) bị khoá lây → luồng order chặn tự động.
+- **Lưu trạng thái** (theo dev chốt):
+  - `IngredientLock` (bảng mới, PK=ItemId, global) — khoá của chính nguyên liệu.
+  - Món HasRecipe bị cascade → lưu vào `ItemAreaLock` (tái dùng cơ chế F5) với cờ mới `IsIngredientLock=true`, ở TẤT CẢ area phục vụ món. Nhờ đó AddCartItem/SendOrder/GetMenu chặn/hiển thị tự động, không cần sửa.
+- **3 API** (persona Kitchen, quyền `item:toggle_availability`):
+  - `GET /api/kitchen/ingredient-locks?search=` — list nguyên liệu (material qua BOM active) + `isLocked` + danh sách món HasRecipe bị ảnh hưởng.
+  - `POST /api/kitchen/ingredients/{itemId}/lock` — validate item là material (BomLine.MaterialItemId active) → INSERT IngredientLock + cascade ItemAreaLock.
+  - `POST /api/kitchen/ingredients/{itemId}/unlock` — DELETE IngredientLock; gỡ cascade cho các món KHÔNG còn nguyên liệu nào khác đang khoá; chỉ gỡ dòng `IsIngredientLock=true`.
+- **UnlockItemArea** (F5) chỉ gỡ dòng `!IsIngredientLock` — F5 không vô tình mở món đang thiếu nguyên liệu.
+- **Error mới**: `Item.NotAnIngredient`. **Migration** `AddIngredientLock` (bảng `ingredient_locks` + cột `is_ingredient_lock`).
+- Chưa gửi StaffNotification cho ingredient lock (có thể thêm sau).

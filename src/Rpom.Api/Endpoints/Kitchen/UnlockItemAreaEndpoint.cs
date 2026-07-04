@@ -2,36 +2,34 @@ using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Rpom.Api.Results;
 using Rpom.Application.Access;
-using Rpom.Application.Kitchen.SetItemAreaLock;
+using Rpom.Application.Kitchen.UnlockItemArea;
 
 namespace Rpom.Api.Endpoints.Kitchen;
 
-internal sealed class SetItemAreaLockEndpoint : IEndpoint
+internal sealed class UnlockItemAreaEndpoint : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapPost("api/kitchen/items/{itemId:int}/lock",
+        app.MapPost("api/kitchen/items/{itemId:int}/unlock",
                 async (int itemId, [FromBody] Request request, ISender sender, CancellationToken ct) =>
                 {
                     var result = await sender.Send(
-                        new SetItemAreaLock.Command(
-                            itemId, request.Lock, request.AreaIds,
-                            request.AllServingAreas, request.Note), ct);
+                        new UnlockItemArea.Command(
+                            itemId, request.AreaIds, request.AllServingAreas, request.Note), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.ItemToggleAvailability)
-            .Produces<ApiResult<SetItemAreaLock.Response>>(StatusCodes.Status200OK)
+            .Produces<ApiResult<UnlockItemArea.Response>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithTags("Kitchen")
-            .WithName("SetItemAreaLock")
-            .WithSummary("The kitchen staff will lock/unlock all items by area and notify the relevant counters. Gate off according to the kitchen area for each session.");
+            .WithName("UnlockItemArea")
+            .WithSummary("Kitchen marks an item back-in-stock by area (unlock). Notifies the relevant counters.");
     }
 
     internal sealed record Request(
-        bool Lock,
-        IReadOnlyList<int>? AreaIds,
         bool AllServingAreas,
+        IReadOnlyList<int>? AreaIds,
         string? Note);
 }

@@ -44,6 +44,8 @@ public static class MarkReadyOrderItem
             var items = await db.OrderItems.Where(oi => ids.Contains(oi.Id)).ToListAsync(ct);
 
             if (items.Count != ids.Count) return Result.Failure<Response>(OrderItemErrors.NotFound);
+            if (items.Any(oi => oi.OriginalOrderItemId != null))
+                return Result.Failure<Response>(OrderItemErrors.CannotCookReturn);
             if (items.Any(oi => oi.KitchenStationId != stationId.Value))
                 return Result.Failure<Response>(OrderItemErrors.WrongStation);
             if (items.Any(oi => oi.Status != OrderItemStatus.Processing))

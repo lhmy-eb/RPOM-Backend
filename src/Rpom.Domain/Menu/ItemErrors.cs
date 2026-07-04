@@ -51,4 +51,8 @@ public static class ItemErrors
     public static readonly Error Locked = Error.Conflict(
         "Item.Locked",
         "Món này đang được bếp đánh hết hàng tại khu vực này — không thể thêm vào đơn.");
+
+    public static readonly Error NotAnIngredient = Error.BadRequest(
+        "Item.NotAnIngredient",
+        "Hàng hoá này không phải nguyên vật liệu (không được dùng làm material trong công thức nào).");
 }

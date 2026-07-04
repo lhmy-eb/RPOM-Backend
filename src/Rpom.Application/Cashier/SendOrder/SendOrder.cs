@@ -105,13 +105,20 @@ public static class SendOrder
             }
 
             // Chặn gửi bếp món đang bị khoá out-of-stock tại area của phiếu — kể cả món đã
-            // được thêm vào cart TRƯỚC khi khoá. Dòng refund (Quantity < 0) là trả hàng, không chặn.
+            // được thêm vào cart TRƯỚC khi khoá. Gồm cả component/modifier của set menu
+            // (CartItemDetail). Dòng refund (Quantity < 0) là trả hàng, không chặn.
+            var positiveSelectedIds = selected.Where(c => c.Quantity > 0).Select(c => c.Id).ToList();
             var lockCandidateItemIds = selected
-                .Where(c => c.Quantity > 0).Select(c => c.ItemId).Distinct().ToList();
-            if (lockCandidateItemIds.Count > 0)
+                .Where(c => c.Quantity > 0).Select(c => c.ItemId).ToList();
+            var detailLockCandidateItemIds = await db.CartItemDetails
+                .Where(d => positiveSelectedIds.Contains(d.CartItemId))
+                .Select(d => d.ItemId).ToListAsync(ct);
+            var allLockCandidateItemIds = lockCandidateItemIds
+                .Concat(detailLockCandidateItemIds).Distinct().ToList();
+            if (allLockCandidateItemIds.Count > 0)
             {
                 bool anyLocked = await db.ItemAreaLocks.AnyAsync(
-                    l => l.AreaId == ticket.AreaId && lockCandidateItemIds.Contains(l.ItemId), ct);
+                    l => l.AreaId == ticket.AreaId && allLockCandidateItemIds.Contains(l.ItemId), ct);
                 if (anyLocked)
                 {
                     return Result.Failure<Response>(ItemErrors.Locked);
@@ -153,8 +160,11 @@ public static class SendOrder
             var detailsByCart = cartDetails.GroupBy(d => d.CartItemId)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
-            // Snapshot each sent item's kitchen station at send time.
-            var itemIds = selected.Select(c => c.ItemId).Distinct().ToList();
+            // Snapshot each sent item's kitchen station at send time — line items AND set components,
+            // so set components get their own per-station kitchen lifecycle.
+            var itemIds = selected.Select(c => c.ItemId)
+                .Concat(cartDetails.Select(d => d.ItemId))
+                .Distinct().ToList();
             var kitchenByItem = await db.Items
                 .Where(i => itemIds.Contains(i.Id))
                 .Select(i => new { i.Id, i.KitchenStationId })
@@ -204,7 +214,10 @@ public static class SendOrder
                         Quantity = d.Quantity,
                         ExtraPrice = d.ExtraPrice,
                         Notes = d.Notes,
-                        CreatedAt = now
+                        KitchenStationId = stationByItem.GetValueOrDefault(d.ItemId),
+                        Status = OrderItemStatus.Pending,
+                        CreatedAt = now,
+                        UpdatedAt = now
                     });
                 }
             }

@@ -63,8 +63,10 @@ public interface IDbContext
     DbSet<StaffNotification> StaffNotifications { get; }
     DbSet<NotificationReadState> NotificationReadStates { get; }
     DbSet<ItemAreaLock> ItemAreaLocks { get; }
+    DbSet<IngredientLock> IngredientLocks { get; }
     DbSet<PosTerminal> PosTerminals { get; }
     DbSet<CustomerDisplay> CustomerDisplays { get; }
+    DbSet<KitchenOrderPin> KitchenOrderPins { get; }
     DbSet<DiscountPolicy> DiscountPolicies { get; }
     DbSet<DiscountPolicyCondition> DiscountPolicyConditions { get; }
 
