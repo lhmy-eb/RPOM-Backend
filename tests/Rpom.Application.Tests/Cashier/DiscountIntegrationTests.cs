@@ -301,4 +301,109 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
         _item1Id = item1.Id; _item2Id = item2.Id;
         _policyId = policy.Id; _fixedPolicyId = fixedPolicy.Id;
     }
+
+    /// <summary>Seed an auto-apply TICKET_THRESHOLD policy (≥10k → percent). Returns its id.</summary>
+    private async Task<int> SeedAutoPolicyAsync(decimal percent = 15m)
+    {
+        var now = DateTime.UtcNow;
+        var autoPolicy = new DiscountPolicy
+        {
+            Code = "AUTO15",
+            Name = "Tự động giảm 15%",
+            DiscountType = DiscountType.TicketThreshold,
+            IsAutoApply = true,
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        autoPolicy.Conditions.Add(new DiscountPolicyCondition
+        {
+            ThresholdAmount = 10_000m,
+            ApplyType = DiscountApplyType.Percent,
+            DiscountValue = percent,
+            DisplayOrder = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        _ctx.DiscountPolicies.Add(autoPolicy);
+        await _ctx.SaveChangesAsync();
+        return autoPolicy.Id;
+    }
+
+    [Fact]
+    public async Task Apply_SetsIsDiscountManual()
+    {
+        var ticketId = await OpenAndSendAsync();
+
+        await new ApplyDiscountPolicy.Handler(
+            _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new ApplyDiscountPolicy.Command(ticketId, _policyId), CancellationToken.None);
+
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        ticket.IsDiscountManual.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SendOrder_AutoApplies_WhenNoManualIntervention()
+    {
+        var autoId = await SeedAutoPolicyAsync();
+        var ticketId = await OpenAndSendAsync(); // 1 Phở = 50k ≥ 10k threshold
+
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        ticket.DiscountPolicyId.Should().Be(autoId);
+        ticket.IsDiscountManual.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SendOrder_AfterManualRemove_DoesNotReapplyAuto()
+    {
+        var autoId = await SeedAutoPolicyAsync();
+
+        // Send once → auto-apply attaches AUTO15.
+        var ticketId = await OpenAndSendAsync();
+        (await _ctx.Tickets.FirstAsync(t => t.Id == ticketId)).DiscountPolicyId.Should().Be(autoId);
+
+        // Cashier removes the auto discount → locks the ticket as manual.
+        await new RemoveDiscount.Handler(
+            _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new RemoveDiscount.Command(ticketId), CancellationToken.None);
+
+        // Cashier orders more and sends again → auto-apply must NOT re-attach a discount.
+        await new AddCartItem.Handler(_ctx, Staff(), Clock(), Guard(), new MenuPriceResolver(_ctx), Rc(), Cart(), Version())
+            .Handle(new AddCartItem.Command(ticketId, _item2Id, 1m, null, []), CancellationToken.None);
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
+            .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
+
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        ticket.DiscountPolicyId.Should().BeNull();
+        ticket.IsDiscountManual.Should().BeTrue();
+        ticket.DiscountAmount.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task SendOrder_AfterManualApply_DoesNotOverrideWithAuto()
+    {
+        await SeedAutoPolicyAsync();
+
+        // Send once → auto-apply attaches AUTO15 (15%).
+        var ticketId = await OpenAndSendAsync();
+
+        // Cashier removes it, then manually applies TICKET10 (10%).
+        await new RemoveDiscount.Handler(
+            _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new RemoveDiscount.Command(ticketId), CancellationToken.None);
+        await new ApplyDiscountPolicy.Handler(
+            _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new ApplyDiscountPolicy.Command(ticketId, _policyId), CancellationToken.None);
+
+        // Order more + send again → the manual TICKET10 choice must survive (not swapped for AUTO15).
+        await new AddCartItem.Handler(_ctx, Staff(), Clock(), Guard(), new MenuPriceResolver(_ctx), Rc(), Cart(), Version())
+            .Handle(new AddCartItem.Command(ticketId, _item2Id, 1m, null, []), CancellationToken.None);
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
+            .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
+
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        ticket.DiscountPolicyId.Should().Be(_policyId);
+        ticket.DiscountPercent.Should().Be(10m);
+    }
 }

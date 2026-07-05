@@ -64,6 +64,9 @@ public static class RemoveDiscount
 
             ticketEntity.DiscountPercent = 0m;
             ticketEntity.DiscountPolicyId = null;
+            // Explicit removal is a manual choice: lock the ticket so SendOrder auto-apply
+            // does not re-attach a discount on the next send. See discount-manual-override spec.
+            ticketEntity.IsDiscountManual = true;
             ticketEntity.UpdatedAt = now;
 
             var orderItems = await db.OrderItems

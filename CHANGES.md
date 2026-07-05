@@ -464,3 +464,13 @@ Tất cả handler trong `src/Rpom.Application/Cashier/{Action}OrderItem/`, endp
 - **UnlockItemArea** (F5) chỉ gỡ dòng `!IsIngredientLock` — F5 không vô tình mở món đang thiếu nguyên liệu.
 - **Error mới**: `Item.NotAnIngredient`. **Migration** `AddIngredientLock` (bảng `ingredient_locks` + cột `is_ingredient_lock`).
 - Chưa gửi StaffNotification cho ingredient lock (có thể thêm sau).
+
+## 26. Discount manual-override — manual thắng auto-apply (2026-07-05)
+
+- **Vấn đề**: `SendOrder.TryAutoApplyDiscountAsync` đè `DiscountPolicyId` mỗi lần send, không có guard → cashier gỡ discount auto / chọn tay policy khác thì lần send sau bị auto ghi đè lại.
+- **Quyết định**: "manual thắng vĩnh viễn". Cột mới `Ticket.IsDiscountManual` (bool, default false). Cashier apply tay **hoặc** remove → set true → auto-apply bỏ qua ticket đó suốt đời.
+- **Đổi policy** = 2 bước Remove → Apply (giữ guard `AlreadyApplied`); FE orchestrate.
+- **3 sửa BE**: `SendOrder.cs` (guard `IsDiscountManual` đầu `TryAutoApplyDiscountAsync`), `ApplyDiscountPolicy.cs` + `RemoveDiscount.cs` (set flag = true).
+- **FE OMS** `CashPaymentScreen.handleSelectPolicy`: đổi policy → gọi `removeDiscount` trước rồi `applyDiscountPolicy`.
+- **Migration** `AddIsDiscountManualToTicket` (cột `is_discount_manual`, additive, default false — hàng cũ = auto).
+- **Test**: 4 case mới trong `DiscountIntegrationTests` (auto-apply, sau remove không re-apply, sau manual không bị đè, apply set flag). Spec: `docs/superpowers/specs/2026-07-05-discount-manual-override-design.md`.

@@ -4603,6 +4603,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("guest_qr_token");
 
+                    b.Property<bool>("IsDiscountManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_discount_manual");
+
                     b.Property<decimal>("LineDiscountTotal")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(18, 2)

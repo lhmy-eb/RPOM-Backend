@@ -61,6 +61,14 @@ public class Ticket : Entity
 
     public int? DiscountPolicyId { get; set; }
 
+    /// <summary>
+    ///     True once the cashier has manually intervened on this ticket's discount (applied a policy
+    ///     by hand or removed one). SendOrder auto-apply must never touch a manual ticket — the
+    ///     cashier's choice wins for the ticket's lifetime. Set by ApplyDiscountPolicy / RemoveDiscount,
+    ///     never by auto-apply or recompute.
+    /// </summary>
+    public bool IsDiscountManual { get; set; }
+
     /// <summary>Ticket-level discount % the cashier set / a policy resolved.</summary>
     public decimal DiscountPercent { get; set; }
 

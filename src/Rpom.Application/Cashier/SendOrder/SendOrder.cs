@@ -307,8 +307,15 @@ public static class SendOrder
 
             var ticket = await db.Tickets
                 .Where(t => t.Id == ticketId)
-                .Select(t => new { t.Id, t.AreaId, t.Subtotal })
+                .Select(t => new { t.Id, t.AreaId, t.Subtotal, t.IsDiscountManual })
                 .FirstAsync(ct);
+
+            // The cashier's manual discount choice (applied or removed by hand) wins for the
+            // ticket's lifetime — auto-apply must never override it. See discount-manual-override spec.
+            if (ticket.IsDiscountManual)
+            {
+                return false;
+            }
 
             var orderItems = await db.OrderItems
                 .Where(o => o.TicketId == ticketId && o.Status != OrderItemStatus.Cancelled)
