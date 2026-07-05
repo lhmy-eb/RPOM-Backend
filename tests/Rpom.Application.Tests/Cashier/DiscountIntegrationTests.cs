@@ -355,7 +355,7 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task SendOrder_AfterManualRemove_DoesNotReapplyAuto()
+    public async Task Remove_UnlocksTicket_SoAutoReappliesOnNextSend()
     {
         var autoId = await SeedAutoPolicyAsync();
 
@@ -363,21 +363,23 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
         var ticketId = await OpenAndSendAsync();
         (await _ctx.Tickets.FirstAsync(t => t.Id == ticketId)).DiscountPolicyId.Should().Be(autoId);
 
-        // Cashier removes the auto discount → locks the ticket as manual.
+        // Cashier removes the auto discount → this UNLOCKS the ticket (flag back to false).
         await new RemoveDiscount.Handler(
             _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
             .Handle(new RemoveDiscount.Command(ticketId), CancellationToken.None);
+        var afterRemove = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        afterRemove.DiscountPolicyId.Should().BeNull();
+        afterRemove.IsDiscountManual.Should().BeFalse();
 
-        // Cashier orders more and sends again → auto-apply must NOT re-attach a discount.
+        // Cashier orders more and sends again → auto-apply is free to re-attach the qualifying policy.
         await new AddCartItem.Handler(_ctx, Staff(), Clock(), Guard(), new MenuPriceResolver(_ctx), Rc(), Cart(), Version())
             .Handle(new AddCartItem.Command(ticketId, _item2Id, 1m, null, []), CancellationToken.None);
         await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
         var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
-        ticket.DiscountPolicyId.Should().BeNull();
-        ticket.IsDiscountManual.Should().BeTrue();
-        ticket.DiscountAmount.Should().Be(0m);
+        ticket.DiscountPolicyId.Should().Be(autoId);
+        ticket.IsDiscountManual.Should().BeFalse();
     }
 
     [Fact]

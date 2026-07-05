@@ -22,20 +22,36 @@ cashier to override that choice durably:
 
 ## 2. Decision
 
-**Manual wins for the ticket's lifetime.** Once the cashier manually intervenes on a ticket's
-discount — applies a policy by hand **or** removes one — auto-apply must never touch that ticket
-again.
+**Lock only on manual apply; remove unlocks (revised 2026-07-05).** The `IsDiscountManual` lock
+exists for one purpose: protect a policy the cashier *chose by hand* from being overwritten by
+auto-apply. Therefore:
+
+- **Manual apply** (`ApplyDiscountPolicy`) sets `IsDiscountManual = true` — auto never overrides the
+  cashier's chosen policy.
+- **Remove** (`RemoveDiscount`) sets `IsDiscountManual = false` — it only clears the discount and
+  **unlocks** the ticket, so the next `SendOrder` is free to auto-apply a qualifying policy again.
+- **Auto-apply** never sets the flag and is skipped while the flag is `true`.
+
+Rationale: an earlier version locked on *both* apply and remove ("manual wins forever"). In
+practice that was counter-intuitive — after a cashier removed a discount, a qualifying ticket would
+never get an auto discount again even though nothing was applied by hand. Locking only on the
+positive choice (apply) matches the cashier's mental model: "an empty discount slot should auto-fill."
 
 **Switching policy is a 2-step Remove → Apply** (keep the `AlreadyApplied` guard; the FE
-orchestrates remove-then-apply).
+orchestrates remove-then-apply — the final apply re-locks). **The cashier can manually apply any
+active policy, including `IsAutoApply = true` ones** — the OMS payment-screen list is NOT filtered by
+apply mode (`ApplyDiscountPolicy` only requires `IsActive`).
 
 Alternatives considered and rejected:
-- *Auto only when slot empty* (guard on `DiscountPolicyId is null`): simpler, but a cashier who
-  removes to mean "no discount" would still get auto re-applied on the next send.
+- *Manual wins forever* (remove also locks): kept a qualifying ticket discount-free, but auto never
+  returned after a remove — rejected as counter-intuitive (see above).
 - *`DiscountSource` enum (NONE/AUTO/MANUAL)*: richer audit, but over-engineered for v1. A single
   boolean captures the required behavior. (YAGNI.)
 - *1-step Apply = Replace* (drop the `AlreadyApplied` guard): smoother UX but changes the
   established endpoint contract and its test. Deferred.
+- *Keeping a "no discount" ticket permanently* (auto suppressed after remove): dropped; if a cashier
+  wants no discount on a qualifying ticket they re-remove, or a dedicated "no discount" toggle is a
+  v2 concern.
 
 ## 3. Schema
 
@@ -50,39 +66,47 @@ New column on `Ticket`:
 - Migration: `20260705045455_AddIsDiscountManualToTicket` — additive, `NOT NULL DEFAULT false`.
   Existing rows become `false` (treated as auto/unlocked), which is correct.
 
-Set **only** by `ApplyDiscountPolicy` and `RemoveDiscount`. Never set by auto-apply or by
-`TicketRecomputeService` (a recompute that clears the discount because the subtotal fell below
-threshold must NOT masquerade as a manual choice).
+Set **only** by `ApplyDiscountPolicy` (→ true) and `RemoveDiscount` (→ false). Never set by
+auto-apply or by `TicketRecomputeService` (a recompute that clears the discount because the subtotal
+fell below threshold must NOT masquerade as a manual choice, nor unlock the ticket).
 
 ## 4. Behavior
 
 | Step | Action | `DiscountPolicyId` | `IsDiscountManual` |
 |---|---|---|---|
 | 1 | SendOrder (first) | auto policy (if match) | `false` |
-| 2 | Cashier removes | `null` | **`true`** |
-| 3 | Cashier applies policy X | X | `true` |
-| 4 | SendOrder (again) | X (unchanged — auto skipped) | `true` |
+| 2 | Cashier removes | `null` | **`false`** (unlocked) |
+| 3 | SendOrder (again) | auto policy re-attaches (if qualifies) | `false` |
+| 4 | Cashier applies policy X by hand | X | **`true`** (locked) |
+| 5 | SendOrder (again) | X (unchanged — auto skipped) | `true` |
+| 6 | Cashier removes X | `null` | `false` (unlocked again) |
 
 Consequences:
-- A cashier who only **removes** (no re-apply) keeps a no-discount ticket; auto never re-attaches.
-- While `IsDiscountManual = false`, auto-apply is still free to change its own choice between sends
-  (e.g. a bigger bill qualifies for a better auto policy).
+- After a **remove**, auto-apply is free to re-attach on the next send — an empty discount slot
+  auto-fills.
+- A manually **applied** policy is protected: auto-apply is skipped while the flag is `true`.
+- While `IsDiscountManual = false`, auto-apply may also change its own choice between sends (e.g. a
+  bigger bill qualifies for a better auto policy).
 
 ## 5. Changes
 
 **Backend**
 - `SendOrder.cs` `TryAutoApplyDiscountAsync`: load `IsDiscountManual`; `return false` early if true.
 - `ApplyDiscountPolicy.cs`: set `IsDiscountManual = true` when attaching. `AlreadyApplied` guard kept.
-- `RemoveDiscount.cs`: set `IsDiscountManual = true` on the real-remove path.
+- `RemoveDiscount.cs`: set `IsDiscountManual = false` on the real-remove path (unlock).
 
-**Frontend (OMS `CashPaymentScreen.tsx`)**
-- `handleSelectPolicy`: when switching from an existing discount to another
-  (`selectedPolicyId != null`), call `removeDiscount` first, then `applyDiscountPolicy`.
+**Frontend (OMS)**
+- `CashPaymentScreen.tsx` `handleSelectPolicy`: switching from an existing discount to another
+  (`selectedPolicyId != null`) calls `removeDiscount` first, then `applyDiscountPolicy`.
+- `CashPaymentScreen.tsx` policy load: dropped the `!isAutoApply` filter — the list shows **all**
+  active policies so any policy (incl. auto) can be (re-)applied by hand.
+- `PaymentVoucherSection.tsx`: explicit **"Gỡ"** button on the applied-policy banner (removes the
+  current discount — works for auto- and manually-applied policies alike); empty-state text updated.
 
 **Tests** (`DiscountIntegrationTests.cs`)
 - `Apply_SetsIsDiscountManual`
 - `SendOrder_AutoApplies_WhenNoManualIntervention`
-- `SendOrder_AfterManualRemove_DoesNotReapplyAuto`
+- `Remove_UnlocksTicket_SoAutoReappliesOnNextSend`
 - `SendOrder_AfterManualApply_DoesNotOverrideWithAuto`
 - Auto-apply policy seeded via a per-test helper (`SeedAutoPolicyAsync`), not the shared seed, so
   the existing manual-apply tests keep their auto-free ticket state.
