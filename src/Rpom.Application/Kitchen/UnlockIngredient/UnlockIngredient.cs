@@ -72,14 +72,20 @@ public static class UnlockIngredient
 
             var freeable = recipeItemIds.Where(id => !stillBlocked.Contains(id)).ToList();
 
-            // Chỉ gỡ dòng khoá do cascade nguyên liệu; giữ khoá F5 thủ công.
+            DateTime now = clock.UtcNow;
+            int staffId = currentStaff.StaffAccountId;
+
+            // Chỉ gỡ dòng khoá do cascade nguyên liệu; giữ khoá F5 thủ công. freedPairs = dòng vừa xoá →
+            // món còn hàng trở lại ở area đó (area này chắc chắn không bị F5 vì single-flag). KHÔNG đụng set menu.
             var toRemove = await db.ItemAreaLocks
                 .Where(l => freeable.Contains(l.ItemId) && l.IsIngredientLock)
                 .ToListAsync(ct);
+            var freedPairs = toRemove.Select(l => (l.ItemId, l.AreaId)).ToList();
             db.ItemAreaLocks.RemoveRange(toRemove);
 
-            DateTime now = clock.UtcNow;
-            int staffId = currentStaff.StaffAccountId;
+            // Notify Available cho các cặp vừa còn hàng — giữ nguyên format.
+            await ItemAreaLockSupport.NotifyAsync(db, false, freedPairs, staffId, now, null, ct);
+
             string code = await db.Items.Where(i => i.Id == request.ItemId).Select(i => i.Code).FirstAsync(ct);
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
