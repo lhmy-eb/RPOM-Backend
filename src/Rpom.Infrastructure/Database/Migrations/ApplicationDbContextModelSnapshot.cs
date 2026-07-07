@@ -3783,6 +3783,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("done_at");
 
+                    b.Property<bool>("IsRushed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_rushed");
+
                     b.Property<string>("ItemCode")
                         .IsRequired()
                         .HasMaxLength(50)

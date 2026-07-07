@@ -101,6 +101,7 @@ public class OrderItem : Entity
     public long? OriginalOrderItemId { get; set; }
 
     public string? Notes { get; set; }
+    public bool IsRushed { get; set; }
     public DateTime CreatedAt { get; set; }
 
     /// <summary>Poll cursor — KDS status board realtime refresh.</summary>
