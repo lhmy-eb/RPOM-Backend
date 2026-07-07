@@ -27,8 +27,17 @@ public static class UnlockItemArea
 
     public sealed record Response(
         int ItemId,
-        IReadOnlyList<int> AffectedAreaIds,
-        IReadOnlyList<int> NotifiedCounterIds);
+        IReadOnlyList<int> AffectedAreaIds,          // area đã unlock (đã notify)
+        IReadOnlyList<int> NotifiedCounterIds,
+        IReadOnlyList<BlockedArea> BlockedAreas);    // set menu: area KHÔNG unlock được + lý do (rỗng với item thường)
+
+    /// <summary>1 area set menu chưa unlock được vì còn COMPONENT/CHOICE_CATEGORY khoá tại area đó.</summary>
+    public sealed record BlockedArea(
+        int AreaId,
+        IReadOnlyList<LockedRef> Components,
+        IReadOnlyList<LockedRef> ChoiceCategories);
+
+    public sealed record LockedRef(int Id, string Name);
 
     internal sealed class Validator : AbstractValidator<Command>
     {
@@ -58,22 +67,57 @@ public static class UnlockItemArea
             var resolved = await ItemAreaLockSupport.ResolveAsync(
                 db, station, request.ItemId, request.AreaIds, request.AllServingAreas, ct);
             if (resolved.IsFailure) return Result.Failure<Response>(resolved.Error);
-            (Item item, _, List<int> targetAreaIds) = resolved.Value;
+            (Item item, bool isSetMenu, List<int> targetAreaIds) = resolved.Value;
 
             DateTime now = clock.UtcNow;
             int staffId = currentStaff.StaffAccountId;
 
-            // Chỉ gỡ khoá F5 thủ công; dòng khoá do cascade nguyên liệu (IsIngredientLock) chỉ được gỡ
-            // khi mở nguyên liệu (UnlockIngredient) — tránh F5 vô tình mở món đang thiếu nguyên liệu.
-            var existing = await db.ItemAreaLocks
-                .Where(l => l.ItemId == item.Id && targetAreaIds.Contains(l.AreaId) && !l.IsIngredientLock)
-                .ToListAsync(ct);
+            List<ItemAreaLock> toRemove;
+            IReadOnlyList<BlockedArea> blockedAreas = [];
+            if (isSetMenu)
+            {
+                // Set menu: PARTIAL theo area. Area PASS guard (mọi COMPONENT available + mỗi CHOICE_CATEGORY
+                // còn ≥1 option available) → unlock; area bị chặn → trả BlockedAreas kèm lý do. available =
+                // không có dòng khoá cho item ở area đó (bất kể nguồn).
+                var (okAreas, blocked) = await EvaluateSetMenuUnlockAsync(item.Id, targetAreaIds, ct);
+                blockedAreas = blocked;
+                toRemove = okAreas.Count == 0
+                    ? []
+                    : await db.ItemAreaLocks
+                        .Where(l => l.ItemId == item.Id && okAreas.Contains(l.AreaId))
+                        .ToListAsync(ct);
+            }
+            else
+            {
+                // Món thường: còn bị nguyên liệu khoá → reject + list nguyên liệu đang khoá; phải UnlockIngredient trước.
+                bool ingredientLocked = await db.ItemAreaLocks
+                    .AnyAsync(l => l.ItemId == item.Id && l.IsIngredientLock, ct);
+                if (ingredientLocked)
+                {
+                    var materialIds = await db.BomLines
+                        .Where(bl => bl.SellableItemId == item.Id && bl.IsActive)
+                        .Select(bl => bl.MaterialItemId).Distinct().ToListAsync(ct);
+                    var lockedMats = await db.IngredientLocks
+                        .Where(il => materialIds.Contains(il.ItemId))
+                        .Select(il => new { il.ItemId, il.Item.Name })
+                        .ToListAsync(ct);
+                    return Result.Failure<Response>(Error.Conflict(
+                        "Item.IngredientsNotAvailable",
+                        "Món còn hết hàng do nguyên liệu — hãy mở nguyên liệu trước: "
+                        + string.Join(", ", lockedMats.Select(m => $"{m.Name}(#{m.ItemId})"))));
+                }
 
-            var affectedPairs = existing.Select(l => (l.ItemId, l.AreaId)).ToList();
+                // Chỉ còn khoá F5 → gỡ dòng F5 ở target area.
+                toRemove = await db.ItemAreaLocks
+                    .Where(l => l.ItemId == item.Id && targetAreaIds.Contains(l.AreaId) && !l.IsIngredientLock)
+                    .ToListAsync(ct);
+            }
+
+            var affectedPairs = toRemove.Select(l => (l.ItemId, l.AreaId)).ToList();
             if (affectedPairs.Count == 0)
-                return Result.Success(new Response(item.Id, [], []));
+                return Result.Success(new Response(item.Id, [], [], blockedAreas));
 
-            db.ItemAreaLocks.RemoveRange(existing);
+            db.ItemAreaLocks.RemoveRange(toRemove);
 
             var notifiedCounterIds = await ItemAreaLockSupport.EmitAsync(
                 db, false, item, affectedPairs, staffId, now, request.Note, ct);
@@ -83,7 +127,74 @@ public static class UnlockItemArea
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"ItemAreaLock.Unlock(id={item.Id})", ct);
 
             var affectedAreaIds = affectedPairs.Select(p => p.AreaId).Distinct().ToList();
-            return Result.Success(new Response(item.Id, affectedAreaIds, notifiedCounterIds));
+            return Result.Success(new Response(item.Id, affectedAreaIds, notifiedCounterIds, blockedAreas));
+        }
+
+        /// <summary>
+        ///     Đánh giá per-area cho unlock set menu. Area PASS = không COMPONENT nào khoá + mỗi CHOICE_CATEGORY
+        ///     còn ≥1 option available tại area đó. Trả (OkAreas, Blocked) — Blocked kèm list component/CC còn khoá.
+        /// </summary>
+        private async Task<(List<int> OkAreas, List<BlockedArea> Blocked)> EvaluateSetMenuUnlockAsync(
+            int setMenuItemId, List<int> targetAreaIds, CancellationToken ct)
+        {
+            var componentItemIds = await db.SetMenuDetails
+                .Where(d => d.SetMenuItemId == setMenuItemId && d.DetailType == SetMenuDetailType.Component
+                            && d.ComponentItemId != null)
+                .Select(d => d.ComponentItemId!.Value).Distinct().ToListAsync(ct);
+            var ccIds = await db.SetMenuDetails
+                .Where(d => d.SetMenuItemId == setMenuItemId && d.DetailType == SetMenuDetailType.ChoiceCategory
+                            && d.ChoiceCategoryId != null)
+                .Select(d => d.ChoiceCategoryId!.Value).Distinct().ToListAsync(ct);
+
+            var optionsByCc = ccIds.Count == 0
+                ? new Dictionary<int, List<int>>()
+                : (await db.Modifiers.Where(m => ccIds.Contains(m.ChoiceCategoryId))
+                        .Select(m => new { m.ChoiceCategoryId, m.ItemId }).ToListAsync(ct))
+                    .GroupBy(x => x.ChoiceCategoryId).ToDictionary(g => g.Key, g => g.Select(x => x.ItemId).Distinct().ToList());
+
+            var checkItemIds = componentItemIds.Concat(optionsByCc.Values.SelectMany(x => x)).Distinct().ToList();
+            var lockedPairs = checkItemIds.Count == 0
+                ? []
+                : (await db.ItemAreaLocks
+                        .Where(l => checkItemIds.Contains(l.ItemId) && targetAreaIds.Contains(l.AreaId))
+                        .Select(l => new { l.ItemId, l.AreaId }).ToListAsync(ct))
+                    .Select(l => (l.ItemId, l.AreaId)).ToHashSet();
+
+            var compNames = componentItemIds.Count == 0
+                ? new Dictionary<int, string>()
+                : (await db.Items.Where(i => componentItemIds.Contains(i.Id))
+                        .Select(i => new { i.Id, i.Name }).ToListAsync(ct))
+                    .ToDictionary(x => x.Id, x => x.Name);
+            var ccNames = ccIds.Count == 0
+                ? new Dictionary<int, string>()
+                : (await db.ChoiceCategories.Where(c => ccIds.Contains(c.Id))
+                        .Select(c => new { c.Id, c.Name }).ToListAsync(ct))
+                    .ToDictionary(x => x.Id, x => x.Name);
+
+            var okAreas = new List<int>();
+            var blocked = new List<BlockedArea>();
+            foreach (int a in targetAreaIds)
+            {
+                var blockedComps = componentItemIds.Where(c => lockedPairs.Contains((c, a))).ToList();
+                var blockedCcs = ccIds.Where(cc =>
+                {
+                    var opts = optionsByCc.GetValueOrDefault(cc) ?? [];
+                    return opts.Count > 0 && opts.All(o => lockedPairs.Contains((o, a)));
+                }).ToList();
+
+                if (blockedComps.Count == 0 && blockedCcs.Count == 0)
+                {
+                    okAreas.Add(a);
+                }
+                else
+                {
+                    blocked.Add(new BlockedArea(a,
+                        blockedComps.Select(c => new LockedRef(c, compNames.GetValueOrDefault(c, ""))).ToList(),
+                        blockedCcs.Select(cc => new LockedRef(cc, ccNames.GetValueOrDefault(cc, ""))).ToList()));
+                }
+            }
+
+            return (okAreas, blocked);
         }
     }
 }

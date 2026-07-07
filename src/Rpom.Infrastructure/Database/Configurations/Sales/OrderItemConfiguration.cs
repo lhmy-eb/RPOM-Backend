@@ -35,6 +35,7 @@ internal sealed class OrderItemConfiguration : IEntityTypeConfiguration<OrderIte
         builder.Property(x => x.SentAt).HasDefaultValueSql("now()");
         builder.Property(x => x.CancellationNote).HasMaxLength(500);
         builder.Property(x => x.Notes).HasMaxLength(500);
+        builder.Property(x => x.IsRushed).HasDefaultValue(false);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(0);

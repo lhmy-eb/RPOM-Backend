@@ -24,6 +24,10 @@ public static class OrderItemErrors
         "OrderItem.WrongTicket",
         "Một hoặc nhiều món không thuộc phiếu này.");
 
+    public static readonly Error NotActive = Error.Conflict(
+        "OrderItem.NotActive",
+        "Chỉ được thao tác với món đang chạy (PENDING/PROCESSING/READY).");
+
     public static readonly Error WrongStation = Error.Conflict(
         "OrderItem.WrongStation",
         "Một hoặc nhiều món không thuộc khu bếp của bạn.");

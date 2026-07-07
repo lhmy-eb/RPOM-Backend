@@ -108,14 +108,16 @@ internal static class ItemAreaLockSupport
     }
 
     /// <summary>
-    ///     Phát StaffNotification cho từng cặp (món, area) bị tác động + 1 AuditLog cho món chính.
-    ///     Trả về danh sách counterId đã thông báo. Không gọi SaveChanges — caller lo transaction.
+    ///     Phát StaffNotification cho từng cặp (món, area) bị tác động — GIỮ NGUYÊN format
+    ///     ("Item X hết hàng/còn hàng tại {Area}" → counter của Area). Trả về counterId đã báo. Không SaveChanges.
     /// </summary>
-    public static async Task<IReadOnlyList<int>> EmitAsync(
-        IDbContext db, bool lockAction, Item primaryItem,
+    public static async Task<IReadOnlyList<int>> NotifyAsync(
+        IDbContext db, bool lockAction,
         IReadOnlyList<(int ItemId, int AreaId)> affectedPairs,
         int staffId, DateTime now, string? note, CancellationToken ct)
     {
+        if (affectedPairs.Count == 0) return [];
+
         var affectedItemIds = affectedPairs.Select(p => p.ItemId).Distinct().ToList();
         var affectedAreaIds = affectedPairs.Select(p => p.AreaId).Distinct().ToList();
 
@@ -155,8 +157,21 @@ internal static class ItemAreaLockSupport
             });
         }
 
+        return affectedPairs.Select(p => areaInfo[p.AreaId].CounterId).Distinct().ToList();
+    }
+
+    /// <summary><see cref="NotifyAsync"/> + 1 AuditLog (ITEM_LOCK/UNLOCK) cho món chính. Không SaveChanges.</summary>
+    public static async Task<IReadOnlyList<int>> EmitAsync(
+        IDbContext db, bool lockAction, Item primaryItem,
+        IReadOnlyList<(int ItemId, int AreaId)> affectedPairs,
+        int staffId, DateTime now, string? note, CancellationToken ct)
+    {
+        var notified = await NotifyAsync(db, lockAction, affectedPairs, staffId, now, note, ct);
+
+        var affectedItemIds = affectedPairs.Select(p => p.ItemId).Distinct().ToList();
         var lockedSetMenuItemIds = affectedItemIds.Where(id => id != primaryItem.Id).ToList();
         var primaryAreaIds = affectedPairs.Where(p => p.ItemId == primaryItem.Id).Select(p => p.AreaId).ToList();
+        string title = lockAction ? "Hết hàng" : "Còn hàng trở lại";
 
         StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
         db.AuditLogs.Add(new AuditLog
@@ -172,6 +187,83 @@ internal static class ItemAreaLockSupport
                       + (string.IsNullOrWhiteSpace(note) ? "" : $" | {note.Trim()}"),
         });
 
-        return affectedPairs.Select(p => areaInfo[p.AreaId].CounterId).Distinct().ToList();
+        return notified;
+    }
+
+    /// <summary>
+    ///     Thêm cặp (setMenuItemId, areaId) cần khoá vào <paramref name="pairs"/> khi các món trong
+    ///     <paramref name="inflight"/> là COMPONENT / MODIFIER của set menu. <paramref name="inflight"/> = các
+    ///     (item,area) đang được khoá trong thao tác này (dùng cho check MODIFIER "mọi option đã khoá", tính
+    ///     cả DB lẫn in-flight). Dùng chung cho LockItemArea + LockIngredient.
+    /// </summary>
+    public static async Task AddContainingSetMenuLocksAsync(
+        IDbContext db, IReadOnlyCollection<(int ItemId, int AreaId)> inflight,
+        HashSet<(int, int)> pairs, CancellationToken ct)
+    {
+        if (inflight.Count == 0) return;
+        var triggerItemIds = inflight.Select(p => p.ItemId).Distinct().ToList();
+        var lockedAreasByItem = inflight.GroupBy(p => p.ItemId)
+            .ToDictionary(g => g.Key, g => g.Select(p => p.AreaId).ToHashSet());
+
+        var componentLinks = await db.SetMenuDetails
+            .Where(d => d.DetailType == SetMenuDetailType.Component && d.ComponentItemId != null
+                        && triggerItemIds.Contains(d.ComponentItemId.Value))
+            .Select(d => new { d.SetMenuItemId, ComponentItemId = d.ComponentItemId!.Value })
+            .ToListAsync(ct);
+
+        var triggerCcIds = await db.Modifiers
+            .Where(m => triggerItemIds.Contains(m.ItemId))
+            .Select(m => m.ChoiceCategoryId).Distinct().ToListAsync(ct);
+        var ccSetMenuLinks = triggerCcIds.Count == 0
+            ? []
+            : await db.SetMenuDetails
+                .Where(d => d.DetailType == SetMenuDetailType.ChoiceCategory && d.ChoiceCategoryId != null
+                            && triggerCcIds.Contains(d.ChoiceCategoryId.Value))
+                .Select(d => new { d.SetMenuItemId, ChoiceCategoryId = d.ChoiceCategoryId!.Value })
+                .ToListAsync(ct);
+
+        var allSetMenuIds = componentLinks.Select(x => x.SetMenuItemId)
+            .Concat(ccSetMenuLinks.Select(x => x.SetMenuItemId)).Distinct().ToList();
+        if (allSetMenuIds.Count == 0) return;
+        var serving = await ServingAreasAsync(db, allSetMenuIds, ct);
+
+        // COMPONENT: component out ở area a (giao serving của set menu) → khoá set menu ở a.
+        foreach (var link in componentLinks)
+        {
+            var smAreas = serving.GetValueOrDefault(link.SetMenuItemId) ?? [];
+            var compAreas = lockedAreasByItem.GetValueOrDefault(link.ComponentItemId) ?? [];
+            foreach (int a in compAreas)
+                if (smAreas.Contains(a)) pairs.Add((link.SetMenuItemId, a));
+        }
+
+        if (ccSetMenuLinks.Count == 0) return;
+
+        // MODIFIER: per-area, khoá set menu nếu MỌI option của CC đã khoá (DB) hoặc đang khoá (inflight).
+        var ccIds = ccSetMenuLinks.Select(x => x.ChoiceCategoryId).Distinct().ToList();
+        var optionsByCc = (await db.Modifiers
+                .Where(m => ccIds.Contains(m.ChoiceCategoryId))
+                .Select(m => new { m.ChoiceCategoryId, m.ItemId }).ToListAsync(ct))
+            .GroupBy(x => x.ChoiceCategoryId)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.ItemId).Distinct().ToList());
+
+        var allOptionItemIds = optionsByCc.Values.SelectMany(x => x).Distinct().ToList();
+        var optionLocks = (await db.ItemAreaLocks
+                .Where(l => allOptionItemIds.Contains(l.ItemId))
+                .Select(l => new { l.ItemId, l.AreaId }).ToListAsync(ct))
+            .Select(l => (l.ItemId, l.AreaId)).ToHashSet();
+        foreach (var p in inflight) optionLocks.Add(p);
+        var inflightAreas = inflight.Select(p => p.AreaId).Distinct().ToHashSet();
+
+        foreach (var link in ccSetMenuLinks)
+        {
+            var options = optionsByCc.GetValueOrDefault(link.ChoiceCategoryId) ?? [];
+            if (options.Count == 0) continue;
+            var smAreas = serving.GetValueOrDefault(link.SetMenuItemId) ?? [];
+            foreach (int a in smAreas)
+            {
+                if (!inflightAreas.Contains(a)) continue;
+                if (options.All(o => optionLocks.Contains((o, a)))) pairs.Add((link.SetMenuItemId, a));
+            }
+        }
     }
 }
