@@ -2,7 +2,11 @@
 
 **Date:** 2026-07-05
 **Status:** Approved (brainstorming)
-**Scope:** Backend (Rpom-backend) contracts + FE surfacing description. FE implementation is described for contract only.
+**Scope:** Backend (Rpom-backend). **This plan implements Part A (Late) ONLY.** Part B (Rush) is owned by another developer and is kept below as design reference / out of scope. FE surfacing described for contract only.
+
+## Scope split (2026-07-05)
+- **In scope (this plan):** Late detection & marking — `Item.PrepMinutes`, `OrderItem.IsLate` + `OrderItemDetail.IsLate`, `OrderItem.LateMinutes` + `OrderItemDetail.LateMinutes`, the `MarkLateOrderItemsJob`, `LateMinutes` computed at MarkDone, and surfacing `IsLate`/`LateMinutes` to KDS + cashier reads.
+- **Out of scope (another dev):** All of Part B — rush / `KitchenMessage` table / rush endpoints / `kitchen:rush` + `kitchen_message:mark_read` permissions / `IsRushed` + `RushCount` on read models. Design below is reference only; **do not implement it in this plan.**
 
 ## Problem
 
@@ -53,11 +57,16 @@ public int? PrepMinutes { get; set; }
 **`OrderItem`** (`src/Rpom.Domain/Sales/OrderItem.cs`) — add:
 ```csharp
 /// <summary>Stamped by MarkLateOrderItemsJob when a PENDING kitchen-routed line
-/// exceeds its prep threshold. Sticky — never cleared. Derived-late display source.</summary>
+/// exceeds its prep threshold. Sticky — never cleared. Live "late" display source.</summary>
 public bool IsLate { get; set; }
+
+/// <summary>Frozen at MarkDone: minutes the dish was late =
+/// round((DoneAt − SentAt) in minutes) − (Item.PrepMinutes ?? 15). Signed (negative = ahead
+/// of budget). NULL until DONE; stays NULL for CANCELLED. For late-dish reporting.</summary>
+public int? LateMinutes { get; set; }
 ```
 
-**`OrderItemDetail`** (`src/Rpom.Domain/Sales/OrderItemDetail.cs`) — add the same `bool IsLate` (for kitchen-routed set components).
+**`OrderItemDetail`** (`src/Rpom.Domain/Sales/OrderItemDetail.cs`) — add the same `bool IsLate` and `int? LateMinutes` (for kitchen-routed set components; `LateMinutes` computed at MarkDoneComponent using the parent's `SentAt` and the component item's `PrepMinutes`).
 
 Config: **reuse** `ConfigCodes.KitchenLateThresholdMinutes` (`"kitchen.late_threshold_minutes"`, seeded `"15"`). No new key.
 
@@ -117,10 +126,21 @@ public sealed record KitchenOrder(
 
 **Cashier** — `GetTicketDetails` (`src/Rpom.Application/Cashier/GetTicketDetails/GetTicketDetails.cs`):
 ```csharp
-public sealed record OrderedItem(/* …existing… */, bool IsLate);
-public sealed record OrderedComponent(/* …existing… */, bool IsLate);
+public sealed record OrderedItem(/* …existing… */, bool IsLate, int? LateMinutes);
+public sealed record OrderedComponent(/* …existing… */, bool IsLate, int? LateMinutes);
 public sealed record OrderBatch(/* …existing… */, bool IsLate); // any late in batch
 ```
+
+## A.6 Backend — LateMinutes at completion (MarkDone)
+
+Computed and **frozen** when a dish reaches DONE (freezing at completion means a later `Item.PrepMinutes` edit cannot corrupt history):
+
+- `MarkDoneOrderItem` handler (`src/Rpom.Application/Cashier/MarkDoneOrderItem/MarkDoneOrderItem.cs`): for each line transitioning READY→DONE, set
+  `oi.LateMinutes = (int)Math.Round((oi.DoneAt − oi.SentAt).TotalMinutes) − (Item.PrepMinutes ?? 15)`.
+- `MarkDoneComponent` handler (`src/Rpom.Application/Cashier/MarkDoneComponent/MarkDoneComponent.cs`): for each component READY→DONE, set
+  `d.LateMinutes = (int)Math.Round((d.DoneAt − parent.SentAt).TotalMinutes) − (componentItem.PrepMinutes ?? 15)`.
+- Anchor = **`DoneAt`** (total customer wait: kitchen + running the food), per decision. Signed value kept (negative = served ahead of budget). Fallback threshold read via `IConfigValueService.GetIntAsync(ConfigCodes.KitchenLateThresholdMinutes, 15, ct)`.
+- No `AuditLog`, no version bump beyond what MarkDone already does.
 
 ## A.5 UI — Late
 
@@ -135,7 +155,9 @@ public sealed record OrderBatch(/* …existing… */, bool IsLate); // any late 
 
 ---
 
-# Part B — Rush (Hối bếp)
+# Part B — Rush (Hối bếp) — OUT OF SCOPE (owned by another developer)
+
+> The following is design reference only. **Do NOT implement it in this plan.** Another developer owns the rush API.
 
 ## B.1 Backend — new entity `KitchenMessage`
 
@@ -220,12 +242,12 @@ Rushed batches float to the top of their area group, below manual pins.
 
 ---
 
-# Cross-cutting
+# Cross-cutting (Part A only)
 
-- **Migration** (`AddKitchenLateAndRush`): add `Item.PrepMinutes`, `OrderItem.IsLate`, `OrderItemDetail.IsLate`; create `KitchenMessage` (+ indexes on `KitchenStationId, Status` and `OrderId`). No config seed change (reuse existing key). Support indexes for the job scan: `OrderItem(Status, IsLate)`, `OrderItemDetail(Status, IsLate)`.
-- **Permissions**: add `kitchen:rush`, `kitchen_message:mark_read` to `Permissions.cs`; seed via `AccessSeeder`; assign `kitchen:rush` to Cashier role template, `kitchen_message:mark_read` to Kitchen role template.
-- **Concurrency**: job UPDATEs are set-based, idempotent (monotonic flag). `KitchenMessage` insert is append-only. Mark-read is a single-row terminal update.
-- **DomainVersion**: editing `Item.PrepMinutes` via `UpdateItem` should bump `KITCHEN` (station-config parity) — low priority; the job reads the threshold live. Late/rush data bumps nothing.
+- **Migration** (`AddKitchenLateDetection`): add `Item.PrepMinutes`, `OrderItem.IsLate`, `OrderItem.LateMinutes`, `OrderItemDetail.IsLate`, `OrderItemDetail.LateMinutes`. No config seed change (reuse existing `kitchen.late_threshold_minutes` = 15). Support indexes for the job scan: `OrderItem(Status, IsLate)`, `OrderItemDetail(Status, IsLate)`.
+- **Concurrency**: the job's late-marking is idempotent (monotonic `false→true` guarded by `IsLate = false`); `LateMinutes` is written once inside the existing MarkDone transaction. No new locking.
+- **DomainVersion**: `IsLate` marking bumps nothing (surfaces via KDS full refetch / per-row `UpdatedAt`). Editing `Item.PrepMinutes` via `UpdateItem` may bump `KITCHEN` — low priority; the job reads the threshold live.
+- **Permissions**: none new in scope (rush permissions are Part B / another dev).
 
 ## Forward-compat
 When the `?updatedSince=` delta-cursor KDS lands (`Versioning_Strategy.md:71`; not implemented — `GetKitchenOrdersEndpoint.cs:12` full-refetches today), the rush action must **also** touch the affected child `OrderItem.UpdatedAt` / `OrderItemDetail.UpdatedAt` so the batch re-enters the delta. Full-refetch handles it today.
