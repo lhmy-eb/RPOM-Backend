@@ -42,6 +42,10 @@ public class Item : Entity
     /// <summary>Stock alert threshold in base UoM. Only meaningful when IsStockable=true.</summary>
     public decimal? LowStockThreshold { get; set; }
 
+    /// <summary>Expected prep time in minutes for the KDS "late" alert.
+    /// NULL → global fallback ConfigCodes.KitchenLateThresholdMinutes (15).</summary>
+    public int? PrepMinutes { get; set; }
+
     /// <summary>
     ///     FK to KitchenStation (Area D). NULL when item is not kitchen-routed
     ///     (raw ingredients, ready-to-sell shelf items, SET_MENU containers).

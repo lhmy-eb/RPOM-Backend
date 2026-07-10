@@ -46,6 +46,14 @@ public class OrderItemDetail : Entity
     public DateTime? DoneAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    /// <summary>Stamped true by MarkLateOrderItemsJob when this PENDING kitchen-routed component
+    /// exceeds its prep threshold. Sticky — never cleared.</summary>
+    public bool IsLate { get; set; }
+
+    /// <summary>Frozen at MarkDoneComponent: round((DoneAt − parent.SentAt) minutes)
+    /// − (component Item.PrepMinutes ?? 15). Signed. NULL until DONE.</summary>
+    public int? LateMinutes { get; set; }
+
     public virtual OrderItem OrderItem { get; set; } = null!;
     public virtual ChoiceCategory? ChoiceCategory { get; set; }
     public virtual Item Item { get; set; } = null!;

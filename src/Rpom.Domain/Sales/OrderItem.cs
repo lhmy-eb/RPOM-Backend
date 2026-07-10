@@ -79,6 +79,14 @@ public class OrderItem : Entity
     /// <summary>PENDING | PROCESSING | READY | DONE | CANCELLED (see <see cref="OrderItemStatus" />).</summary>
     public string Status { get; set; } = OrderItemStatus.Pending;
 
+    /// <summary>Stamped true by MarkLateOrderItemsJob when this PENDING kitchen-routed line
+    /// exceeds its prep threshold. Sticky — never cleared. Live "late" display source.</summary>
+    public bool IsLate { get; set; }
+
+    /// <summary>Frozen at MarkDone: round((DoneAt − SentAt) minutes) − (Item.PrepMinutes ?? 15).
+    /// Signed (negative = ahead of budget). NULL until DONE; stays NULL for CANCELLED.</summary>
+    public int? LateMinutes { get; set; }
+
     /// <summary>When CartItem → OrderItem transition happened.</summary>
     public DateTime SentAt { get; set; }
 

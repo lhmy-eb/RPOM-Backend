@@ -1467,6 +1467,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<int?>("PrepMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("prep_minutes");
+
                     b.Property<DateTime>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -3975,6 +3979,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("done_at");
 
+                    b.Property<bool>("IsLate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_late");
+
                     b.Property<string>("ItemCode")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -3994,6 +4002,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int?>("KitchenStationId")
                         .HasColumnType("integer")
                         .HasColumnName("kitchen_station_id");
+
+                    b.Property<int?>("LateMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_minutes");
 
                     b.Property<decimal>("LineDiscountAmount")
                         .ValueGeneratedOnAdd()
@@ -4248,6 +4260,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("extra_price");
 
+                    b.Property<bool>("IsLate")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_late");
+
                     b.Property<int>("ItemId")
                         .HasColumnType("integer")
                         .HasColumnName("item_id");
@@ -4261,6 +4277,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int?>("KitchenStationId")
                         .HasColumnType("integer")
                         .HasColumnName("kitchen_station_id");
+
+                    b.Property<int?>("LateMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_minutes");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(300)
