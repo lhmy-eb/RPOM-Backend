@@ -447,3 +447,9 @@ Model: `item_area_locks` 1 dòng/(Item,Area) + 1 cờ `IsIngredientLock` (true=i
 - Đổi guard set menu từ all-or-nothing (reject) sang **partial per-area**: area PASS (mọi COMPONENT available + mỗi CHOICE_CATEGORY còn ≥1 option available tại area đó) → unlock + notify; area bị chặn → **không** reject mà đưa vào `BlockedAreas`.
 - Response `UnlockItemArea` thêm `BlockedAreas: [{ areaId, components:[{id,name}], choiceCategories:[{id,name}] }]` (rỗng với item thường). FE biết chính xác area nào unlock được, area nào chưa + lý do. Hỗ trợ AllArea.
 - Item thường giữ nguyên: reject `Item.IngredientsNotAvailable` khi còn ingredient-locked.
+
+## 26. SendOrder — low-stock gate trước khi gửi bếp (2026-07-08)
+- Thêm `IStockAvailabilityService.CheckCartAsync` (impl `StockAvailabilityService`, read-only) chạy TRƯỚC khi gửi. Target = nguyên liệu BOM của các món **HasRecipe** + hàng **IsStockable** trực tiếp trong cart (kể cả component set menu). Tồn khả dụng mỗi target = `ItemStock.CurrentQty − Σ demand mọi dòng PENDING` (line OrderItem + set-menu component, **mọi khu bếp** — pool chung). Deduct thật vẫn ở StartCook nên PENDING = nhu cầu đã cam kết chưa trừ.
+- **Gate theo định mức tồn tối thiểu**: `available = CurrentQty − Σ pending − demand của cart đang gửi`; block khi `available < Item.LowStockThreshold` (null → 0). Tính cả lượng batch đang gửi → gửi xong tồn không tụt dưới định mức. Expand đổi về base UoM giống `StockMovementService`.
+- Thiếu bất kỳ target nào → **chặn toàn bộ, KHÔNG gửi gì**, trả **409** `Order.InsufficientStock` với message liệt kê từng món + nguyên liệu dưới định mức (`Tên(#id): Vật liệu(#id) còn X/định mức Y`). Không mở rộng Response (giữ `{ orderId, orderNumber, itemCount, totalAmount }`).
+- Đặt sau bước chặn món out-of-stock lock, trước mọi mutation → không side-effect khi thiếu. Test `SendOrderStockCheckTests` (block khi tồn < định mức / cho qua khi ≥ định mức).
