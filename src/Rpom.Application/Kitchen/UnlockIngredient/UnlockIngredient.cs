@@ -9,6 +9,7 @@ using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Menu;
+using Rpom.Domain.Operations;
 
 namespace Rpom.Application.Kitchen.UnlockIngredient;
 
@@ -86,7 +87,8 @@ public static class UnlockIngredient
             // Notify Available cho các cặp vừa còn hàng — giữ nguyên format.
             await ItemAreaLockSupport.NotifyAsync(db, false, freedPairs, staffId, now, null, ct);
 
-            string code = await db.Items.Where(i => i.Id == request.ItemId).Select(i => i.Code).FirstAsync(ct);
+            var itemInfo = await db.Items.Where(i => i.Id == request.ItemId)
+                .Select(i => new { i.Code, i.Name }).FirstAsync(ct);
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
             db.AuditLogs.Add(new AuditLog
@@ -97,7 +99,19 @@ public static class UnlockIngredient
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Mở nguyên liệu {code} | gỡ khoá món [{string.Join(",", freeable)}]",
+                Summary = $"Mở nguyên liệu {itemInfo.Code} | gỡ khoá món [{string.Join(",", freeable)}]",
+            });
+
+            // Broadcast tới toàn bộ kitchen station — nguyên liệu vừa mở lại (chỉ tới đây khi có lock để gỡ).
+            db.KitchenNotifications.Add(new KitchenNotification
+            {
+                Type = KitchenNotificationType.IngredientUnlock,
+                Title = "Nguyên liệu còn hàng",
+                Body = $"Nguyên liệu {itemInfo.Name} đã có hàng trở lại — mở khoá toàn bếp.",
+                RefItemId = request.ItemId,
+                CreatedByKitchenStationId = currentStaff.KitchenStationId,
+                CreatedByStaffId = staffId,
+                CreatedAt = now,
             });
 
             await db.SaveChangesAsync(ct);
