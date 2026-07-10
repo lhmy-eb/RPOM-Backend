@@ -266,7 +266,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         // Mark done one at a time.
         foreach (var id in ids)
         {
-            var d = await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+            var d = await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
                 .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { id }), CancellationToken.None);
             d.IsSuccess.Should().BeTrue();
         }
@@ -498,7 +498,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
             .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
         await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
             .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
-        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
             .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
 
         var r = await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
@@ -573,7 +573,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
             .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
         await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
             .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
-        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
             .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
 
         await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
