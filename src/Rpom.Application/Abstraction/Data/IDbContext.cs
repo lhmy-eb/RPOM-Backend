@@ -59,6 +59,8 @@ public interface IDbContext
     DbSet<Printer> Printers { get; }
     DbSet<StaffNotification> StaffNotifications { get; }
     DbSet<NotificationReadState> NotificationReadStates { get; }
+    DbSet<KitchenNotification> KitchenNotifications { get; }
+    DbSet<KitchenNotificationReadState> KitchenNotificationReadStates { get; }
     DbSet<ItemAreaLock> ItemAreaLocks { get; }
     DbSet<IngredientLock> IngredientLocks { get; }
     DbSet<PosTerminal> PosTerminals { get; }
