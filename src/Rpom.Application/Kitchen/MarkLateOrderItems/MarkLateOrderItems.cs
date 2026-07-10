@@ -3,6 +3,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
@@ -24,7 +25,8 @@ public static class MarkLateOrderItems
     internal sealed class Handler(
         IDbContext db,
         IDateTimeProvider clock,
-        IConfigValueService config) : ICommandHandler<Command, Response>
+        IConfigValueService config,
+        IVersionService versionService) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -65,6 +67,11 @@ public static class MarkLateOrderItems
             }
 
             await db.SaveChangesAsync(ct);
+
+            // Only bump when something actually flipped to late — avoids version churn on the 30s idle scan.
+            if (lateLines.Count + lateComps.Count > 0)
+                await versionService.BumpAsync(VersionScopes.Kitchen, "MarkLateOrderItems", ct);
+
             return Result.Success(new Response(lateLines.Count, lateComps.Count));
         }
     }
