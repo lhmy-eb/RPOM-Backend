@@ -17,6 +17,7 @@ internal sealed class OrderItemDetailConfiguration : IEntityTypeConfiguration<Or
         builder.Property(x => x.Notes).HasMaxLength(300);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.Status).IsRequired().HasMaxLength(20).HasDefaultValue(OrderItemStatus.Pending);
+        builder.Property(x => x.IsLate).HasDefaultValue(false);
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 
         builder.ToTable(t => t.HasCheckConstraint(

@@ -3980,7 +3980,9 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("done_at");
 
                     b.Property<bool>("IsLate")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
+                        .HasDefaultValue(false)
                         .HasColumnName("is_late");
 
                     b.Property<string>("ItemCode")
@@ -4261,7 +4263,9 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("extra_price");
 
                     b.Property<bool>("IsLate")
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
+                        .HasDefaultValue(false)
                         .HasColumnName("is_late");
 
                     b.Property<int>("ItemId")

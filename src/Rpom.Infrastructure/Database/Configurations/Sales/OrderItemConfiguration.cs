@@ -32,6 +32,7 @@ internal sealed class OrderItemConfiguration : IEntityTypeConfiguration<OrderIte
         builder.Property(x => x.VatAmount).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.LineTotal).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.Status).IsRequired().HasMaxLength(20).HasDefaultValue(OrderItemStatus.Pending);
+        builder.Property(x => x.IsLate).HasDefaultValue(false);
         builder.Property(x => x.SentAt).HasDefaultValueSql("now()");
         builder.Property(x => x.CancellationNote).HasMaxLength(500);
         builder.Property(x => x.Notes).HasMaxLength(500);
