@@ -47,7 +47,7 @@ public static class LockIngredient
         {
             var item = await db.Items
                 .Where(i => i.Id == request.ItemId)
-                .Select(i => new { i.Id, i.Code })
+                .Select(i => new { i.Id, i.Code, i.Name })
                 .FirstOrDefaultAsync(ct);
             if (item is null) return Result.Failure<Response>(ItemErrors.NotFound);
 
@@ -133,6 +133,22 @@ public static class LockIngredient
 
             // Notify Out-of-Stock cho các cặp (món/set menu, area) mới khoá — giữ nguyên format.
             await ItemAreaLockSupport.NotifyAsync(db, true, newPairs, staffId, now, note, ct);
+
+            // Broadcast tới toàn bộ kitchen station — chỉ khi nguyên liệu VỪA bị khoá (không phải đã khoá sẵn).
+            if (!already)
+            {
+                db.KitchenNotifications.Add(new KitchenNotification
+                {
+                    Type = KitchenNotificationType.IngredientLock,
+                    Title = "Nguyên liệu hết hàng",
+                    Body = $"Nguyên liệu {item.Name} đã bị khoá (hết hàng) — áp dụng toàn bếp."
+                           + (note is null ? "" : $" ({note})"),
+                    RefItemId = item.Id,
+                    CreatedByKitchenStationId = currentStaff.KitchenStationId,
+                    CreatedByStaffId = staffId,
+                    CreatedAt = now,
+                });
+            }
 
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.Menu, $"IngredientLock.Lock(id={item.Id})", ct);
