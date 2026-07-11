@@ -246,7 +246,7 @@ Rushed batches float to the top of their area group, below manual pins.
 
 - **Migration** (`AddKitchenLateDetection`): add `Item.PrepMinutes`, `OrderItem.IsLate`, `OrderItem.LateMinutes`, `OrderItemDetail.IsLate`, `OrderItemDetail.LateMinutes`. No config seed change (reuse existing `kitchen.late_threshold_minutes` = 15). Support indexes for the job scan: `OrderItem(Status, IsLate)`, `OrderItemDetail(Status, IsLate)`.
 - **Concurrency**: the job's late-marking is idempotent (monotonic `false→true` guarded by `IsLate = false`); `LateMinutes` is written once inside the existing MarkDone transaction. No new locking.
-- **DomainVersion**: `IsLate` marking bumps nothing (surfaces via KDS full refetch / per-row `UpdatedAt`). Editing `Item.PrepMinutes` via `UpdateItem` may bump `KITCHEN` — low priority; the job reads the threshold live.
+- **DomainVersion**: the late-marking command bumps `VersionScopes.Kitchen` **conditionally** — only on a scan where ≥1 new dish crossed the threshold (`lateLines.Count + lateComps.Count > 0`). This matches every sibling OrderItem-status handler (`StartCookOrderItem.cs:93`, `MarkDoneOrderItem.cs:84`, `PinKitchenOrder.cs:58`, …), which all bump `KITCHEN` so the version-gated KDS board refetches. Because `IsLate` is sticky, an already-late row is excluded next scan (`WHERE !IsLate`), so the bump fires only when the board actually changed — not every 30s. No `FLOOR_PLAN` bump (late doesn't change floor-plan state). Editing `Item.PrepMinutes` via `UpdateItem` may also bump `KITCHEN` — low priority; the job reads the threshold live.
 - **Permissions**: none new in scope (rush permissions are Part B / another dev).
 
 ## Forward-compat
