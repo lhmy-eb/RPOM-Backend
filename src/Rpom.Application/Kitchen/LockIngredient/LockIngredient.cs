@@ -47,7 +47,7 @@ public static class LockIngredient
         {
             var item = await db.Items
                 .Where(i => i.Id == request.ItemId)
-                .Select(i => new { i.Id, i.Code })
+                .Select(i => new { i.Id, i.Code, i.Name })
                 .FirstOrDefaultAsync(ct);
             if (item is null) return Result.Failure<Response>(ItemErrors.NotFound);
 
@@ -80,35 +80,43 @@ public static class LockIngredient
                 .ToListAsync(ct);
 
             var serving = await ItemAreaLockSupport.ServingAreasAsync(db, recipeItemIds, ct);
+
+            // wanted = (recipe item, All serving area). Dùng làm inflight cho cascade set menu (check MODIFIER).
+            var wanted = new HashSet<(int ItemId, int AreaId)>();
+            foreach (int rId in recipeItemIds)
+                foreach (int a in serving.GetValueOrDefault(rId) ?? [])
+                    wanted.Add((rId, a));
+
+            // Mặc định lock cả set menu chứa các recipe item (COMPONENT auto; MODIFIER khi mọi option đã khoá).
+            await ItemAreaLockSupport.AddContainingSetMenuLocksAsync(db, wanted.ToList(), wanted, ct);
+
+            // Bỏ qua cặp đã có dòng khoá (dù nguồn nào) → không tạo lại, không notify lại.
+            var wantedItemIds = wanted.Select(p => p.ItemId).Distinct().ToList();
             var existing = (await db.ItemAreaLocks
-                    .Where(l => recipeItemIds.Contains(l.ItemId))
+                    .Where(l => wantedItemIds.Contains(l.ItemId))
                     .Select(l => new { l.ItemId, l.AreaId })
                     .ToListAsync(ct))
                 .Select(l => (l.ItemId, l.AreaId)).ToHashSet();
+            var newPairs = wanted.Where(p => !existing.Contains(p)).ToList();
 
-            var lockedRecipeItemIds = new HashSet<int>();
-            foreach (int rId in recipeItemIds)
+            // Không đổi gì (đã khoá sẵn + không có dòng mới) → no-op.
+            if (already && newPairs.Count == 0)
+                return Result.Success(new Response(item.Id, true, []));
+
+            foreach (var (itemId, areaId) in newPairs)
             {
-                var areas = serving.GetValueOrDefault(rId) ?? [];
-                foreach (int a in areas)
+                db.ItemAreaLocks.Add(new ItemAreaLock
                 {
-                    if (existing.Contains((rId, a))) continue;
-                    db.ItemAreaLocks.Add(new ItemAreaLock
-                    {
-                        ItemId = rId,
-                        AreaId = a,
-                        LockedByStaffId = staffId,
-                        Note = note,
-                        LockedAt = now,
-                        IsIngredientLock = true,
-                    });
-                    lockedRecipeItemIds.Add(rId);
-                }
+                    ItemId = itemId,
+                    AreaId = areaId,
+                    LockedByStaffId = staffId,
+                    Note = note,
+                    LockedAt = now,
+                    IsIngredientLock = true,
+                });
             }
 
-            // Không đổi gì (đã khoá sẵn + không có cascade mới) → no-op.
-            if (already && lockedRecipeItemIds.Count == 0)
-                return Result.Success(new Response(item.Id, true, []));
+            var affectedItemIds = newPairs.Select(p => p.ItemId).Distinct().ToList();
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
             db.AuditLogs.Add(new AuditLog
@@ -119,15 +127,34 @@ public static class LockIngredient
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Khoá nguyên liệu {item.Code} | món ảnh hưởng [{string.Join(",", lockedRecipeItemIds)}]"
+                Summary = $"Khoá nguyên liệu {item.Code} | ảnh hưởng [{string.Join(",", affectedItemIds)}]"
                           + (note is null ? "" : $" | {note}"),
             });
+
+            // Notify Out-of-Stock cho các cặp (món/set menu, area) mới khoá — giữ nguyên format.
+            await ItemAreaLockSupport.NotifyAsync(db, true, newPairs, staffId, now, note, ct);
+
+            // Broadcast tới toàn bộ kitchen station — chỉ khi nguyên liệu VỪA bị khoá (không phải đã khoá sẵn).
+            if (!already)
+            {
+                db.KitchenNotifications.Add(new KitchenNotification
+                {
+                    Type = KitchenNotificationType.IngredientLock,
+                    Title = "Nguyên liệu hết hàng",
+                    Body = $"Nguyên liệu {item.Name} đã bị khoá (hết hàng) — áp dụng toàn bếp."
+                           + (note is null ? "" : $" ({note})"),
+                    RefItemId = item.Id,
+                    CreatedByKitchenStationId = currentStaff.KitchenStationId,
+                    CreatedByStaffId = staffId,
+                    CreatedAt = now,
+                });
+            }
 
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.Menu, $"IngredientLock.Lock(id={item.Id})", ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"IngredientLock.Lock(id={item.Id})", ct);
 
-            return Result.Success(new Response(item.Id, true, lockedRecipeItemIds.ToList()));
+            return Result.Success(new Response(item.Id, true, affectedItemIds));
         }
     }
 }

@@ -9,6 +9,7 @@ using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Menu;
+using Rpom.Domain.Operations;
 
 namespace Rpom.Application.Kitchen.UnlockIngredient;
 
@@ -72,15 +73,22 @@ public static class UnlockIngredient
 
             var freeable = recipeItemIds.Where(id => !stillBlocked.Contains(id)).ToList();
 
-            // Chỉ gỡ dòng khoá do cascade nguyên liệu; giữ khoá F5 thủ công.
+            DateTime now = clock.UtcNow;
+            int staffId = currentStaff.StaffAccountId;
+
+            // Chỉ gỡ dòng khoá do cascade nguyên liệu; giữ khoá F5 thủ công. freedPairs = dòng vừa xoá →
+            // món còn hàng trở lại ở area đó (area này chắc chắn không bị F5 vì single-flag). KHÔNG đụng set menu.
             var toRemove = await db.ItemAreaLocks
                 .Where(l => freeable.Contains(l.ItemId) && l.IsIngredientLock)
                 .ToListAsync(ct);
+            var freedPairs = toRemove.Select(l => (l.ItemId, l.AreaId)).ToList();
             db.ItemAreaLocks.RemoveRange(toRemove);
 
-            DateTime now = clock.UtcNow;
-            int staffId = currentStaff.StaffAccountId;
-            string code = await db.Items.Where(i => i.Id == request.ItemId).Select(i => i.Code).FirstAsync(ct);
+            // Notify Available cho các cặp vừa còn hàng — giữ nguyên format.
+            await ItemAreaLockSupport.NotifyAsync(db, false, freedPairs, staffId, now, null, ct);
+
+            var itemInfo = await db.Items.Where(i => i.Id == request.ItemId)
+                .Select(i => new { i.Code, i.Name }).FirstAsync(ct);
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
             db.AuditLogs.Add(new AuditLog
@@ -91,7 +99,19 @@ public static class UnlockIngredient
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Mở nguyên liệu {code} | gỡ khoá món [{string.Join(",", freeable)}]",
+                Summary = $"Mở nguyên liệu {itemInfo.Code} | gỡ khoá món [{string.Join(",", freeable)}]",
+            });
+
+            // Broadcast tới toàn bộ kitchen station — nguyên liệu vừa mở lại (chỉ tới đây khi có lock để gỡ).
+            db.KitchenNotifications.Add(new KitchenNotification
+            {
+                Type = KitchenNotificationType.IngredientUnlock,
+                Title = "Nguyên liệu còn hàng",
+                Body = $"Nguyên liệu {itemInfo.Name} đã có hàng trở lại — mở khoá toàn bếp.",
+                RefItemId = request.ItemId,
+                CreatedByKitchenStationId = currentStaff.KitchenStationId,
+                CreatedByStaffId = staffId,
+                CreatedAt = now,
             });
 
             await db.SaveChangesAsync(ct);

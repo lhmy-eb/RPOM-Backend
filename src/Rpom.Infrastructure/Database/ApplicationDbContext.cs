@@ -58,6 +58,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<PrintTemplate> PrintTemplates => Set<PrintTemplate>();
     public DbSet<StaffNotification> StaffNotifications => Set<StaffNotification>();
     public DbSet<NotificationReadState> NotificationReadStates => Set<NotificationReadState>();
+    public DbSet<KitchenNotification> KitchenNotifications => Set<KitchenNotification>();
+    public DbSet<KitchenNotificationReadState> KitchenNotificationReadStates => Set<KitchenNotificationReadState>();
     public DbSet<ItemAreaLock> ItemAreaLocks => Set<ItemAreaLock>();
     public DbSet<IngredientLock> IngredientLocks => Set<IngredientLock>();
     public DbSet<PosTerminal> PosTerminals => Set<PosTerminal>();

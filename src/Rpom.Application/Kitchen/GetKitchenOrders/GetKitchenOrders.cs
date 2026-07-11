@@ -35,6 +35,7 @@ public static class GetKitchenOrders
         string TableCode,
         bool IsPinned,
         DateTime? PinnedAt,
+        bool IsRushed,
         bool IsLate,
         IReadOnlyList<KitchenItem> Items);
 
@@ -53,6 +54,7 @@ public static class GetKitchenOrders
         DateTime? StartCookAt,
         DateTime? ReadyAt,
         string? Notes,
+        bool IsRushed,            // dòng rush (component kế thừa cờ của OrderItem cha) → icon lửa
         bool IsReturn,            // dòng trả hàng (refund line/component) — hiện để xử lý process-return, KHÔNG nấu
         bool? ParentIsReturn,
         bool IsLate);
@@ -64,7 +66,7 @@ public static class GetKitchenOrders
         bool IsSetComponent, long Id, long? ParentOrderItemId, string? ParentSetName,
         int ItemId, string? ItemCode, string ItemName, decimal Quantity, string? UomCode,
         string Status, DateTime ItemSentAt, DateTime? StartCookAt, DateTime? ReadyAt, string? Notes,
-        bool IsReturn, bool? ParentIsReturn, bool IsLate);
+        bool IsRushed, bool IsReturn, bool? ParentIsReturn, bool IsLate);
 
     internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff) : IQueryHandler<Query, Response>
     {
@@ -96,7 +98,7 @@ public static class GetKitchenOrders
                     false, oi.Id, null, null,
                     oi.ItemId, oi.ItemCode, oi.ItemName, oi.Quantity, oi.UomCode,
                     oi.Status, oi.SentAt, oi.StartCookAt, oi.ReadyAt, oi.Notes,
-                    oi.OriginalOrderItemId != null, null, oi.IsLate))
+                    oi.IsRushed, oi.OriginalOrderItemId != null, null, oi.IsLate))
                 .ToListAsync(ct);
 
             // (b) Thành phần set menu thuộc station (kể cả refund component — IsReturn=true).
@@ -113,7 +115,7 @@ public static class GetKitchenOrders
                     true, (long)d.Id, d.OrderItemId, d.OrderItem.ItemName,
                     d.ItemId, null, d.ItemName, d.Quantity * d.OrderItem.Quantity, null,
                     d.Status, d.OrderItem.SentAt, d.StartCookAt, d.ReadyAt, d.OrderItem.Notes,
-                    d.OrderItem.OriginalOrderItemId != null, d.OrderItem.OriginalOrderItemId != null, d.IsLate))
+                    d.OrderItem.IsRushed, d.OrderItem.OriginalOrderItemId != null, d.OrderItem.OriginalOrderItemId != null, d.IsLate))
                 .ToListAsync(ct);
 
             var all = lineRows.Concat(compRows).ToList();
@@ -141,13 +143,14 @@ public static class GetKitchenOrders
                             go.Key.TicketId, go.Key.TicketCode, go.Key.TableId, go.Key.TableCode,
                             pins.ContainsKey(go.Key.OrderId),
                             pins.TryGetValue(go.Key.OrderId, out var pa) ? pa : null,
+                            go.Any(x => x.IsRushed),
                             go.Any(x => x.IsLate),
                             go.OrderBy(x => x.ItemSentAt).ThenBy(x => x.IsSetComponent).ThenBy(x => x.Id)
                                 .Select(x => new KitchenItem(
                                     x.IsSetComponent, x.Id, x.ParentOrderItemId, x.ParentSetName,
                                     x.ItemId, x.ItemCode, x.ItemName, x.Quantity, x.UomCode,
                                     x.Status, x.ItemSentAt, x.StartCookAt, x.ReadyAt, x.Notes,
-                                    x.IsReturn, x.ParentIsReturn, x.IsLate))
+                                    x.IsRushed, x.IsReturn, x.ParentIsReturn, x.IsLate))
                                 .ToList()))
                         .ToList()))
                 .ToList();

@@ -465,6 +465,23 @@ Tất cả handler trong `src/Rpom.Application/Cashier/{Action}OrderItem/`, endp
 - **Error mới**: `Item.NotAnIngredient`. **Migration** `AddIngredientLock` (bảng `ingredient_locks` + cột `is_ingredient_lock`).
 - Chưa gửi StaffNotification cho ingredient lock (có thể thêm sau).
 
+### 25.1 Lock/Unlock Item & Ingredient — luật đầy đủ (2026-07-04)
+
+Model: `item_area_locks` 1 dòng/(Item,Area) + 1 cờ `IsIngredientLock` (true=ingredient cascade, false=F5); `ingredient_locks` global. Mỗi (Item,Area) chỉ 1 nguồn sở hữu (đảm bảo bởi luật reject). Giữ nguyên format Notification (qua `ItemAreaLockSupport.NotifyAsync`).
+
+- **Notify = availability transition per (Item/SetMenu, Area)**: chỉ báo khi dòng khoá ĐẦU TIÊN cho (item,area) được tạo (bất kể F5/ingredient), và khi dòng khoá bị gỡ. LockItemArea/UnlockItemArea (EmitAsync), LockIngredient/UnlockIngredient (NotifyAsync) — cùng format.
+- **LockItemArea**: **reject** `Item.LockedByIngredient` nếu item đang có dòng `IsIngredientLock=true`. Giữ option `LockContainingSetMenus` (COMPONENT auto; MODIFIER khi mọi option đã khoá).
+- **LockIngredient**: mặc định lock recipe item ở **All Area** + **cascade set menu** (dùng chung `AddContainingSetMenuLocksAsync`), bỏ qua (item,area) đã khoá bởi nguồn khác, **notify** dòng mới. `IsIngredientLock=true`.
+- **UnlockItemArea (item thường)**: **reject** `Item.IngredientsNotAvailable` (+ list material đang khoá) nếu item còn ingredient-locked; ngược lại gỡ dòng F5 + notify.
+- **UnlockItemArea (set menu)**: guard per-area — mọi COMPONENT available + mỗi CHOICE_CATEGORY còn ≥1 option available (available = không có dòng khoá bất kể nguồn); fail → **reject** `Item.SetMenuComponentsLocked` (+ list); pass → gỡ dòng set menu (bất kể cờ) + notify.
+- **UnlockIngredient**: gỡ dòng ingredient của recipe item khi mở ingredient cuối + **notify** dòng vừa gỡ. Không đụng set menu (unlock thủ công).
+- Shared: `ItemAreaLockSupport.NotifyAsync` (tách khỏi EmitAsync) + `AddContainingSetMenuLocksAsync` (multi-item, dùng chung Lock F5 + LockIngredient). Không đổi schema/migration.
+
+### 25.2 UnlockItemArea set menu — partial per-area (2026-07-04)
+- Đổi guard set menu từ all-or-nothing (reject) sang **partial per-area**: area PASS (mọi COMPONENT available + mỗi CHOICE_CATEGORY còn ≥1 option available tại area đó) → unlock + notify; area bị chặn → **không** reject mà đưa vào `BlockedAreas`.
+- Response `UnlockItemArea` thêm `BlockedAreas: [{ areaId, components:[{id,name}], choiceCategories:[{id,name}] }]` (rỗng với item thường). FE biết chính xác area nào unlock được, area nào chưa + lý do. Hỗ trợ AllArea.
+- Item thường giữ nguyên: reject `Item.IngredientsNotAvailable` khi còn ingredient-locked.
+
 ## 26. Discount manual-override — lock chỉ khi áp tay (2026-07-05)
 
 - **Vấn đề**: `SendOrder.TryAutoApplyDiscountAsync` đè `DiscountPolicyId` mỗi lần send, không có guard → cashier gỡ discount auto / chọn tay policy khác thì lần send sau bị auto ghi đè lại.

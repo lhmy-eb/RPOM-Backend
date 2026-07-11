@@ -2279,6 +2279,79 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.ToTable("item_area_locks", "public");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Operations.KitchenNotification", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("body");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("CreatedByKitchenStationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("created_by_kitchen_station_id");
+
+                    b.Property<int>("CreatedByStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("created_by_staff_id");
+
+                    b.Property<int?>("RefItemId")
+                        .HasColumnType("integer")
+                        .HasColumnName("ref_item_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id")
+                        .HasName("pk_kitchen_notifications");
+
+                    b.ToTable("kitchen_notifications", "public");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.KitchenNotificationReadState", b =>
+                {
+                    b.Property<int>("StaffAccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("staff_account_id");
+
+                    b.Property<long>("LastReadNotificationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("last_read_notification_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("StaffAccountId")
+                        .HasName("pk_kitchen_notification_read_states");
+
+                    b.ToTable("kitchen_notification_read_states", "public");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Operations.KitchenOrderPin", b =>
                 {
                     b.Property<int>("KitchenStationId")
@@ -3984,6 +4057,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_late");
+
+                    b.Property<bool>("IsRushed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_rushed");
 
                     b.Property<string>("ItemCode")
                         .IsRequired()
@@ -5888,6 +5967,18 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Area");
 
                     b.Navigation("Item");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.KitchenNotificationReadState", b =>
+                {
+                    b.HasOne("Rpom.Domain.Access.StaffAccount", "StaffAccount")
+                        .WithMany()
+                        .HasForeignKey("StaffAccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_kitchen_notification_read_states_staff_accounts_staff_accou");
+
+                    b.Navigation("StaffAccount");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Operations.KitchenOrderPin", b =>
