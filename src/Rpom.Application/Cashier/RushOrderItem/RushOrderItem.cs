@@ -15,7 +15,9 @@ namespace Rpom.Application.Cashier.RushOrderItem;
 ///     Cashier/Order Staff flags (or clears) one or more order-item lines as RUSH → KDS shows a fire/priority
 ///     marker on the line and, because the order can be collapsed, on the containing order too. Set menu
 ///     components inherit their parent line's flag (KDS reads the parent OrderItem). Does NOT reorder KDS —
-///     display marker only. Only affects still-active lines (PENDING/PROCESSING/READY). Bumps KITCHEN + FLOOR_PLAN.
+///     display marker only. Only affects still-active lines (PENDING/PROCESSING/READY). Turning rush ON is
+///     allowed ONLY on lines that are currently late (own IsLate, or — for a set menu — any late component);
+///     turning rush OFF is always allowed. Bumps KITCHEN + FLOOR_PLAN.
 /// </summary>
 public static class RushOrderItem
 {
@@ -63,6 +65,21 @@ public static class RushOrderItem
             // Rush chỉ có nghĩa với dòng đang còn chạy; dòng đã DONE/CANCELLED không đẩy được xuống bếp.
             if (items.Any(oi => !ActiveStatuses.Contains(oi.Status)))
                 return Result.Failure<Response>(OrderItemErrors.NotActive);
+
+            // Đúng quy trình: chỉ được HỐI món đang trễ (chưa trễ mà hối là sai). Chỉ gate khi bật rush;
+            // tắt rush luôn cho phép. Set menu: container không kitchen-routed nên không tự mang cờ trễ →
+            // tính "trễ" của dòng qua bất kỳ component nào của nó đang trễ.
+            if (request.Rush)
+            {
+                HashSet<long> lateParentIds = (await db.OrderItemDetails
+                    .Where(d => ids.Contains(d.OrderItemId) && d.IsLate)
+                    .Select(d => d.OrderItemId)
+                    .Distinct()
+                    .ToListAsync(ct)).ToHashSet();
+
+                if (items.Any(oi => !oi.IsLate && !lateParentIds.Contains(oi.Id)))
+                    return Result.Failure<Response>(OrderItemErrors.NotLate);
+            }
 
             DateTime now = clock.UtcNow;
             int updated = 0;
