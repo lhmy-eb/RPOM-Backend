@@ -1,6 +1,6 @@
 using Rpom.Domain.Common;
 
-namespace Rpom.Application.Abstraction.EInvoice;
+namespace Rpom.Application.Abstraction.EInvoicing;
 
 /// <summary>Talks to the MInvoice VAN. All calls are provider-specific but expressed
 /// through neutral request/result records so the rest of the app never sees MInvoice JSON.</summary>

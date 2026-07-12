@@ -1,6 +1,6 @@
 using Rpom.Domain.Common;
 
-namespace Rpom.Application.Abstraction.EInvoice;
+namespace Rpom.Application.Abstraction.EInvoicing;
 
 /// <summary>Looks up a company by tax code. Routed through QuickMasterAPI (whitelisted IP).</summary>
 public interface ITaxCodeLookup
