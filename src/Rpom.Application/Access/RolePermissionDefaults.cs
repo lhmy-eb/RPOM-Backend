@@ -19,6 +19,8 @@ public static class RolePermissionDefaults
                 Permissions.TicketApplyDiscount, Permissions.TicketClose,
                 Permissions.OrderAddItems, Permissions.OrderSendKitchen,
                 Permissions.CashDrawerOpen, Permissions.CashDrawerClose,
+                Permissions.CashDocumentCreateReceive, Permissions.CashDocumentCreatePayment,
+                Permissions.CashDocumentVoid, Permissions.CashDocumentView,
                 Permissions.PaymentCash, Permissions.PaymentQr, Permissions.PaymentCancelPending,
                 Permissions.ReservationView, Permissions.ReservationCreate,
                 Permissions.ReservationSeat, Permissions.ReservationCancel,
@@ -29,6 +31,8 @@ public static class RolePermissionDefaults
             [Roles.Cashier] = new[]
             {
                 Permissions.CashDrawerOpen, Permissions.CashDrawerClose,
+                Permissions.CashDocumentCreateReceive, Permissions.CashDocumentCreatePayment,
+                Permissions.CashDocumentVoid, Permissions.CashDocumentView,
                 Permissions.PaymentCash, Permissions.PaymentQr, Permissions.PaymentCancelPending,
                 Permissions.TicketOpen, Permissions.TicketViewDetail, Permissions.CashierViewTicket,
                 Permissions.TicketApplyDiscount, Permissions.TicketClose, Permissions.EInvoiceIssue,

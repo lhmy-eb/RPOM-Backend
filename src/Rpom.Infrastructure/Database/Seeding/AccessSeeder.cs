@@ -123,6 +123,10 @@ public sealed class AccessSeeder(
 
             (Permissions.CashDrawerOpen, "Open cash drawer at counter", PermissionGroups.Cashier),
             (Permissions.CashDrawerClose, "Close cash drawer (any opener)", PermissionGroups.Cashier),
+            (Permissions.CashDocumentCreateReceive, "Create cash receive voucher (phiếu thu)", PermissionGroups.Cashier),
+            (Permissions.CashDocumentCreatePayment, "Create cash payment voucher (phiếu chi)", PermissionGroups.Cashier),
+            (Permissions.CashDocumentVoid, "Void a cash voucher", PermissionGroups.Cashier),
+            (Permissions.CashDocumentView, "View cash vouchers", PermissionGroups.Cashier),
             (Permissions.PaymentCash, "Process cash payment", PermissionGroups.Cashier),
             (Permissions.PaymentQr, "Process QR payment", PermissionGroups.Cashier),
             (Permissions.PaymentCancelPending, "Cancel pending payment", PermissionGroups.Cashier),

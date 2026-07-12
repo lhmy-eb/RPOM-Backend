@@ -64,6 +64,13 @@ public static class Permissions
     public const string PaymentQr = "payment:qr";
     public const string PaymentCancelPending = "payment:cancel_pending";
     public const string PaymentDeleteRecord = "payment:delete_record";
+
+    // Cash vouchers (phiếu thu / phiếu chi)
+    public const string CashDocumentCreateReceive = "cash_document:create_receive";
+    public const string CashDocumentCreatePayment = "cash_document:create_payment";
+    public const string CashDocumentVoid = "cash_document:void";
+    public const string CashDocumentView = "cash_document:view";
+
     public const string TicketApplyDiscount = "ticket:apply_discount";
     public const string TicketClose = "ticket:close";
     public const string EInvoiceIssue = "e_invoice:issue";
