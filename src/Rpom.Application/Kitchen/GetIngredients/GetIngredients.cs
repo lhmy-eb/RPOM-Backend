@@ -47,10 +47,7 @@ public static class GetIngredients
         bool HasRecipe,
         bool IsActive,
         decimal CurrentQty,
-        decimal? LowStockThreshold,
-        bool IsLocked,
-        int? PrimaryCategoryId,
-        string? PrimaryCategoryName);
+        decimal? LowStockThreshold);
 
     internal sealed class Handler(IDbContext dbContext, ICurrentStaff currentStaff)
         : IQueryHandler<Query, Response>
@@ -136,11 +133,7 @@ public static class GetIngredients
                         .Where(st => st.ItemId == x.Id)
                         .Select(st => (decimal?)st.CurrentQty)
                         .FirstOrDefault() ?? 0m,
-                    x.LowStockThreshold,
-                    dbContext.IngredientLocks.Any(l => l.ItemId == x.Id)
-                        || dbContext.ItemAreaLocks.Any(l => l.ItemId == x.Id),
-                    x.ItemCategories.Where(ic => ic.IsMain).Select(ic => (int?)ic.CategoryId).FirstOrDefault(),
-                    x.ItemCategories.Where(ic => ic.IsMain).Select(ic => ic.Category.Name).FirstOrDefault()))
+                    x.LowStockThreshold))
                 .ToListAsync(ct);
 
             var orderItemStocks = relatedIds.Count == 0
