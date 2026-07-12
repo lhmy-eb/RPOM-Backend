@@ -71,7 +71,11 @@ All tables PascalCase, `Id` PK, `<Entity>Id` FK, money `decimal(18,2)`, timestam
 | `IsActive` | bit, default 1 | Soft-disable |
 | `CreatedAt`, `UpdatedAt` | datetime2(3) | |
 
-- Owner CRUD (permission `master_data_manage`, same as `Shift`).
+- **Seed-only — no admin CRUD.** The catalog is fixed by the seeder (§3.5); the Owner does not
+  create/edit voucher types at runtime. This is a deliberate scope decision, not a deferral:
+  the six seeded reasons cover the restaurant's cash movements, and a CRUD screen would add
+  five use cases with no new business logic. Adding a type means editing `LookupSeeder`.
+- Only a read lookup is exposed: `GET /api/lookups/document-types?direction=`.
 - `Direction` is fixed per type and drives which endpoint may use it.
 - Check constraint: `Direction IN ('RECEIVE','PAYMENT')`.
 
@@ -102,7 +106,7 @@ All tables PascalCase, `Id` PK, `<Entity>Id` FK, money `decimal(18,2)`, timestam
 | `DocumentId` | bigint, PK, FK → Document (Cascade) | 1:1 shared PK |
 | `CashDrawerSessionId` | bigint, FK → CashDrawerSession (Restrict) | The OPEN session at create time |
 | `CounterId` | int | Denormalized from the session for reporting |
-| `Amount` | decimal(18,2) | > 0 |
+| `Amount` | decimal(18,2) | > 0 — enforced by FluentValidation **and** a DB check constraint |
 | `PayerName` | nvarchar(200), null | Person handing cash in |
 | `CreatedAt` | datetime2(3) | |
 
@@ -113,7 +117,7 @@ All tables PascalCase, `Id` PK, `<Entity>Id` FK, money `decimal(18,2)`, timestam
 | `DocumentId` | bigint, PK, FK → Document (Cascade) | 1:1 shared PK |
 | `CashDrawerSessionId` | bigint, FK → CashDrawerSession (Restrict) | The OPEN session at create time |
 | `CounterId` | int | Denormalized from the session for reporting |
-| `Amount` | decimal(18,2) | > 0 |
+| `Amount` | decimal(18,2) | > 0 — enforced by FluentValidation **and** a DB check constraint |
 | `PayeeName` | nvarchar(200), null | Person receiving the cash |
 | `CreatedAt` | datetime2(3) | |
 
@@ -147,7 +151,8 @@ use case (backend CLAUDE.md §2, §3). Tag by aggregate (`"CashDocuments"`, `"Do
 | GET | `/api/cash-documents` | `ListCashDocuments` | `cash_document:view` |
 | GET | `/api/cash-documents/{id}` | `GetCashDocument` | `cash_document:view` |
 | GET | `/api/lookups/document-types?direction=` | `GetDocumentTypes` | authenticated |
-| POST/PUT/GET/DELETE | `/api/document-types...` | DocumentType CRUD | `master_data_manage` / `master_data_view` |
+
+There is **no** DocumentType admin CRUD — the catalog is seed-only (§3.1).
 
 ### 4.1 CreateReceive / CreatePayment — request
 ```json
@@ -276,6 +281,7 @@ with a **Void** action (permission-gated) while the session is OPEN.
 | `CashDocument.NotFound` | 404 | Không tìm thấy phiếu. | Get/Void unknown id |
 | `CashDocument.AlreadyVoided` | 409 | Phiếu đã bị huỷ. | Void a VOIDED voucher |
 | `CashDocument.SessionClosed` | 409 | Phiên két đã đóng — không thể huỷ phiếu. | Void after session CLOSED |
+| `CashDocument.CodeConflict` | 409 | Mã phiếu vừa bị trùng do có thao tác đồng thời. Vui lòng thử lại. | Two concurrent creates computed the same `Code`; the unique index rejected the second. Client retries. |
 
 ---
 
@@ -289,10 +295,20 @@ with a **Void** action (permission-gated) while the session is OPEN.
 
 ---
 
-## 11. Out-of-Scope / Future
+## 11. Out-of-Scope (decided, not deferred)
 
-- Cash Drop / banking with a tracked destination and destination balances.
-- No-Sale event logging.
-- A DocumentType flag taxonomy (F2 `DOTY_IS*` style) if many document families are added.
-- Live "cash in drawer" figure on the POS header (would need a DomainVersion/poll scope).
-```
+These were considered and **deliberately excluded** from the product, not postponed:
+
+- **Cash Drop / banking / destination tracking.** Where cash goes after it leaves the drawer
+  (store safe, bank account, company balance) is an accounting/ERP concern. POS records that
+  cash left the drawer — an ordinary **Payment voucher** covers a physical hand-off — and stops
+  there. No destination entity, no destination balance.
+- **No-Sale** (opening the drawer with no transaction).
+- **DocumentType admin CRUD.** The catalog is seed-only (§3.1).
+- **Non-cash vouchers.** Vouchers are cash-only; card/QR bill payments have their own flow.
+- Double-entry accounting / GL posting, multi-currency, approval workflow, document relations
+  (dropped from the F2 reference).
+
+Possible later, if a real need appears: a live "cash in drawer" figure on the POS header (would
+need a DomainVersion/poll scope), and a sequence table for voucher codes if concurrency ever
+makes `CashDocument.CodeConflict` retries common.
