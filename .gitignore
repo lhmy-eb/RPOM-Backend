@@ -482,3 +482,7 @@ $RECYCLE.BIN/
 *.swp
 
 .superpowers/
+
+# Local credential fill-in files (never commit)
+*.local.md
+*.secrets.md
