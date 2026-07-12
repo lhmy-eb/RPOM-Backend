@@ -30,5 +30,27 @@ public class EInvoice : Entity
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 
+    public string Status { get; set; } = EInvoiceStatus.Pending;
+    public string BuyerType { get; set; } = EInvoiceBuyerType.Individual;
+
+    public string? PhoneNumber { get; set; }   // buyerTel (máy tính tiền)
+    public string? Cccd { get; set; }           // buyerIdentityCard (máy tính tiền)
+
+    /// <summary>= ClosedAt + publish_delay_minutes. Worker publishes when now >= this.</summary>
+    public DateTime? ScheduledPublishAt { get; set; }
+
+    public string? Mcqt { get; set; }           // mã cơ quan thuế (23 chars)
+    public string? LookupCode { get; set; }     // sobaomat / mã tra cứu
+    public string? InvoiceGuid { get; set; }    // hoadon68_id
+    public string? InvoiceSeries { get; set; }  // ký hiệu snapshot
+    public int? InvoiceNumber { get; set; }     // shdon
+
+    public int RetryCount { get; set; }
+    public string? LastError { get; set; }
+    public DateTime? PublishedAt { get; set; }
+
+    /// <summary>Optimistic concurrency (worker vs manual button). EF IsConcurrencyToken.</summary>
+    public int Version { get; set; }
+
     public virtual Ticket Ticket { get; set; } = null!;
 }

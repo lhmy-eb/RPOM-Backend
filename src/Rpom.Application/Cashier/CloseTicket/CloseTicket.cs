@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Printing;
@@ -40,7 +41,8 @@ public static class CloseTicket
         IDateTimeProvider clock,
         ITableOperationGuard guard,
         IVersionService versionService,
-        IPrintJobEnqueuer printEnqueuer) : ICommandHandler<Command, Response>
+        IPrintJobEnqueuer printEnqueuer,
+        IConfigValueService config) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -181,6 +183,24 @@ public static class CloseTicket
                 }).ToList()
             };
             db.TicketInvoices.Add(invoice);
+
+            // Auto-create e-invoice request (máy tính tiền model) when enabled.
+            bool einvoiceEnabled = await config.GetBoolAsync(ConfigCodes.EInvoiceEnabled, false, ct);
+            if (einvoiceEnabled)
+            {
+                int delay = await config.GetIntAsync(ConfigCodes.EInvoicePublishDelayMinutes, 5, ct);
+                db.EInvoices.Add(new EInvoice
+                {
+                    TicketId = ticket.Id,
+                    CustomerName = "Khách lẻ",
+                    BuyerType = EInvoiceBuyerType.Individual,
+                    Status = EInvoiceStatus.Pending,
+                    ScheduledPublishAt = now.AddMinutes(delay),
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+            }
+
             db.AuditLogs.Add(new AuditLog
             {
                 EntityType = nameof(Ticket),

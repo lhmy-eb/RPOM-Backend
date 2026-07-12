@@ -90,7 +90,7 @@ public interface IDbContext
     DbSet<TicketItemSum> TicketItemSums { get; }
     DbSet<TicketInvoice> TicketInvoices { get; }
     DbSet<TicketInvoiceLine> TicketInvoiceLines { get; }
-    DbSet<EInvoice> EInvoices { get; }
+    DbSet<Domain.Sales.EInvoice> EInvoices { get; }
 
     // --- Area J: Documents (cash vouchers) ---
     DbSet<DocumentType> DocumentTypes { get; }

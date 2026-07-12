@@ -45,4 +45,18 @@ public static class ConfigCodes
 
     // ============ Transfer table ============
     public const string TransferUseTargetAreaServiceCharge = "transfer.use_target_area_service_charge";
+
+    // ============ E-Invoice (MInvoice) ============
+    public const string EInvoiceEnabled = "einvoice.enabled";
+    public const string EInvoiceMInvoiceBaseUrl = "einvoice.minvoice_base_url";
+    public const string EInvoiceUsername = "einvoice.username";
+    public const string EInvoicePassword = "einvoice.password";
+    public const string EInvoiceMaDvcs = "einvoice.ma_dvcs";
+    public const string EInvoiceSeries = "einvoice.invoice_series";
+    public const string EInvoicePaymentMethodName = "einvoice.payment_method_name";
+    public const string EInvoicePublishDelayMinutes = "einvoice.publish_delay_minutes";
+    public const string EInvoiceMaxRetry = "einvoice.max_retry";
+    public const string EInvoicePollIntervalSeconds = "einvoice.poll_interval_seconds";
+    public const string EInvoiceTaxLookupQuickMasterUrl = "einvoice.taxlookup_quickmaster_url";
+    public const string EInvoiceTaxLookupApiKey = "einvoice.taxlookup_api_key";
 }
