@@ -250,13 +250,20 @@ New flat permissions (colon style, matching `cash_drawer:open`):
 |---|---|---|
 | `cash_document:create_receive` | CreateReceive | Cashier, Manager |
 | `cash_document:create_payment` | CreatePayment | Cashier, Manager |
-| `cash_document:void` | VoidCashDocument | Manager |
+| `cash_document:void` | VoidCashDocument | Cashier, Manager |
 | `cash_document:view` | List / Get | Cashier, Manager, Owner |
-| `master_data_manage` / `master_data_view` | DocumentType CRUD / view | Owner (existing perms reused) |
 
 - Receive and Payment creation are split so a role can be granted pay-in without pay-out
   (pay-out is the sensitive, money-leaving action). Collapse into one `cash_document:create`
   if the role matrix does not need the distinction.
+- **Cashier may void.** A voucher can only be voided while its drawer session is still OPEN
+  (§5.2), so this is self-correction of a typo *within the shift* — it cannot touch a closed,
+  reconciled session. Both the create and the void are recorded in `AuditLog`, and the physical
+  cash still has to reconcile at close, so a cashier cannot use void to hide anything. The
+  alternative (Manager-only) was rejected as too slow for a mistyped amount.
+- These are the **default role templates** only (`RolePermissionDefaults`). Permissions are flat
+  strings granted per staff account, so the Owner can revoke `cash_document:void` from an
+  individual cashier at runtime without a code change.
 
 ---
 
