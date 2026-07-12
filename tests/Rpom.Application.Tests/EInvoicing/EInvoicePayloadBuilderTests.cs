@@ -64,4 +64,33 @@ public class EInvoicePayloadBuilderTests
         req.Lines[0].Ordinal.Should().Be(1);
         req.Lines[0].AmountWithoutVat.Should().Be(120000);
     }
+
+    [Fact]
+    public void With_service_charge_amount_without_vat_plus_vat_equals_total_at_both_levels()
+    {
+        var einv = new EInvoice
+        {
+            TicketId = 42, CustomerName = "Nguyễn Văn A",
+            TaxCode = null, Address = null,
+            BuyerType = EInvoiceBuyerType.Individual,
+        };
+        var snap = new TicketInvoice
+        {
+            TicketId = 42, ClosedAt = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+            Subtotal = 100000, DiscountAmount = 0, ServiceChargeAmount = 5000,
+            VatAmount = 8400, TotalAmount = 113400,
+        };
+        var lines = new List<TicketInvoiceLine>
+        {
+            new() { ItemCode = "HH001", ItemName = "Phở", UomName = "Phần",
+                Quantity = 1, UnitPrice = 100000, TotalDiscount = 0,
+                LineSubtotal = 100000, ServiceChargeAmount = 5000, VatPercent = 8, VatAmount = 8400,
+                TotalAmount = 113400, DisplayOrder = 1 }
+        };
+
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, series: "1C25MYY", paymentMethod: "TM/CK");
+
+        (req.Lines[0].AmountWithoutVat + req.Lines[0].VatAmount).Should().Be(req.Lines[0].TotalAmount);
+        (req.AmountWithoutVat + req.VatAmount).Should().Be(req.TotalAmount);
+    }
 }

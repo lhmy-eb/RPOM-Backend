@@ -28,7 +28,7 @@ public static class EInvoicePayloadBuilder
                 Quantity: l.Quantity,
                 UnitPrice: l.UnitPrice,
                 DiscountAmount: l.TotalDiscount,
-                AmountWithoutVat: l.LineSubtotal - l.TotalDiscount,
+                AmountWithoutVat: l.LineSubtotal - l.TotalDiscount + l.ServiceChargeAmount,
                 TaxRateCode: MapTaxRate(l.VatPercent),
                 VatAmount: l.VatAmount,
                 TotalAmount: l.TotalAmount))
@@ -46,7 +46,7 @@ public static class EInvoicePayloadBuilder
             BuyerEmail: einvoice.Email,
             BuyerPhone: einvoice.PhoneNumber,
             BuyerCccd: einvoice.Cccd,
-            AmountWithoutVat: snapshot.Subtotal - snapshot.DiscountAmount,
+            AmountWithoutVat: snapshot.Subtotal - snapshot.DiscountAmount + snapshot.ServiceChargeAmount,
             VatAmount: snapshot.VatAmount,
             TotalAmount: snapshot.TotalAmount,
             DiscountAmount: snapshot.DiscountAmount,
