@@ -84,7 +84,8 @@ public static class GetMenu
         decimal ExtraPrice,
         int MinPerModifier,
         int MaxPerModifier,
-        short DisplayOrder);
+        short DisplayOrder,
+        bool IsLocked);
 
     internal sealed class Handler(
         IDbContext db,
@@ -206,7 +207,7 @@ public static class GetMenu
 
             // Set-menu specs for set items.
             var setItemIds = pricedItems.Where(i => i.IsSetMenu).Select(i => i.Id).ToList();
-            Dictionary<int, SetMenuSpec> setSpecs = await LoadSetMenuSpecsAsync(setItemIds, ct);
+            Dictionary<int, SetMenuSpec> setSpecs = await LoadSetMenuSpecsAsync(setItemIds, table.AreaId, ct);
 
             // Subtree rollup (Cách A): expand each item's direct categories to include
             // their visible ancestors (parsed from Category.Path), so clicking a parent
@@ -272,7 +273,7 @@ public static class GetMenu
         }
 
         private async Task<Dictionary<int, SetMenuSpec>> LoadSetMenuSpecsAsync(
-            IReadOnlyList<int> setItemIds, CancellationToken ct)
+            IReadOnlyList<int> setItemIds, int areaId, CancellationToken ct)
         {
             if (setItemIds.Count == 0)
             {
@@ -332,6 +333,14 @@ public static class GetMenu
             var modifiersByCc = modifiers.GroupBy(m => m.ChoiceCategoryId)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
+            var modifierItemIds = modifiers.Select(m => m.ItemId).Distinct().ToList();
+            var lockedModifierItemIds = modifierItemIds.Count == 0
+                ? new HashSet<int>()
+                : (await db.ItemAreaLocks
+                        .Where(l => l.AreaId == areaId && modifierItemIds.Contains(l.ItemId))
+                        .Select(l => l.ItemId)
+                        .ToListAsync(ct)).ToHashSet();
+
             var result = new Dictionary<int, SetMenuSpec>();
             foreach (int setId in setItemIds)
             {
@@ -354,7 +363,8 @@ public static class GetMenu
                         var mods = (modifiersByCc.GetValueOrDefault(cc!.Id) ?? new())
                             .Select(m => new ModifierSpec(
                                 m.ModifierId, m.ItemId, m.Name, m.ExtraPrice,
-                                m.MinPerModifier, m.MaxPerModifier, m.DisplayOrder))
+                                m.MinPerModifier, m.MaxPerModifier, m.DisplayOrder,
+                                lockedModifierItemIds.Contains(m.ItemId)))
                             .ToList();
                         return new ChoiceCategorySpec(
                             cc.Id, cc.Name, cc.MinChoice, cc.MaxChoice, cc.DisplayOrder, mods);
