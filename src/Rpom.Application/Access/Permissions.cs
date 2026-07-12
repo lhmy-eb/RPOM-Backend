@@ -95,4 +95,10 @@ public static class Permissions
 
     /// <summary>Owner edits per-field rounding precision (RoundingConfig).</summary>
     public const string UpdateRoundingConfig = "rounding_config:update";
+
+    // ============ E-Invoice (Cashier) ============
+    public const string EInvoiceView = "einvoice:view";
+    public const string EInvoiceUpdateBuyer = "einvoice:update_buyer";
+    public const string EInvoicePublish = "einvoice:publish";
+    public const string EInvoiceCancel = "einvoice:cancel";
 }

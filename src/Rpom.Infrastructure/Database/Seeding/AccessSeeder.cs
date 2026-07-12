@@ -149,7 +149,12 @@ public sealed class AccessSeeder(
 
             (Permissions.ConfigView, "View configuration values", PermissionGroups.Access),
             (Permissions.ConfigManage, "Update configuration values", PermissionGroups.Access),
-            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access)
+            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access),
+
+            (Permissions.EInvoiceView, "View e-invoice", PermissionGroups.Cashier),
+            (Permissions.EInvoiceUpdateBuyer, "Update buyer info on e-invoice", PermissionGroups.Cashier),
+            (Permissions.EInvoicePublish, "Manually publish e-invoice", PermissionGroups.Cashier),
+            (Permissions.EInvoiceCancel, "Cancel e-invoice", PermissionGroups.Cashier)
         };
 
         List<string> existingCodes = await db.Permissions.Select(x => x.Code).ToListAsync(ct);
