@@ -8,7 +8,7 @@ using Rpom.Domain.Sales;
 
 namespace Rpom.Application.EInvoicing.PublishEInvoice;
 
-internal sealed class EInvoicePublishService(
+public sealed class EInvoicePublishService(
     IDbContext db,
     IEInvoiceGateway gateway,
     IConfigValueService config) : IEInvoicePublishService

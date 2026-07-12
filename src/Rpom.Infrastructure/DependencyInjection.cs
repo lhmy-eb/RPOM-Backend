@@ -51,6 +51,7 @@ public static class DependencyInjection
             .AddAuthenticationInternal(configuration)
             .AddAuthorizationInternal()
             .AddPayments(configuration)
+            .AddEInvoicing()
             .AddSeeding(configuration);
     }
 
@@ -61,6 +62,21 @@ public static class DependencyInjection
         services.AddScoped<
             Application.Abstraction.Payments.IQrPaymentGateway,
             Payments.SePayQrPaymentGateway>();
+        return services;
+    }
+
+    private static IServiceCollection AddEInvoicing(this IServiceCollection services)
+    {
+        services.AddScoped<EInvoicing.IEInvoiceConfig, EInvoicing.EInvoiceConfig>();
+        services.AddHttpClient<
+            Application.Abstraction.EInvoicing.IEInvoiceGateway,
+            EInvoicing.MInvoiceGateway>();
+        services.AddHttpClient<
+            Application.Abstraction.EInvoicing.ITaxCodeLookup,
+            EInvoicing.QuickMasterTaxCodeLookup>();
+        services.AddScoped<
+            Application.Abstraction.EInvoicing.IEInvoicePublishService,
+            Application.EInvoicing.PublishEInvoice.EInvoicePublishService>();
         return services;
     }
 
@@ -96,6 +112,7 @@ public static class DependencyInjection
 
         services.Configure<OutboxOptions>(configuration.GetSection("Rpom:Outbox"));
         services.ConfigureOptions<ConfigureProcessOutboxJob>();
+        services.ConfigureOptions<EInvoicing.ConfigureEInvoicePublishJob>();
 
         services.TryAddSingleton<IDateTimeProvider, DateTimeProvider>();
         services.AddScoped<ICurrentStaff, CurrentStaffImpl>();
