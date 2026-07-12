@@ -491,3 +491,17 @@ Model: `item_area_locks` 1 dòng/(Item,Area) + 1 cờ `IsIngredientLock` (true=i
 - **FE OMS**: `CashPaymentScreen` — đổi policy remove-rồi-apply + bỏ filter `!isAutoApply` (list hiện mọi policy); `PaymentVoucherSection` — thêm nút **"Gỡ"** trên banner policy đang áp.
 - **Migration** `AddIsDiscountManualToTicket` (cột `is_discount_manual`, additive, default false).
 - **Test**: 4 case trong `DiscountIntegrationTests` (auto-apply khi chưa can thiệp, remove mở khoá → send sau auto áp lại, apply tay không bị auto đè, apply set flag). Spec: `docs/superpowers/specs/2026-07-05-discount-manual-override-design.md`.
+
+---
+
+## 27. Phiếu thu / Phiếu chi (Cash Receive/Payment Voucher) (2026-07-12)
+
+- **Spec**: `docs/superpowers/specs/2026-07-05-cash-receive-payment-voucher-design.md`. **Plan**: `docs/superpowers/plans/2026-07-12-cash-receive-payment-voucher.md`.
+- **Aggregate mới** `Documents` (`src/Rpom.Domain/Documents/`): `DocumentType` (catalog RECEIVE/PAYMENT, Owner-managed, seed 6 type — CRUD Owner deferred Phase 2), `Document` (header dùng chung, `Code` = `PT-yyyyMMdd-NNN`/`PC-yyyyMMdd-NNN`, `Direction`, `Status` ACTIVE/VOIDED), `Receive`/`Payment` (detail 1:1 shared-PK với `Document.Id`, mang `Amount`/`CashDrawerSessionId`/`CounterId`).
+- **Use case mới** (`src/Rpom.Application/CashDocuments/`, `src/Rpom.Application/Lookups/GetDocumentTypes/`): `CreateReceive`, `CreatePayment` (bắt buộc có drawer OPEN tại quầy, tự suy `CashDrawerSessionId` qua `CashDocumentFactory`), `VoidCashDocument` (chỉ khi ACTIVE + session còn OPEN — soft-cancel, giữ nguyên detail row), `ListCashDocuments`, `GetCashDocument`, `GetDocumentTypes` (lookup).
+- **Endpoint**: `POST /api/cash-documents/receive`, `POST /api/cash-documents/payment`, `POST /api/cash-documents/{id}/void`, `GET /api/cash-documents`, `GET /api/cash-documents/{id}`, `GET /api/lookups/document-types`. Permission mới: `cash_document:create_receive|create_payment|void|view` (nhóm Cashier, `Permissions.cs:69-72`).
+- **CloseCashDrawer đổi công thức variance**: `Expected = OpeningCash + cashRevenue + ΣReceive − ΣPayment` (chỉ tính voucher ACTIVE) — `src/Rpom.Application/CashDrawers/CloseCashDrawer/CloseCashDrawer.cs:132-140`.
+- **ShiftReport.Response** thêm `TotalReceive`/`TotalPayment` (`ShiftReport.cs:32-33,70-75`).
+- **Migration** `AddCashReceivePaymentVouchers` (4 bảng `document_types`/`documents`/`payments`/`receives`, additive).
+- **Biết trước, chưa fix**: `CashDocumentFactory.NextCodeAsync` sinh `Code` kiểu count-then-format, không an toàn concurrency — unique index trên `documents.code` chặn được trùng dữ liệu nhưng va chạm cùng ngày hiện trả về lỗi 500 thô thay vì lỗi retry sạch (theo dõi ở task follow-up T15).
+- **Docs**: `~/CapstoneProject/docs/07-features/07-shift-cash-drawer.md` thêm mục "Cash Vouchers (Receive / Payment)" (mục 8, renumber 8→15) — file này nằm ở repo docs ngoài, cập nhật riêng qua quy trình docs của dev.
