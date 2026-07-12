@@ -6,6 +6,7 @@ using Rpom.Domain.Ai;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Configuration;
+using Rpom.Domain.Documents;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -90,6 +91,12 @@ public interface IDbContext
     DbSet<TicketInvoice> TicketInvoices { get; }
     DbSet<TicketInvoiceLine> TicketInvoiceLines { get; }
     DbSet<EInvoice> EInvoices { get; }
+
+    // --- Area J: Documents (cash vouchers) ---
+    DbSet<DocumentType> DocumentTypes { get; }
+    DbSet<Document> Documents { get; }
+    DbSet<Receive> Receives { get; }
+    DbSet<Payment> Payments { get; }
 
     // --- Area F: Reservation ---
     DbSet<Domain.Reservation.Reservation> Reservations { get; }
