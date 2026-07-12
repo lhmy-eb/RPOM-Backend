@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.EInvoicing;
 using Rpom.Application.Configuration;
@@ -55,7 +56,10 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
         config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
         config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
 
-        var service = new EInvoicePublishService(_ctx, gateway, config);
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var service = new EInvoicePublishService(_ctx, gateway, config, clock);
         var result = await service.PublishAsync(ticketId, CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -80,7 +84,10 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
         config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
         config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
 
-        var service = new EInvoicePublishService(_ctx, gateway, config);
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var service = new EInvoicePublishService(_ctx, gateway, config, clock);
         var result = await service.PublishAsync(ticketId, CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
@@ -91,9 +98,79 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
         einv.LastError.Should().Contain("296");
     }
 
+    [Fact]
+    public async Task Fresh_publishing_row_is_skipped_and_gateway_is_never_called()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync(
+            "T-PUB-3", status: EInvoiceStatus.Publishing, updatedAt: _now);
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        var config = Substitute.For<IConfigValueService>();
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var service = new EInvoicePublishService(_ctx, gateway, config, clock);
+        var result = await service.PublishAsync(ticketId, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await gateway.DidNotReceiveWithAnyArgs().PublishAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Stuck_publishing_row_older_than_threshold_is_retried_via_gateway()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync(
+            "T-PUB-4", status: EInvoiceStatus.Publishing, updatedAt: _now.AddMinutes(-5));
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        gateway.PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EInvoicePublishResult(true, EInvoiceStatus.Published, "M1-25-ABC", "SBM1", "guid-1", 10, null, null));
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
+        config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var service = new EInvoicePublishService(_ctx, gateway, config, clock);
+        var result = await service.PublishAsync(ticketId, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await gateway.Received(1).PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Failed_publish_keeps_previously_stored_van_ids_and_persists_any_new_ones()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync("T-PUB-5");
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        // MInvoice can return a lookup code even when the overall call is not Ok.
+        gateway.PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EInvoicePublishResult(false, EInvoiceStatus.Failed, null, "SBM-PARTIAL", null, null, "296", "Ngày HĐ không hợp lệ"));
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
+        config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var service = new EInvoicePublishService(_ctx, gateway, config, clock);
+        var result = await service.PublishAsync(ticketId, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+
+        var einv = await _ctx.EInvoices.AsNoTracking().FirstAsync(e => e.TicketId == ticketId);
+        einv.Status.Should().Be(EInvoiceStatus.Failed);
+        einv.LookupCode.Should().Be("SBM-PARTIAL");
+    }
+
     // ==================== Seed helpers ====================
 
-    private async Task<long> SeedTicketWithInvoiceAsync(string ticketCode)
+    private async Task<long> SeedTicketWithInvoiceAsync(
+        string ticketCode, string status = EInvoiceStatus.Pending, DateTime? updatedAt = null)
     {
         var counter = new Counter { Name = "Q1", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
         _ctx.Counters.Add(counter);
@@ -165,8 +242,8 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
         var einv = new EInvoice
         {
             TicketId = ticket.Id, CustomerName = "Khách lẻ",
-            Status = EInvoiceStatus.Pending, BuyerType = EInvoiceBuyerType.Individual,
-            CreatedAt = _now, UpdatedAt = _now
+            Status = status, BuyerType = EInvoiceBuyerType.Individual,
+            CreatedAt = _now, UpdatedAt = updatedAt ?? _now
         };
         _ctx.EInvoices.Add(einv);
         await _ctx.SaveChangesAsync();
