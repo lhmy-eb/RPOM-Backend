@@ -31,8 +31,10 @@ public class Ticket : Entity
     public long CashDrawerSessionId { get; set; }
 
     /// <summary>
-    ///     DENORM from Shift definition resolved by ticket open time-of-day —
-    ///     for reporting "doanh thu ca sáng". Independent from cash drawer.
+    ///     DENORM from CashDrawerSession.ShiftId — inherited from the OPEN drawer
+    ///     at the counter when the ticket opens. The shift was chosen by the Cashier
+    ///     at drawer open time (FE auto-picks current time window). Used for reporting
+    ///     "doanh thu ca sáng".
     /// </summary>
     public int ShiftId { get; set; }
 
