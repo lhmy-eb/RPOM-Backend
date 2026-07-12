@@ -4,9 +4,11 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.EInvoicing;
+using Rpom.Application.Abstraction.User;
 using Rpom.Application.EInvoicing.CancelEInvoice;
 using Rpom.Application.EInvoicing.UpdateEInvoiceBuyer;
 using Rpom.Domain.Access;
+using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Restaurant;
@@ -46,12 +48,14 @@ public sealed class EInvoiceUseCaseTests : IAsyncLifetime
     [Fact]
     public async Task UpdateEInvoiceBuyer_with_tax_code_flips_buyer_type_to_company()
     {
-        long ticketId = await SeedTicketWithInvoiceAsync("T-BUYER-1", EInvoiceStatus.Pending);
+        var (ticketId, staffId, staffName) = await SeedTicketWithInvoiceAsync("T-BUYER-1", EInvoiceStatus.Pending);
 
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(_now);
+        var currentStaff = Substitute.For<ICurrentStaff>();
+        currentStaff.StaffAccountId.Returns(staffId);
 
-        var handler = new UpdateEInvoiceBuyer.Handler(_ctx, clock);
+        var handler = new UpdateEInvoiceBuyer.Handler(_ctx, clock, currentStaff);
         var command = new UpdateEInvoiceBuyer.Command(
             ticketId, "Cong Ty ABC", "0312345678", "123 Le Loi", "abc@x.com", "0909123456", null);
 
@@ -64,17 +68,25 @@ public sealed class EInvoiceUseCaseTests : IAsyncLifetime
         einv.BuyerType.Should().Be(EInvoiceBuyerType.Company);
         einv.TaxCode.Should().Be("0312345678");
         einv.CustomerName.Should().Be("Cong Ty ABC");
+
+        var log = await _ctx.AuditLogs.AsNoTracking()
+            .SingleAsync(a => a.EntityType == nameof(EInvoice) && a.EntityId == ticketId && a.Action == "UPDATE");
+        log.ActorStaffAccountId.Should().Be(staffId);
+        log.ActorFullName.Should().Be(staffName);
+        log.Summary.Should().Contain("Cong Ty ABC");
     }
 
     [Fact]
     public async Task UpdateEInvoiceBuyer_when_published_returns_buyer_not_editable()
     {
-        long ticketId = await SeedTicketWithInvoiceAsync("T-BUYER-2", EInvoiceStatus.Published);
+        var (ticketId, staffId, _) = await SeedTicketWithInvoiceAsync("T-BUYER-2", EInvoiceStatus.Published);
 
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(_now);
+        var currentStaff = Substitute.For<ICurrentStaff>();
+        currentStaff.StaffAccountId.Returns(staffId);
 
-        var handler = new UpdateEInvoiceBuyer.Handler(_ctx, clock);
+        var handler = new UpdateEInvoiceBuyer.Handler(_ctx, clock, currentStaff);
         var command = new UpdateEInvoiceBuyer.Command(
             ticketId, "Cong Ty ABC", "0312345678", null, null, null, null);
 
@@ -82,18 +94,23 @@ public sealed class EInvoiceUseCaseTests : IAsyncLifetime
 
         result.IsFailure.Should().BeTrue();
         result.Error.Should().Be(EInvoiceErrors.BuyerNotEditable);
+
+        (await _ctx.AuditLogs.AnyAsync(a => a.EntityType == nameof(EInvoice) && a.EntityId == ticketId))
+            .Should().BeFalse();
     }
 
     [Fact]
     public async Task CancelEInvoice_pending_becomes_cancelled_without_calling_gateway()
     {
-        long ticketId = await SeedTicketWithInvoiceAsync("T-CANCEL-1", EInvoiceStatus.Pending);
+        var (ticketId, staffId, staffName) = await SeedTicketWithInvoiceAsync("T-CANCEL-1", EInvoiceStatus.Pending);
 
         var gateway = Substitute.For<IEInvoiceGateway>();
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(_now);
+        var currentStaff = Substitute.For<ICurrentStaff>();
+        currentStaff.StaffAccountId.Returns(staffId);
 
-        var handler = new CancelEInvoice.Handler(_ctx, gateway, clock);
+        var handler = new CancelEInvoice.Handler(_ctx, gateway, clock, currentStaff);
         Result<CancelEInvoice.Response> result = await handler.Handle(new CancelEInvoice.Command(ticketId), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -103,19 +120,27 @@ public sealed class EInvoiceUseCaseTests : IAsyncLifetime
         einv.Status.Should().Be(EInvoiceStatus.Cancelled);
 
         await gateway.DidNotReceiveWithAnyArgs().CancelAsync(default!, default);
+
+        var log = await _ctx.AuditLogs.AsNoTracking()
+            .SingleAsync(a => a.EntityType == nameof(EInvoice) && a.EntityId == ticketId && a.Action == "CANCEL");
+        log.ActorStaffAccountId.Should().Be(staffId);
+        log.ActorFullName.Should().Be(staffName);
+        log.Summary.Should().Contain("PENDING");
     }
 
     [Fact]
     public async Task CancelEInvoice_published_calls_gateway_and_becomes_cancelled()
     {
-        long ticketId = await SeedTicketWithInvoiceAsync("T-CANCEL-2", EInvoiceStatus.Published, invoiceGuid: "guid-123");
+        var (ticketId, staffId, staffName) = await SeedTicketWithInvoiceAsync("T-CANCEL-2", EInvoiceStatus.Published, invoiceGuid: "guid-123");
 
         var gateway = Substitute.For<IEInvoiceGateway>();
         gateway.CancelAsync("guid-123", Arg.Any<CancellationToken>()).Returns(Result.Success());
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(_now);
+        var currentStaff = Substitute.For<ICurrentStaff>();
+        currentStaff.StaffAccountId.Returns(staffId);
 
-        var handler = new CancelEInvoice.Handler(_ctx, gateway, clock);
+        var handler = new CancelEInvoice.Handler(_ctx, gateway, clock, currentStaff);
         Result<CancelEInvoice.Response> result = await handler.Handle(new CancelEInvoice.Command(ticketId), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -125,11 +150,18 @@ public sealed class EInvoiceUseCaseTests : IAsyncLifetime
 
         var einv = await _ctx.EInvoices.AsNoTracking().FirstAsync(e => e.TicketId == ticketId);
         einv.Status.Should().Be(EInvoiceStatus.Cancelled);
+
+        var log = await _ctx.AuditLogs.AsNoTracking()
+            .SingleAsync(a => a.EntityType == nameof(EInvoice) && a.EntityId == ticketId && a.Action == "CANCEL");
+        log.ActorStaffAccountId.Should().Be(staffId);
+        log.ActorFullName.Should().Be(staffName);
+        log.Summary.Should().Contain("PUBLISHED");
     }
 
     // ==================== Seed helpers ====================
 
-    private async Task<long> SeedTicketWithInvoiceAsync(string ticketCode, string status, string? invoiceGuid = null)
+    private async Task<(long TicketId, int StaffId, string StaffName)> SeedTicketWithInvoiceAsync(
+        string ticketCode, string status, string? invoiceGuid = null)
     {
         var counter = new Counter { Name = "Q1", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
         _ctx.Counters.Add(counter);
@@ -208,6 +240,6 @@ public sealed class EInvoiceUseCaseTests : IAsyncLifetime
         _ctx.EInvoices.Add(einv);
         await _ctx.SaveChangesAsync();
 
-        return ticket.Id;
+        return (ticket.Id, staff.Id, staff.FullName);
     }
 }
