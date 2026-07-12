@@ -22,9 +22,17 @@ internal sealed class CreateReceiveEndpoint : IEndpoint
             })
             .RequireAuthorization(Permissions.CashDocumentCreateReceive)
             .Produces<ApiResult<CreateReceive.Response>>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .WithTags("CashDocuments")
             .WithName("CreateReceive")
-            .WithSummary("Create a cash receive voucher (phiếu thu).");
+            .WithSummary("Create a cash receive voucher (phiếu thu).")
+            .WithDescription("""
+    Request: JSON body { counterId:int, documentTypeId:int, amount:decimal, partyName?:string,
+    description?:string }. Requires an OPEN CashDrawerSession at the counter and a
+    RECEIVE-direction DocumentType. Response: 201 Created — Location header; JSON body with new
+    document id.
+""");
     }
 
     internal sealed record Request(int CounterId, int DocumentTypeId, decimal Amount, string? PartyName, string? Description);

@@ -23,4 +23,8 @@ public static class CashDocumentErrors
     public static readonly Error SessionClosed = Error.Conflict(
         "CashDocument.SessionClosed",
         "Phiên két đã đóng — không thể huỷ phiếu.");
+
+    public static readonly Error CodeConflict = Error.Conflict(
+        "CashDocument.CodeConflict",
+        "Mã phiếu vừa bị trùng do có thao tác đồng thời. Vui lòng thử lại.");
 }

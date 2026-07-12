@@ -16,6 +16,8 @@ internal sealed class ReceiveConfiguration : IEntityTypeConfiguration<Receive>
 
         builder.HasIndex(x => x.CashDrawerSessionId);
 
+        builder.ToTable(t => t.HasCheckConstraint("ck_receive_amount_positive", "amount > 0"));
+
         builder.HasOne(x => x.Document)
             .WithOne(d => d.Receive)
             .HasForeignKey<Receive>(x => x.DocumentId)

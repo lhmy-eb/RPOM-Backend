@@ -82,7 +82,16 @@ public static class CreatePayment
                 UpdatedAt = now
             };
             db.Documents.Add(document);
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException)
+            {
+                // Race condition safety net — two concurrent creates computed the same
+                // (Direction, Date) code; the unique index on documents.code caught it.
+                return Result.Failure<Response>(CashDocumentErrors.CodeConflict);
+            }
 
             var payment = new Payment
             {

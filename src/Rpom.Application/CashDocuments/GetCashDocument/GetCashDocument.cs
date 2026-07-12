@@ -39,13 +39,17 @@ public static class GetCashDocument
                 return Result.Failure<Response>(CashDocumentErrors.NotFound);
             }
 
-            Detail detail = doc.Direction == DocumentDirection.Receive
+            Detail? detail = doc.Direction == DocumentDirection.Receive
                 ? await db.Receives.Where(r => r.DocumentId == doc.Id)
                     .Select(r => new Detail(r.Amount, r.PayerName, r.CashDrawerSessionId, r.CounterId))
-                    .FirstAsync(ct)
+                    .FirstOrDefaultAsync(ct)
                 : await db.Payments.Where(p => p.DocumentId == doc.Id)
                     .Select(p => new Detail(p.Amount, p.PayeeName, p.CashDrawerSessionId, p.CounterId))
-                    .FirstAsync(ct);
+                    .FirstOrDefaultAsync(ct);
+            if (detail is null)
+            {
+                return Result.Failure<Response>(CashDocumentErrors.NotFound);
+            }
 
             return Result.Success(new Response(
                 doc.Id, doc.Code, doc.Direction, doc.DocumentTypeId, doc.DocumentType.Name,

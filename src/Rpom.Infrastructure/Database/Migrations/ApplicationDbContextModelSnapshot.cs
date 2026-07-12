@@ -1157,7 +1157,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.HasIndex("CashDrawerSessionId")
                         .HasDatabaseName("ix_payments_cash_drawer_session_id");
 
-                    b.ToTable("payments", "public");
+                    b.ToTable("payments", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_payment_amount_positive", "amount > 0");
+                        });
                 });
 
             modelBuilder.Entity("Rpom.Domain.Documents.Receive", b =>
@@ -1196,7 +1199,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.HasIndex("CashDrawerSessionId")
                         .HasDatabaseName("ix_receives_cash_drawer_session_id");
 
-                    b.ToTable("receives", "public");
+                    b.ToTable("receives", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_receive_amount_positive", "amount > 0");
+                        });
                 });
 
             modelBuilder.Entity("Rpom.Domain.Inventory.BomLine", b =>

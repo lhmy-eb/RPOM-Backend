@@ -16,6 +16,8 @@ internal sealed class PaymentConfiguration : IEntityTypeConfiguration<Payment>
 
         builder.HasIndex(x => x.CashDrawerSessionId);
 
+        builder.ToTable(t => t.HasCheckConstraint("ck_payment_amount_positive", "amount > 0"));
+
         builder.HasOne(x => x.Document)
             .WithOne(d => d.Payment)
             .HasForeignKey<Payment>(x => x.DocumentId)

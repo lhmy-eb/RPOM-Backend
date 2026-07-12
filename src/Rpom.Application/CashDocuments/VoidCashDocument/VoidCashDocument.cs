@@ -49,12 +49,16 @@ public static class VoidCashDocument
                 return Result.Failure<Response>(CashDocumentErrors.AlreadyVoided);
             }
 
-            long sessionId = doc.Direction == DocumentDirection.Receive
-                ? await db.Receives.Where(r => r.DocumentId == doc.Id).Select(r => r.CashDrawerSessionId).FirstAsync(ct)
-                : await db.Payments.Where(p => p.DocumentId == doc.Id).Select(p => p.CashDrawerSessionId).FirstAsync(ct);
+            long? sessionId = doc.Direction == DocumentDirection.Receive
+                ? await db.Receives.Where(r => r.DocumentId == doc.Id).Select(r => (long?)r.CashDrawerSessionId).FirstOrDefaultAsync(ct)
+                : await db.Payments.Where(p => p.DocumentId == doc.Id).Select(p => (long?)p.CashDrawerSessionId).FirstOrDefaultAsync(ct);
+            if (sessionId is null)
+            {
+                return Result.Failure<Response>(CashDocumentErrors.NotFound);
+            }
 
             string sessionStatus = await db.CashDrawerSessions
-                .Where(s => s.Id == sessionId).Select(s => s.Status).FirstAsync(ct);
+                .Where(s => s.Id == sessionId.Value).Select(s => s.Status).FirstAsync(ct);
             if (sessionStatus != CashDrawerStatus.Open)
             {
                 return Result.Failure<Response>(CashDocumentErrors.SessionClosed);
