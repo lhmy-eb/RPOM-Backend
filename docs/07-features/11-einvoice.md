@@ -1,9 +1,10 @@
 # 11 — E-Invoice (Hóa đơn điện tử qua MInvoice)
 
 > Status: **implemented, not yet smoke-tested against a live MInvoice tenant** (needs credentials).
-> Branch: `feature/einvoice-minvoice`. Spec: `docs/superpowers/specs/2026-07-11-minvoice-einvoice-integration-design.md`.
+> Branch: developed on `feature/einvoice-minvoice`, **now merged into `feature/cashier-pricing`**
+> (all local work is consolidated there). Spec: `docs/superpowers/specs/2026-07-11-minvoice-einvoice-integration-design.md`.
 > Plan: `docs/superpowers/plans/2026-07-12-minvoice-einvoice-integration.md`.
-> Last reconciled with source: 2026-07-12.
+> Last reconciled with source: 2026-07-12 (after the QuickMasterAPI `TaxCode_Search` parser fix).
 
 This document is the full picture of the e-invoice feature at this point in time, including **why** each decision was made (not just what the code does), so the team and future sessions can understand it without re-reading every file.
 
@@ -84,7 +85,7 @@ Seeded by `ConfigValueSeeder` (defaults below); admin edits at runtime. Catalog 
 | `einvoice.minvoice_base_url` | TEXT | `https://0106026495-999.minvoice.site` | MInvoice host (test tenant). |
 | `einvoice.username` | TEXT | `""` | MInvoice API username. |
 | `einvoice.password` | TEXT | `""` | MInvoice API password. *(plaintext — see Open Issue #3)* |
-| `einvoice.ma_dvcs` | TEXT | `VP` | Đơn vị cơ sở. |
+| `einvoice.ma_dvcs` | TEXT | `VP` | Mã đơn vị cơ sở. ⚠️ Value is ambiguous: the MInvoice wiki login example shows `"VP"` (default đơn-vị-cơ-sở), but F2's working integration sends the **restaurant's tax code** (`S_EInvoiceTaxCode`) here. The correct value depends on how the tenant's đơn-vị-cơ-sở is configured — confirm on the portal. Login sends this under **both** `ma_dvcs` and `madvcs` keys (see §8). |
 | `einvoice.invoice_series` | TEXT | `""` | Ký hiệu HĐ máy tính tiền (e.g. `1C25MYY`). Required; from `GetTypeInvoiceSeries`. |
 | `einvoice.payment_method_name` | TEXT | `TM/CK` | Payment method text on the invoice. |
 | `einvoice.publish_delay_minutes` | NUMBER | `5` | Grace window before auto-publish. |
@@ -108,6 +109,11 @@ Index on `(Status, ScheduledPublishAt)` for the worker's due-query.
 
 Invoice lines are taken from the immutable `TicketInvoice` + `TicketInvoiceLine` snapshot; no
 separate e-invoice line table.
+
+**Migrations:** `AddEInvoiceLifecycle` adds all the columns above. A second, **empty** migration
+`ReconcileEInvoiceSnapshot` exists only to fix the EF `ModelSnapshot` after merging the e-invoice
+branch into `cashier-pricing` (the merge took cashier-pricing's snapshot, which lacked these columns;
+the empty Up/Down avoids re-adding them while the regenerated snapshot brings the model back in sync).
 
 ---
 
@@ -145,9 +151,12 @@ DI in `DependencyInjection.cs` (`AddEInvoicing`).
 
 ## 8. MInvoice API integration reference
 
-- Auth: `POST {base}/api/Account/Login` `{username,password,ma_dvcs}` → `{token}`. Header on all
-  other calls is literally `Authorization: Bear <token>` — note the non-standard **"Bear"**
-  (not "Bearer"); this is MInvoice's actual API quirk, confirmed against F2's integration.
+- Auth: `POST {base}/api/Account/Login` `{username, password, ma_dvcs, madvcs}` → `{token}`.
+  We send the đơn-vị-cơ-sở under **both** `ma_dvcs` (wiki spelling) and `madvcs` (the spelling F2's
+  working integration actually uses, `QuickMasterAPI2024/Lib/Invoice/MInvoice.cs:25`) so it carries
+  regardless of which key MInvoice reads. Header on all other calls is literally
+  `Authorization: Bear <token>` — the non-standard **"Bear"** (not "Bearer") is MInvoice's real quirk,
+  confirmed against F2.
 - Publish: `POST {base}/api/InvoiceApi78/SaveSign` (payload built by `MInvoiceGateway.BuildSavePayload`).
 - Status: `GET {base}/api/InvoiceApi78/GetInfoInvoice?seri=&number=` or `?keyApi=`.
 - Cancel: `POST {base}/api/InvoiceApi78/HuyHoaDon`.
@@ -157,6 +166,33 @@ DI in `DependencyInjection.cs` (`AddEInvoicing`).
 **Test-tenant caveat:** on the test tenant MInvoice **overwrites** the buyer tax code / legal name /
 address with MInvoice's own company info (to protect real businesses). Printed test invoices will
 not show the real customer — this is expected, not a bug.
+
+### 8.1 Tax-code lookup via QuickMasterAPI (verified 2026-07-12)
+
+RPOM does not call MInvoice's MST-lookup directly (IP-whitelisted). It calls QuickMasterAPI's
+`TaxCode_Search` endpoint, which proxies the upstream `http://mst.minvoice.com.vn/api/System/SearchTaxCode`
+(F2's server IP is whitelisted). No auth/API key required — the endpoint is `[AllowAnonymous]`.
+
+- **Call:** `GET {taxlookup_quickmaster_url}?TaxCode={mst}&langId=1`
+  (param name is **`TaxCode`**, not `tax`; `QuickMasterAPI2024/Controllers/UtilityController.cs:40`).
+- **Response** (QuickMasterAPI wraps the upstream in `result.Data`):
+  ```json
+  { "resultCode": "...", "msg": "...",
+    "result": { "Data": {
+      "ma_so_thue": "0106026495",
+      "ten_cty": "CÔNG TY TNHH HÓA ĐƠN ĐIỆN TỬ M-INVOICE",
+      "dia_chi": "Số nhà 16, ngõ 269/1, ... Hà Nội",
+      "cqthue_ql": "...", "nguoi_dai_dien": null, "ngay_thanh_lap": null } } }
+  ```
+- RPOM (`QuickMasterTaxCodeLookup`) reads **`result.Data.ten_cty`** + **`result.Data.dia_chi`**, with a
+  fallback to top-level `ten_cty`/`dia_chi` in case the configured URL points straight at the upstream.
+
+> **Rationale / history:** the first parser sent `?tax=` and read top-level `ten_cty`/`dia_chi` — both
+> wrong for the QuickMasterAPI proxy (it wraps in `result.Data`, and the param is `TaxCode`). Fixed after
+> reading `UtilityController.TaxCode_Search` → `SearchCodeTax.Search` and confirming the upstream field
+> names by calling `mst.minvoice.com.vn/api/System/SearchTaxCode` directly (ground truth). The
+> `result.Data` wrapper shape is derived from F2 source, not yet confirmed by calling QuickMasterAPI's
+> own endpoint live — the top-level fallback covers a mismatch; verify during smoke test.
 
 ---
 
@@ -239,8 +275,15 @@ Non-standard rates (e.g. 8.5) would round wrong; not guarded today (Open Issue #
 ## 13. Credentials required to run
 
 Set in `ConfigValue` (see §4): `einvoice.enabled=true`, `einvoice.username`, `einvoice.password`,
-`einvoice.ma_dvcs`, `einvoice.minvoice_base_url`, `einvoice.invoice_series` (an "M" series from
-`GetTypeInvoiceSeries`), `einvoice.taxlookup_quickmaster_url` (+ `einvoice.taxlookup_api_key` if the
-proxy requires it). **Dependency on the F2 side:** QuickMasterAPI must expose an HTTP endpoint that
-takes a tax code and returns `{ten_cty, dia_chi}` (RPOM calls `{url}?tax={mst}`). If that endpoint's
-response shape differs, `QuickMasterTaxCodeLookup` must be adjusted to match.
+`einvoice.ma_dvcs` (see §4 note — wiki `VP` vs F2 restaurant-MST), `einvoice.minvoice_base_url`,
+`einvoice.invoice_series` (an "M" series from `GetTypeInvoiceSeries`),
+`einvoice.taxlookup_quickmaster_url`. `einvoice.taxlookup_api_key` is **not needed** — QuickMasterAPI's
+`TaxCode_Search` is `[AllowAnonymous]`.
+
+**Dependency on the F2 side:** the tax lookup uses QuickMasterAPI's existing `TaxCode_Search` endpoint
+(`GET {host}/v1/Utility/TaxCode_Search?TaxCode={mst}&langId=1`), which already exists and needs no
+auth. `einvoice.taxlookup_quickmaster_url` should be set to the full path up to `TaxCode_Search`. See
+§8.1 for the exact response shape the parser expects.
+
+A fill-in template for all of the above lives at repo root as `einvoice-credentials.local.md`
+(git-ignored via `*.local.md`) — fill values there, then load into `ConfigValue`.
