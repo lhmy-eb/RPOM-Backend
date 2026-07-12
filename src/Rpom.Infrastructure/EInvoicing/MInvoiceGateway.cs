@@ -17,11 +17,15 @@ internal sealed class MInvoiceGateway(
     private async Task<string> LoginAsync(CancellationToken ct)
     {
         string baseUrl = await config.BaseUrlAsync(ct);
+        // F2's working integration sends "madvcs" (no underscore); the wiki documents "ma_dvcs".
+        // Send both keys so login carries the đơn-vị-cơ-sở regardless of which one MInvoice reads.
+        string maDvcs = await config.MaDvcsAsync(ct);
         var body = new
         {
             username = await config.UsernameAsync(ct),
             password = await config.PasswordAsync(ct),
-            ma_dvcs = await config.MaDvcsAsync(ct),
+            ma_dvcs = maDvcs,
+            madvcs = maDvcs,
         };
         using var resp = await http.PostAsJsonAsync($"{baseUrl}/api/Account/Login", body, ct);
         var json = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);

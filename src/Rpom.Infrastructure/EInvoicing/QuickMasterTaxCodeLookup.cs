@@ -20,7 +20,9 @@ internal sealed class QuickMasterTaxCodeLookup(
 
         try
         {
-            string full = $"{url}?tax={Uri.EscapeDataString(taxCode)}";
+            // QuickMasterAPI: GET {url}?TaxCode={mst}&langId=1  (endpoint v1/Utility/TaxCode_Search,
+            // AllowAnonymous — no auth). Param name is "TaxCode" (not "tax").
+            string full = $"{url}?TaxCode={Uri.EscapeDataString(taxCode)}&langId=1";
             using var req = new HttpRequestMessage(HttpMethod.Get, full);
             string key = await config.TaxLookupApiKeyAsync(ct);
             if (!string.IsNullOrWhiteSpace(key))
@@ -30,9 +32,13 @@ internal sealed class QuickMasterTaxCodeLookup(
             if (!resp.IsSuccessStatusCode)
                 return Result.Failure<TaxpayerInfo>(EInvoiceErrors.LookupUnavailable);
 
-            var json = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
-            string? name = json?["ten_cty"]?.GetValue<string>();
-            string? addr = json?["dia_chi"]?.GetValue<string>();
+            JsonNode? json = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
+
+            // QuickMasterAPI wraps the upstream response as result.Data.{ten_cty,dia_chi}.
+            // Fall back to top-level in case the URL points straight at the upstream service.
+            JsonNode? data = json?["result"]?["Data"] ?? json;
+            string? name = data?["ten_cty"]?.GetValue<string>();
+            string? addr = data?["dia_chi"]?.GetValue<string>();
             if (string.IsNullOrWhiteSpace(name))
                 return Result.Failure<TaxpayerInfo>(EInvoiceErrors.LookupFailed);
 
