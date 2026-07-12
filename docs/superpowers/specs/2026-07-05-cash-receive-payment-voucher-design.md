@@ -80,8 +80,9 @@ All tables PascalCase, `Id` PK, `<Entity>Id` FK, money `decimal(18,2)`, timestam
 | Column | Type | Notes |
 |---|---|---|
 | `Id` | bigint, PK | |
-| `Code` | varchar(30), unique | Series per type + date, e.g. `PC-20260705-003` |
+| `Code` | varchar(30), unique | Series per direction + date, e.g. `PC-20260705-003` |
 | `DocumentTypeId` | int, FK → DocumentType (Restrict) | |
+| `Direction` | varchar(10) | `RECEIVE` \| `PAYMENT` — denormalized from DocumentType for list-filter, report, and code series. Must equal the chosen type's Direction. |
 | `DocumentDate` | date | Business date of the voucher |
 | `Description` | nvarchar(500), null | Free-text note |
 | `Status` | varchar(10) | `ACTIVE` \| `VOIDED` |
@@ -150,11 +151,14 @@ use case (backend CLAUDE.md §2, §3). Tag by aggregate (`"CashDocuments"`, `"Do
 
 ### 4.1 CreateReceive / CreatePayment — request
 ```json
-{ "documentTypeId": 5, "amount": 200000, "partyName": "Anh Ship Grab", "description": "Trả tiền ship" }
+{ "counterId": 2, "documentTypeId": 5, "amount": 200000, "partyName": "Anh Ship Grab", "description": "Trả tiền ship" }
 ```
 - `partyName` maps to `PayerName` (receive) / `PayeeName` (payment).
-- `CashDrawerSessionId` is **NOT** in the request — derived from the OPEN drawer at the
-  cashier's counter (consistent with `OpenTicket` deriving shift from drawer, §25).
+- `counterId` is supplied by the POS (it already knows its counter — same as
+  `OpenCashDrawer` / `GetCurrentCashDrawer`, which also take `counterId`). `ICurrentStaff`
+  does **not** carry a counter.
+- `CashDrawerSessionId` is **NOT** in the request — the handler resolves the single OPEN
+  `CashDrawerSession` at `counterId` and uses its `Id`.
 
 ### 4.2 Response (both)
 ```json
@@ -169,7 +173,8 @@ use case (backend CLAUDE.md §2, §3). Tag by aggregate (`"CashDocuments"`, `"Do
 
 ### 4.3 ListCashDocuments — query
 `cashDrawerSessionId?`, `counterId?`, `direction?`, `fromDate?`, `toDate?`, `status?` — returns a
-flat projection (Document + detail joined). Paginated via `Page<T>` (project pagination pattern).
+flat projection (Document + detail joined) as `IReadOnlyList` sorted by `CreatedAt` desc. The
+result set is naturally small (vouchers per session/day), so no pagination in v1.
 
 ---
 
@@ -177,7 +182,7 @@ flat projection (Document + detail joined). Paginated via `Page<T>` (project pag
 
 ### 5.1 Create (Receive or Payment)
 ```
-1. Resolve OPEN CashDrawerSession at the cashier's counter (via ICurrentStaff).
+1. Resolve the single OPEN CashDrawerSession at request.CounterId.
    → none OPEN ⇒ Failure(CashDocumentErrors.CashDrawerNotOpen)
 2. Load DocumentType by id; must exist, IsActive, and Direction match the endpoint
    (/receive requires RECEIVE, /payment requires PAYMENT)
@@ -203,7 +208,8 @@ flat projection (Document + detail joined). Paginated via `Page<T>` (project pag
 
 ### 5.3 Code series
 - Prefixes: Receive → `PT`, Payment → `PC` (Phiếu Thu / Phiếu Chi).
-- Sequence is per `(DocumentTypeId, DocumentDate)`, zero-padded 3+ digits.
+- Sequence is per `(Direction, DocumentDate)`, zero-padded 3+ digits — guarantees the
+  `PT`/`PC` prefix keeps `Code` unique per day.
 - Low-volume; computed in the command transaction. A dedicated sequence table can be added
   later if contention appears.
 
