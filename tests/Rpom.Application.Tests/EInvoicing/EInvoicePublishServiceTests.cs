@@ -1,0 +1,176 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using NSubstitute;
+using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.EInvoicing;
+using Rpom.Application.Configuration;
+using Rpom.Application.EInvoicing.PublishEInvoice;
+using Rpom.Domain.Access;
+using Rpom.Domain.Restaurant;
+using Rpom.Domain.Operations;
+using Rpom.Domain.Sales;
+using Rpom.Domain.Sales.CashDrawer;
+using Rpom.Infrastructure.Database;
+using Testcontainers.PostgreSql;
+
+namespace Rpom.Application.Tests.EInvoicing;
+
+public sealed class EInvoicePublishServiceTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _db =
+        new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
+    private ApplicationDbContext _ctx = null!;
+    private DateTime _now;
+
+    public async Task InitializeAsync()
+    {
+        await _db.StartAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(_db.GetConnectionString(),
+                o => o.MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default).UseVector())
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        _ctx = new ApplicationDbContext(options);
+        await _ctx.Database.MigrateAsync();
+        _now = DateTime.UtcNow;
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _ctx.DisposeAsync();
+        await _db.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Successful_publish_updates_einvoice_and_returns_success()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync("T-PUB-1");
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        gateway.PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EInvoicePublishResult(true, EInvoiceStatus.Published, "M1-25-ABC", "SBM1", "guid-1", 10, null, null));
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
+        config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
+
+        var service = new EInvoicePublishService(_ctx, gateway, config);
+        var result = await service.PublishAsync(ticketId, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        var einv = await _ctx.EInvoices.AsNoTracking().FirstAsync(e => e.TicketId == ticketId);
+        einv.Status.Should().Be(EInvoiceStatus.Published);
+        einv.Mcqt.Should().Be("M1-25-ABC");
+        einv.InvoiceNumber.Should().Be(10);
+        einv.PublishedAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Failed_publish_marks_failed_and_increments_retry()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync("T-PUB-2");
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        gateway.PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EInvoicePublishResult(false, EInvoiceStatus.Failed, null, null, null, null, "296", "Ngày HĐ không hợp lệ"));
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
+        config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
+
+        var service = new EInvoicePublishService(_ctx, gateway, config);
+        var result = await service.PublishAsync(ticketId, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+
+        var einv = await _ctx.EInvoices.AsNoTracking().FirstAsync(e => e.TicketId == ticketId);
+        einv.Status.Should().Be(EInvoiceStatus.Failed);
+        einv.RetryCount.Should().Be(1);
+        einv.LastError.Should().Contain("296");
+    }
+
+    // ==================== Seed helpers ====================
+
+    private async Task<long> SeedTicketWithInvoiceAsync(string ticketCode)
+    {
+        var counter = new Counter { Name = "Q1", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Counters.Add(counter);
+        await _ctx.SaveChangesAsync();
+
+        var area = new Area { CounterId = counter.Id, Name = "Khu A", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Areas.Add(area);
+        await _ctx.SaveChangesAsync();
+
+        var table = new Table { AreaId = area.Id, Code = "B01", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Tables.Add(table);
+        await _ctx.SaveChangesAsync();
+
+        var shift = new Shift { Code = "S_MORNING", Name = "Morning", BeginTime = new TimeOnly(7, 0), EndTime = new TimeOnly(15, 0), IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Shifts.Add(shift);
+        await _ctx.SaveChangesAsync();
+
+        var role = new Role { Code = "OWNER", Name = "Owner", IsSystemRole = true, IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Roles.Add(role);
+        await _ctx.SaveChangesAsync();
+
+        var staff = new StaffAccount { Username = "o_" + ticketCode, PasswordHash = "x", FullName = "Owner", RoleId = role.Id, IsActive = true, IsLocked = false, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.StaffAccounts.Add(staff);
+        await _ctx.SaveChangesAsync();
+
+        var drawer = new CashDrawerSession
+        {
+            CounterId = counter.Id, ShiftId = shift.Id,
+            OpenedByStaffAccountId = staff.Id, OpenedAt = _now.AddHours(-2),
+            OpeningCash = 1_000_000, Status = CashDrawerStatus.Open,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.CashDrawerSessions.Add(drawer);
+        await _ctx.SaveChangesAsync();
+
+        var ticket = new Ticket
+        {
+            Code = ticketCode, CounterId = counter.Id, AreaId = area.Id, TableId = table.Id,
+            CashDrawerSessionId = drawer.Id, ShiftId = shift.Id,
+            Status = TicketStatus.Closed, GuestCount = 2,
+            Subtotal = 100, TotalAmount = 100,
+            OpenedAt = _now.AddHours(-1), ClosedAt = _now,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+
+        var snap = new TicketInvoice
+        {
+            TicketId = ticket.Id, TicketCode = ticket.Code,
+            CounterId = counter.Id, AreaId = area.Id, ShiftId = shift.Id,
+            TableId = table.Id, TableCode = table.Code,
+            GuestCount = 2, WaiterName = "Staff", ClosedByName = "Staff",
+            Subtotal = 100, VatAmount = 0, TotalAmount = 100, DiscountAmount = 0,
+            OpenedAt = ticket.OpenedAt, ClosedAt = _now, CreatedAt = _now,
+            Lines = new List<TicketInvoiceLine>
+            {
+                new()
+                {
+                    ItemId = 1, ItemCode = "HH001", ItemName = "Phở", UomCode = "PHAN", UomName = "Phần",
+                    Quantity = 1, UnitPrice = 100, LineSubtotal = 100, TotalAmount = 100,
+                    DisplayOrder = 1, CreatedAt = _now
+                }
+            }
+        };
+        _ctx.TicketInvoices.Add(snap);
+        await _ctx.SaveChangesAsync();
+
+        var einv = new EInvoice
+        {
+            TicketId = ticket.Id, CustomerName = "Khách lẻ",
+            Status = EInvoiceStatus.Pending, BuyerType = EInvoiceBuyerType.Individual,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.EInvoices.Add(einv);
+        await _ctx.SaveChangesAsync();
+
+        return ticket.Id;
+    }
+}
