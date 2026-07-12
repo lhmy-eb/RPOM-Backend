@@ -777,7 +777,7 @@ internal sealed class EInvoiceConfig(IConfigValueService cfg) : IEInvoiceConfig
 
 - [ ] **Step 2: Implement the gateway**
 
-MInvoice specifics: `POST /api/Account/Login` → token; publish `POST /api/InvoiceApi78/Save` (+ sign — confirm SaveSign vs Save+Sign against the tenant; this impl uses `Save`+`Sign` sequence, swap to `SaveSign` if that single call is enabled). Duplicate `key_api` returns code `88` → treat as already-issued and reconcile via `GetInfoInvoice`.
+MInvoice specifics: `POST /api/Account/Login` → token; publish `POST /api/InvoiceApi78/SaveSign` (create + sign + submit to CQT in one call — this is what a working MCQT integration uses; verified in F2 QuickMasterAPI `QuickMasterAPI2024/Lib/Invoice/MInvoice.cs:89-93`, method `Save78MCQTSign`. `Save` alone only creates a "Chờ ký" draft with no MCQT — do NOT use it for máy tính tiền). Auth header is literally `Bear <token>` (not `Bearer`) for InvoiceApi78 calls, per the same F2 file. Duplicate `key_api` returns code `88` → treat as already-issued and reconcile via `GetInfoInvoice`.
 
 ```csharp
 // src/Rpom.Infrastructure/EInvoice/MInvoiceGateway.cs
@@ -823,7 +823,7 @@ internal sealed class MInvoiceGateway(
             string token = await LoginAsync(ct);
 
             JsonObject payload = BuildSavePayload(r);
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/InvoiceApi78/Save")
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/InvoiceApi78/SaveSign")
             { Content = new StringContent(payload.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
             req.Headers.TryAddWithoutValidation("Authorization", $"Bear {token}");
 
@@ -2219,6 +2219,7 @@ Per CLAUDE.md §21.1, after implementation add `docs/07-features/11-einvoice.md`
 ## Self-review notes
 
 - **Spec coverage:** D1–D10 all mapped — D1/D2 (Task 8 gateway + Task 12 auto-create), D3/D4 (Task 13/14 worker), D5 scope (publish/poll/cancel/retry/pdf present; adjust/replace omitted per v2), D6 (Task 18 manual cancel), D7 (Task 12 ScheduledPublishAt + Task 13 due filter), D8 (Task 17 publish-now + retry via Task 13), D9 (Task 9 QuickMaster lookup), D10 (Task 3 config).
-- **Known integration-time confirmations (documented, not placeholders):** Save vs SaveSign (Task 8 Step 2) — verify which single-call the tenant enables; `HuyHoaDon` request body shape (Task 8) — confirm field name (`id` vs `hoadon68_id`) against the tenant; `AccessSeeder` row shape (Task 4) — mirror the exact existing constructor.
+- **Publish endpoint RESOLVED:** use `SaveSign` (create+sign+submit one-shot) — verified against F2's working MCQT integration (`QuickMasterAPI2024/Lib/Invoice/MInvoice.cs:89-93`). `Save` alone only makes a "Chờ ký" draft (no MCQT) — not used.
+- **Known integration-time confirmations (documented, not placeholders):** `HuyHoaDon` request body shape (Task 8) — confirm field name (`id` vs `hoadon68_id`) against the tenant (F2 sends a JSON body to `HuyHoaDon`; mirror F2's payload); `AccessSeeder` row shape (Task 4) — mirror the exact existing constructor.
 - **Type consistency:** `IEInvoicePublishService.PublishAsync(long,ct)` used by Tasks 13/17; gateway records defined once in Task 5 and consumed by Tasks 6/8/11; `EInvoiceStatus.*`/`EInvoiceBuyerType.*` constants from Task 1 used throughout.
 - **Test helpers:** `TestDb`, `FakeClock`, `TestConfig`/`TestEInvoiceConfig` referenced in tests — reuse the repo's existing Application-test harness; create thin equivalents only if none exist (see note in Task 11).
