@@ -14,7 +14,7 @@ public static class ProcessPendingEInvoices
 {
     public sealed record Command : ICommand<Response>;
 
-    public sealed record Response(int Processed);
+    public sealed record Response(int Processed, int Failed);
 
     internal sealed class Handler(
         IDbContext db,
@@ -30,7 +30,7 @@ public static class ProcessPendingEInvoices
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             bool enabled = await config.GetBoolAsync(ConfigCodes.EInvoiceEnabled, false, ct);
-            if (!enabled) return Result.Success(new Response(0));
+            if (!enabled) return Result.Success(new Response(0, 0));
 
             int maxRetry = await config.GetIntAsync(ConfigCodes.EInvoiceMaxRetry, 5, ct);
             DateTime now = clock.UtcNow;
@@ -47,13 +47,23 @@ public static class ProcessPendingEInvoices
                 .ToListAsync(ct);
 
             int processed = 0;
+            int failed = 0;
             foreach (long ticketId in due)
             {
-                await publisher.PublishAsync(ticketId, ct); // persists status; idempotent via key_api
-                processed++;
+                try
+                {
+                    await publisher.PublishAsync(ticketId, ct); // persists status; idempotent via key_api
+                    processed++;
+                }
+                catch
+                {
+                    // One ticket throwing must not starve the rest of the batch — the failing
+                    // ticket stays PUBLISHING/PENDING and is picked up again next tick.
+                    failed++;
+                }
             }
 
-            return Result.Success(new Response(processed));
+            return Result.Success(new Response(processed, failed));
         }
     }
 }

@@ -75,6 +75,34 @@ public sealed class ProcessPendingEInvoicesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_ticket_throwing_does_not_abort_the_rest_of_the_batch()
+    {
+        long ticketA = await SeedTicketWithInvoiceAsync("T-E", EInvoiceStatus.Pending,
+            scheduledPublishAt: Now.AddMinutes(-2));
+        long ticketB = await SeedTicketWithInvoiceAsync("T-F", EInvoiceStatus.Pending,
+            scheduledPublishAt: Now.AddMinutes(-1));
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(Now);
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("true");
+        config.GetAsync(ConfigCodes.EInvoiceMaxRetry, Arg.Any<CancellationToken>()).Returns("5");
+
+        var publisher = Substitute.For<IEInvoicePublishService>();
+        publisher.PublishAsync(ticketA, Arg.Any<CancellationToken>())
+            .Returns<Task<Result>>(_ => throw new InvalidOperationException("boom"));
+        publisher.PublishAsync(ticketB, Arg.Any<CancellationToken>()).Returns(Result.Success());
+
+        var handler = new ProcessPendingEInvoices.Handler(_ctx, publisher, clock, config);
+        var result = await handler.Handle(new ProcessPendingEInvoices.Command(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await publisher.Received(1).PublishAsync(ticketB, Arg.Any<CancellationToken>());
+        result.Value.Failed.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Skips_everything_when_einvoice_disabled()
     {
         await SeedTicketWithInvoiceAsync("T-D", EInvoiceStatus.Pending,
