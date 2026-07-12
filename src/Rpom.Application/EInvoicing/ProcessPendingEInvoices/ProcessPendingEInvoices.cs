@@ -1,0 +1,59 @@
+using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Abstraction.EInvoicing;
+using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Configuration;
+using Rpom.Domain.Common;
+using Rpom.Domain.Sales;
+
+namespace Rpom.Application.EInvoicing.ProcessPendingEInvoices;
+
+public static class ProcessPendingEInvoices
+{
+    public sealed record Command : ICommand<Response>;
+
+    public sealed record Response(int Processed);
+
+    internal sealed class Handler(
+        IDbContext db,
+        IEInvoicePublishService publisher,
+        IDateTimeProvider clock,
+        IConfigValueService config) : ICommandHandler<Command, Response>
+    {
+        /// <summary>Rows stuck in PUBLISHING longer than this are re-checked (crash recovery).</summary>
+        private static readonly TimeSpan StuckThreshold = TimeSpan.FromMinutes(2);
+
+        private const int BatchSize = 50;
+
+        public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
+        {
+            bool enabled = await config.GetBoolAsync(ConfigCodes.EInvoiceEnabled, false, ct);
+            if (!enabled) return Result.Success(new Response(0));
+
+            int maxRetry = await config.GetIntAsync(ConfigCodes.EInvoiceMaxRetry, 5, ct);
+            DateTime now = clock.UtcNow;
+            DateTime stuckBefore = now - StuckThreshold;
+
+            var due = await db.EInvoices
+                .Where(e =>
+                    (e.Status == EInvoiceStatus.Pending && e.ScheduledPublishAt <= now)
+                    || (e.Status == EInvoiceStatus.Failed && e.RetryCount < maxRetry)
+                    || (e.Status == EInvoiceStatus.Publishing && e.UpdatedAt < stuckBefore))
+                .OrderBy(e => e.TicketId)
+                .Select(e => e.TicketId)
+                .Take(BatchSize)
+                .ToListAsync(ct);
+
+            int processed = 0;
+            foreach (long ticketId in due)
+            {
+                await publisher.PublishAsync(ticketId, ct); // persists status; idempotent via key_api
+                processed++;
+            }
+
+            return Result.Success(new Response(processed));
+        }
+    }
+}
