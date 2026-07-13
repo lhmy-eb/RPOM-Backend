@@ -25,7 +25,9 @@ internal sealed class UnlockItemAreaEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithTags("Kitchen")
             .WithName("UnlockItemArea")
-            .WithSummary("Kitchen marks an item back-in-stock by area (unlock). Notifies the relevant counters.");
+            .WithSummary("Kitchen marks an item back-in-stock by area (unlock). Notifies the relevant counters. "
+                + "Set menu: exactly ONE area per call (no allServingAreas) — 200 if unlocked, 409 if still blocked. "
+                + "Regular items: allServingAreas or multiple areas allowed.");
     }
 
     internal sealed record Request(
