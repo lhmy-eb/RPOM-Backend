@@ -7,14 +7,15 @@ namespace Rpom.Application.EInvoicing;
 /// is_tthdon: 0 gốc·1 hủy·2 điều chỉnh·3 thay thế.</summary>
 public static class MInvoiceStatusMapper
 {
-    public static string Map(int trangThai, int isTthdon)
+    /// <param name="hasTaxAuthorityCode">Whether the response carries a MCQT (mã cơ quan thuế).
+    /// For a máy-tính-tiền invoice the MCQT is the tax authority's grant, so once it is present the
+    /// invoice is legally issued even if trang_thai has not yet advanced to 4 (Thành công) — verified
+    /// live: SaveSign returns trang_thai=2 (Đã ký) WITH a valid MCQT.</param>
+    public static string Map(int trangThai, int isTthdon, bool hasTaxAuthorityCode = false)
     {
         if (isTthdon == 1) return EInvoiceStatus.Cancelled;
-        return trangThai switch
-        {
-            4 => EInvoiceStatus.Published,
-            5 => EInvoiceStatus.Failed,
-            _ => EInvoiceStatus.Publishing,
-        };
+        if (trangThai == 5) return EInvoiceStatus.Failed;
+        if (trangThai == 4 || hasTaxAuthorityCode) return EInvoiceStatus.Published;
+        return EInvoiceStatus.Publishing; // 0,1,2,3,6 with no MCQT yet
     }
 }

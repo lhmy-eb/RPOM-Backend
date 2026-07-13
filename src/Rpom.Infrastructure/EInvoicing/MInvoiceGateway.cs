@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Rpom.Application.Abstraction.EInvoicing;
@@ -28,10 +29,10 @@ internal sealed class MInvoiceGateway(
             madvcs = maDvcs,
         };
         using var resp = await http.PostAsJsonAsync($"{baseUrl}/api/Account/Login", body, ct);
-        var json = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
-        string? token = json?["token"]?.GetValue<string>();
+        JsonElement root = await ReadAsync(resp, ct);
+        string? token = GetStr(root, "token");
         if (string.IsNullOrEmpty(token))
-            throw new InvalidOperationException($"MInvoice login failed: {json?["message"]}");
+            throw new InvalidOperationException($"MInvoice login failed: {GetStr(root, "message")}");
         return token;
     }
 
@@ -46,11 +47,11 @@ internal sealed class MInvoiceGateway(
             { Content = new StringContent(payload.ToJsonString(), System.Text.Encoding.UTF8, "application/json") };
             req.Headers.TryAddWithoutValidation("Authorization", $"Bear {token}");
             using var resp = await http.SendAsync(req, ct);
-            var json = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
-            string code = json?["code"]?.GetValue<string>() ?? "99";
-            if (code == "88") return await GetStatusAsync(r.Series, 0, r.KeyApi, ct);
-            if (code != "00") return Fail(code, json?["message"]?.GetValue<string>());
-            return ParseData(json!["data"]);
+            JsonElement root = await ReadAsync(resp, ct);
+            string code = GetStr(root, "code") ?? "99";
+            if (code == "88") return await GetStatusAsync(r.Series, 0, r.KeyApi, ct); // duplicate key_api → reconcile
+            if (code != "00") return Fail(code, GetStr(root, "message"));
+            return ParseData(GetData(root));
         }
         catch (Exception ex)
         {
@@ -71,10 +72,10 @@ internal sealed class MInvoiceGateway(
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             req.Headers.TryAddWithoutValidation("Authorization", $"Bear {token}");
             using var resp = await http.SendAsync(req, ct);
-            var json = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
-            if ((json?["code"]?.GetValue<string>() ?? "99") != "00")
-                return Fail(json?["code"]?.GetValue<string>(), json?["message"]?.GetValue<string>());
-            return ParseData(json!["data"]);
+            JsonElement root = await ReadAsync(resp, ct);
+            if ((GetStr(root, "code") ?? "99") != "00")
+                return Fail(GetStr(root, "code"), GetStr(root, "message"));
+            return ParseData(GetData(root));
         }
         catch (Exception ex)
         {
@@ -94,8 +95,8 @@ internal sealed class MInvoiceGateway(
             { Content = JsonContent.Create(body) };
             req.Headers.TryAddWithoutValidation("Authorization", $"Bear {token}");
             using var resp = await http.SendAsync(req, ct);
-            var json = await resp.Content.ReadFromJsonAsync<JsonNode>(cancellationToken: ct);
-            return (json?["code"]?.GetValue<string>() ?? "99") == "00"
+            JsonElement root = await ReadAsync(resp, ct);
+            return (GetStr(root, "code") ?? "99") == "00"
                 ? Result.Success()
                 : Result.Failure(EInvoiceErrors.CancelNotAllowed);
         }
@@ -172,24 +173,57 @@ internal sealed class MInvoiceGateway(
         return new JsonObject { ["editmode"] = 1, ["data"] = new JsonArray(header) };
     }
 
-    private static EInvoicePublishResult ParseData(JsonNode? data)
+    /// <summary>Reads the HTTP body via JsonDocument, which — unlike JsonNode/JsonObject — TOLERATES
+    /// duplicate property names (MInvoice responses contain e.g. "ngayDi" twice). Returns a cloned
+    /// root element so it stays valid after the JsonDocument is disposed.</summary>
+    private static async Task<JsonElement> ReadAsync(HttpResponseMessage resp, CancellationToken ct)
     {
-        if (data is null) return Fail("NODATA", "Empty MInvoice data");
-        int trangThai = data["trang_thai"]?.GetValue<int>() ?? data["tthdon"]?.GetValue<int>() ?? 0;
-        int isTthdon = ParseInt(data["is_tthdon"]) ?? data["trang_thai_hd"]?.GetValue<int>() ?? 0;
-        string mapped = MInvoiceStatusMapper.Map(trangThai, isTthdon);
+        string body = await resp.Content.ReadAsStringAsync(ct);
+        if (string.IsNullOrWhiteSpace(body)) return default;
+        using JsonDocument doc = JsonDocument.Parse(body);
+        return doc.RootElement.Clone();
+    }
+
+    /// <summary>MInvoice wraps the invoice payload as `data` (object). SaveSign/GetInfo return it there.</summary>
+    private static JsonElement GetData(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var d) ? d : default;
+
+    private static EInvoicePublishResult ParseData(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return Fail("NODATA", "Empty MInvoice data");
+        int trangThai = GetInt(data, "trang_thai") ?? GetInt(data, "tthdon") ?? 0;
+        int isTthdon = GetInt(data, "is_tthdon") ?? GetInt(data, "trang_thai_hd") ?? 0;
+        string? macqt = GetStr(data, "macqt");
+        string mapped = MInvoiceStatusMapper.Map(trangThai, isTthdon, !string.IsNullOrWhiteSpace(macqt));
         return new EInvoicePublishResult(
             Ok: mapped == EInvoiceStatus.Published,
             MappedStatus: mapped,
-            Mcqt: data["macqt"]?.GetValue<string>(),
-            LookupCode: data["sobaomat"]?.GetValue<string>(),
-            InvoiceGuid: data["hoadon68_id"]?.GetValue<string>() ?? data["id"]?.GetValue<string>(),
-            InvoiceNumber: ParseInt(data["shdon"]),
+            Mcqt: macqt,
+            LookupCode: GetStr(data, "sobaomat"),
+            InvoiceGuid: GetStr(data, "hoadon68_id") ?? GetStr(data, "id"),
+            InvoiceNumber: GetInt(data, "shdon"),
             ErrorCode: null, ErrorMessage: null);
     }
 
-    private static int? ParseInt(JsonNode? n) =>
-        n is null ? null : int.TryParse(n.ToString(), out int v) ? v : null;
+    private static string? GetStr(JsonElement e, string prop)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(prop, out var v)) return null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.ToString(),
+            _ => null,
+        };
+    }
+
+    private static int? GetInt(JsonElement e, string prop)
+    {
+        if (e.ValueKind != JsonValueKind.Object || !e.TryGetProperty(prop, out var v)) return null;
+        if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n)) return n;
+        if (v.ValueKind == JsonValueKind.String && int.TryParse(v.GetString(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out int s)) return s;
+        return null;
+    }
 
     private static EInvoicePublishResult Fail(string? code, string? msg) =>
         new(false, EInvoiceStatus.Failed, null, null, null, null, code, msg);
