@@ -65,7 +65,12 @@ adjust/replace, and each adds state + screens; keep the capstone lean, leave hoo
 ```
 
 MInvoice `trang_thai` → RPOM status mapping (`MInvoiceStatusMapper`):
-`4` → PUBLISHED · `5` → FAILED · `0/1/2/3/6` → PUBLISHING · `is_tthdon==1` → CANCELLED.
+`is_tthdon==1` → CANCELLED · `5` → FAILED · **`4` OR a present MCQT** → PUBLISHED · `0/1/2/3/6` (no MCQT) → PUBLISHING.
+
+> **Verified live (2026-07-12):** a máy-tính-tiền SaveSign returns `trang_thai=2` ("Đã ký") but
+> already carries a valid MCQT (e.g. `M1-26-RV1DV-20000000420`). The MCQT is the tax authority's
+> grant (its 5 middle chars are CQT-issued), so an invoice with a MCQT is treated as PUBLISHED even
+> before `trang_thai` reaches 4. Waiting for `trang_thai=4` would leave issued invoices stuck.
 
 **Self-healing / recovery:**
 - **PENDING & due** (`ScheduledPublishAt <= now`) → publish.
@@ -162,6 +167,10 @@ DI in `DependencyInjection.cs` (`AddEInvoicing`).
 - Cancel: `POST {base}/api/InvoiceApi78/HuyHoaDon`.
 - PDF: `GET {base}/api/InvoiceApi78/PrintInvoice?id={guid}`.
 - Persisted from the response: `hoadon68_id` (guid), `macqt`, `sobaomat` (lookup code), `shdon` (number).
+- **Response parsing gotcha (verified live):** MInvoice responses contain **duplicate property names**
+  (e.g. `ngayDi` twice). `System.Text.Json` `JsonNode`/`JsonObject` THROW on duplicate keys, which
+  crashed every publish. The gateway reads responses via `JsonDocument` (which tolerates duplicates)
+  instead — see `MInvoiceGateway.ReadAsync`.
 
 **Test-tenant caveat:** on the test tenant MInvoice **overwrites** the buyer tax code / legal name /
 address with MInvoice's own company info (to protect real businesses). Printed test invoices will
@@ -242,33 +251,44 @@ Non-standard rates (e.g. 8.5) would round wrong; not guarded today (Open Issue #
 
 ## 11. Open issues / known limitations
 
-1. **Stuck-PUBLISHING recovery re-submits `SaveSign`.** The reconcile path for a row stuck in
-   PUBLISHING re-runs the full publish (trusting MInvoice's `key_api` dedup) rather than calling
-   `GetInfoInvoice` first. **Safer option (recommended):** query status first and only re-publish if
-   MInvoice has no record of the `key_api`. Needs confirmation of MInvoice's idempotency behavior via
-   smoke test before deciding. Not changed yet because it depends on unverified vendor behavior and
-   the consequence of a wrong guess (duplicate legal invoice) is severe.
-2. **`einvoice.poll_interval_seconds` is inert.** Quartz schedules a fixed 15s interval; the config
+1. **Stuck-PUBLISHING recovery re-submits `SaveSign`** — trusting MInvoice's `key_api` dedup rather
+   than querying `GetInfoInvoice` first. **RESOLVED / verified acceptable (2026-07-12):** a live test
+   published the same `key_api` twice and got back the **same invoice** (same `shdon`, same guid) — no
+   duplicate. MInvoice's `key_api` dedup is real, so the re-submit path is safe. (Could still be made
+   marginally cheaper by calling `GetInfoInvoice` first, but not required for correctness.)
+2. **Cancel of a just-signed máy-tính-tiền invoice can fail.** `HuyHoaDon` rejected an invoice at
+   `trang_thai=2` (Đã ký, with MCQT) in the live test → the gateway returns `CancelNotAllowed`
+   (handled gracefully, no crash). Cancel likely needs `trang_thai=4` (Thành công) or a different flow
+   for máy tính tiền — **verify the exact cancel precondition with MInvoice before relying on Cancel.**
+3. **`einvoice.poll_interval_seconds` is inert.** Quartz schedules a fixed 15s interval; the config
    key is not read, because `IConfigureOptions<QuartzOptions>.Configure` is synchronous and runs at
    startup while ConfigValue reads are async/DB-backed. **Recommended:** remove the key (YAGNI) or
    relabel it "fixed 15s, not runtime-configurable." Left as-is pending a call from the team.
-3. **Password stored in plaintext** in `ConfigValue`. Acceptable for the capstone; a production system
+4. **Password stored in plaintext** in `ConfigValue`. Acceptable for the capstone; a production system
    should encrypt at rest (e.g. `IDataProtector`) or use a secret store.
-4. **No domain guard forcing standard VN VAT rates.** A misconfigured item VAT like 8.5 would be sent
+5. **No domain guard forcing standard VN VAT rates.** A misconfigured item VAT like 8.5 would be sent
    as `"9"`. Low likelihood (rates are policy-fixed); no validation stops it today.
 
 ---
 
 ## 12. Testing status
 
-- Unit/integration tests: **311/311 passing** (308 Application via Testcontainers Postgres + 3 Domain).
-  Covers payload builder (incl. service-charge invariant), status mapper, publish service (success /
-  fail / skip-in-flight / stuck-retry / keep-VAN-ids), CloseTicket auto-create (enabled/disabled),
-  worker due-selection + per-item fault isolation, update-buyer + cancel guards + audit logs.
-- **Not yet done: end-to-end smoke test against a live MInvoice tenant** — blocked on credentials.
-  When creds are available, drive: close ticket → PENDING → (lookup MST / set buyer) → worker or
-  "publish now" → PUBLISHED with MCQT → get PDF → cancel. Also test double-submit of the same
-  `key_api` to confirm the `88` dedup behavior (informs Open Issue #1).
+- Unit/integration tests: **367/367 passing** (364 Application via Testcontainers Postgres + 3 Domain).
+  Covers payload builder (incl. service-charge invariant), status mapper (incl. MCQT-means-published),
+  publish service (success / fail / skip-in-flight / stuck-retry / keep-VAN-ids), CloseTicket
+  auto-create (enabled/disabled), worker due-selection + per-item fault isolation, update-buyer +
+  cancel guards + audit logs.
+- **Live integration tests DONE (2026-07-12)** — `LiveEInvoiceIntegrationTests`, gated by
+  `RPOM_LIVE_EINVOICE=1` (skips in CI; creates real test invoices). Run against the real tenant with
+  the real gateway classes + config from the dev DB. Results:
+  - ✅ QuickMasterAPI tax lookup — valid MST returns company name/address; invalid MST → `LookupFailed`.
+  - ✅ MInvoice publish (SaveSign) — real invoice issued, **PUBLISHED with a real MCQT** (`M1-26-...`).
+  - ✅ `key_api` idempotency — double publish returns the SAME invoice (no duplicate).
+  - ⚠️ Cancel — `HuyHoaDon` rejected an invoice at `trang_thai=2` (see Open Issue #2).
+  - Two live bugs were found and fixed here: JsonDocument dup-key parsing (§8) and MCQT-means-published (§3).
+- **Still not driven end-to-end through the HTTP layer / worker**: the live tests exercise the gateway
+  directly; a full `CloseTicket → worker → PUBLISHED` run through the API + Quartz job is the remaining
+  smoke test.
 
 ---
 
