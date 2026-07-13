@@ -69,6 +69,12 @@ public static class UnlockItemArea
             if (resolved.IsFailure) return Result.Failure<Response>(resolved.Error);
             (Item item, bool isSetMenu, List<int> targetAreaIds) = resolved.Value;
 
+            // Set menu unlock theo TỪNG Area (không AllArea)
+            if (isSetMenu && (request.AllServingAreas || targetAreaIds.Count != 1))
+                return Result.Failure<Response>(Error.BadRequest(
+                    "SetMenu.UnlockSingleArea",
+                    "Mở khoá set menu chỉ áp dụng cho từng khu vực — hãy chọn đúng 1 khu (không dùng tất cả khu vực)."));
+
             DateTime now = clock.UtcNow;
             int staffId = currentStaff.StaffAccountId;
 
@@ -89,23 +95,18 @@ public static class UnlockItemArea
             }
             else
             {
-                // Món thường: còn bị nguyên liệu khoá → reject + list nguyên liệu đang khoá; phải UnlockIngredient trước.
-                bool ingredientLocked = await db.ItemAreaLocks
-                    .AnyAsync(l => l.ItemId == item.Id && l.IsIngredientLock, ct);
-                if (ingredientLocked)
-                {
-                    var materialIds = await db.BomLines
-                        .Where(bl => bl.SellableItemId == item.Id && bl.IsActive)
-                        .Select(bl => bl.MaterialItemId).Distinct().ToListAsync(ct);
-                    var lockedMats = await db.IngredientLocks
-                        .Where(il => materialIds.Contains(il.ItemId))
-                        .Select(il => new { il.ItemId, il.Item.Name })
-                        .ToListAsync(ct);
+                // Item thường: còn Ingredient (BOM material) đang khoá → reject 409 + list; phải UnlockIngredient trước 
+                var lockedMats = await db.BomLines
+                    .Where(bl => bl.SellableItemId == item.Id && bl.IsActive
+                                 && db.IngredientLocks.Any(il => il.ItemId == bl.MaterialItemId))
+                    .Select(bl => new { bl.MaterialItemId, bl.MaterialItem.Name })
+                    .Distinct()
+                    .ToListAsync(ct);
+                if (lockedMats.Count > 0)
                     return Result.Failure<Response>(Error.Conflict(
                         "Item.IngredientsNotAvailable",
                         "Món còn hết hàng do nguyên liệu — hãy mở nguyên liệu trước: "
-                        + string.Join(", ", lockedMats.Select(m => $"{m.Name}(#{m.ItemId})"))));
-                }
+                        + string.Join(", ", lockedMats.Select(m => $"{m.Name}(#{m.MaterialItemId})"))));
 
                 // Chỉ còn khoá F5 → gỡ dòng F5 ở target area.
                 toRemove = await db.ItemAreaLocks
@@ -115,7 +116,22 @@ public static class UnlockItemArea
 
             var affectedPairs = toRemove.Select(l => (l.ItemId, l.AreaId)).ToList();
             if (affectedPairs.Count == 0)
-                return Result.Success(new Response(item.Id, [], [], blockedAreas));
+            {
+                // Không gỡ được dòng nào = thao tác thất bại → 409. Đưa lý do vào message.
+                if (isSetMenu && blockedAreas.Count > 0)
+                {
+                    string detail = string.Join("; ", blockedAreas.Select(b =>
+                        $"khu #{b.AreaId}: " + string.Join(", ",
+                            b.Components.Select(c => $"{c.Name}(#{c.Id})")
+                                .Concat(b.ChoiceCategories.Select(cc => $"nhóm {cc.Name}(#{cc.Id})")))));
+                    return Result.Failure<Response>(Error.Conflict(
+                        "SetMenu.ComponentsLocked",
+                        "Chưa mở được set menu — còn thành phần/nhóm lựa chọn đang khoá: " + detail));
+                }
+                return Result.Failure<Response>(Error.Conflict(
+                    "ItemAreaLock.NothingToUnlock",
+                    "Không có dòng khoá nào để mở ở khu vực đã chọn (món có thể đã còn hàng sẵn)."));
+            }
 
             db.ItemAreaLocks.RemoveRange(toRemove);
 
