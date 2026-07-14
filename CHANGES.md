@@ -505,3 +505,65 @@ Model: `item_area_locks` 1 dòng/(Item,Area) + 1 cờ `IsIngredientLock` (true=i
 - **Migration** `AddCashReceivePaymentVouchers` (4 bảng `document_types`/`documents`/`payments`/`receives`, additive).
 - **Biết trước, chưa fix**: `CashDocumentFactory.NextCodeAsync` sinh `Code` kiểu count-then-format, không an toàn concurrency — unique index trên `documents.code` chặn được trùng dữ liệu nhưng va chạm cùng ngày hiện trả về lỗi 500 thô thay vì lỗi retry sạch (theo dõi ở task follow-up T15).
 - **Docs**: `~/CapstoneProject/docs/07-features/07-shift-cash-drawer.md` thêm mục "Cash Vouchers (Receive / Payment)" (mục 8, renumber 8→15) — file này nằm ở repo docs ngoài, cập nhật riêng qua quy trình docs của dev.
+
+---
+
+## 28. Hóa đơn điện tử qua MInvoice (E-Invoice, máy tính tiền) (2026-07-12)
+
+Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice**, theo mô hình
+**hóa đơn khởi tạo từ máy tính tiền** (NĐ70/TT78). Chi tiết đầy đủ + rationale:
+`docs/07-features/11-einvoice.md`.
+
+### 28.1 Luồng
+- `CloseTicket` (khi `einvoice.enabled`) tạo `EInvoice` **PENDING** + `ScheduledPublishAt = ClosedAt + publish_delay_minutes`
+  (grace window để khách kịp đưa MST xuất HĐ công ty) — `src/Rpom.Application/Cashier/CloseTicket/CloseTicket.cs:186-199`.
+- Quartz `EInvoicePublishJob` (15s) → `ProcessPendingEInvoices` → `EInvoicePublishService.PublishAsync`
+  → `MInvoiceGateway` (**SaveSign**, idempotent qua `key_api = TicketId`).
+- Đóng bill **không chờ** MInvoice. Worker self-healing: publish khi đến hạn, retry FAILED, dò row PUBLISHING kẹt >2 phút.
+
+### 28.2 Bảng / Migration
+- `e_invoices` thêm lifecycle: `status`, `buyer_type`, `scheduled_publish_at`, `mcqt`, `lookup_code`,
+  `invoice_guid`, `invoice_series`, `invoice_number`, `retry_count`, `last_error`, `published_at`,
+  `version`, `phone_number`, `cccd` + index `(status, scheduled_publish_at)`.
+- Migration `AddEInvoiceLifecycle`; thêm `ReconcileEInvoiceSnapshot` (Up/Down **rỗng**, chỉ để đồng bộ
+  ModelSnapshot sau khi merge nhánh e-invoice vào cashier-pricing).
+
+### 28.3 Endpoints (persona Cashier)
+| Route | Permission |
+|---|---|
+| `GET /api/cashier/einvoice/lookup?taxCode=` | `einvoice:update_buyer` |
+| `PUT /api/cashier/einvoice/{ticketId}/buyer` | `einvoice:update_buyer` |
+| `POST /api/cashier/einvoice/{ticketId}/publish` | `einvoice:publish` |
+| `POST /api/cashier/einvoice/{ticketId}/cancel` | `einvoice:cancel` |
+| `GET /api/cashier/einvoice/{ticketId}` | `einvoice:view` |
+
+### 28.4 Config (`ConfigValue`, KHÔNG hardcode)
+`einvoice.enabled` · `minvoice_base_url` · `username` · `password` · `ma_dvcs` · `invoice_series` ·
+`payment_method_name` · `publish_delay_minutes` · `max_retry` · `taxlookup_quickmaster_url` ·
+`taxlookup_api_key` (không cần) · `poll_interval_seconds` (**hiện vô tác dụng** — Quartz hardcode 15s).
+
+### 28.5 Phát hiện khi test LIVE (quan trọng — đều đã fix)
+- **Hóa đơn máy tính tiền KHÔNG bao giờ lên `trang_thai=4`.** SaveSign trả `trang_thai=2` ("Đã ký")
+  nhưng **đã kèm MCQT hợp lệ** (`M1-26-RV1DV-...`) và đứng yên ở 2. → Luật chốt: **có `macqt` = PUBLISHED**.
+  Nếu chờ `4` thì mọi HĐ đã xuất sẽ kẹt mãi ở PUBLISHING (`MInvoiceStatusMapper.cs`).
+- **Response MInvoice có key JSON trùng** (`ngayDi` xuất hiện 2 lần) → `JsonNode`/`JsonObject` **ném
+  exception** → *mọi* lần publish crash. Đổi sang `JsonDocument` (dung thứ key trùng) — `MInvoiceGateway.ReadAsync`.
+- **Service charge phải nằm trong taxable base**: `AmountWithoutVat = Subtotal − Discount + ServiceCharge`,
+  nếu không sẽ vi phạm ràng buộc `AmountWithoutVat + VatAmount == TotalAmount` của MInvoice (bill có SC = đa số).
+- **`key_api` dedup là thật**: publish 2 lần cùng key → trả về **cùng 1 hóa đơn** (cùng `shdon`, cùng guid).
+  → Đường retry/reconcile an toàn.
+- **Tra MST** đi qua QuickMasterAPI `TaxCode_Search` (`?TaxCode=&langId=1`, AllowAnonymous, response bọc
+  `result.Data`) — vì API tra MST của MInvoice chỉ nhận IP đã whitelist.
+
+### 28.6 Quyết định thiết kế
+- **PUBLISHED là terminal** — MInvoice **không có callback**; `GetInfoInvoice` là cách pull duy nhất, và
+  RPOM **ngừng theo dõi** sau khi có MCQT (bill đã in, khách đã về). Job reconcile định kỳ cho row
+  PUBLISHED đã cân nhắc và **cố ý hoãn**.
+- **Biết trước, chưa fix**: `HuyHoaDon` từ chối hủy HĐ đang ở `trang_thai=2` (đã ký, có MCQT) → gateway
+  trả `CancelNotAllowed` (không crash). Cần xác nhận điều kiện hủy với MInvoice trước khi dựa vào Cancel.
+
+### 28.7 Test
+- Unit/integration: **367/367 pass**.
+- **Live tests** (`LiveEInvoiceIntegrationTests`, gate `RPOM_LIVE_EINVOICE=1`, không chạy CI): tra MST
+  (hợp lệ/sai) · publish → **PUBLISHED có MCQT thật** · idempotency `key_api`. Config đọc từ DB dev.
+- Script nạp config: `einvoice-config.local.sql` (git-ignored, UPSERT, không đụng seeder).

@@ -57,25 +57,54 @@ adjust/replace, and each adds state + screens; keep the capstone lean, leave hoo
                                                                               ┌──────────────┐
    PENDING ──cashier cancel (no VAN call)──▶ CANCELLED                        │  PUBLISHING  │──SaveSign──▶ MInvoice
                                                                               └──────────────┘
-                          trang_thai=4 (success) ─────────────────▶ PUBLISHED (Mcqt, InvoiceNumber, LookupCode) [locked]
+                          MCQT present (or trang_thai=4) ──────────▶ PUBLISHED (Mcqt, InvoiceNumber, LookupCode) [locked, terminal]
                           trang_thai=5 / timeout / error ──────────▶ FAILED (RetryCount++, LastError)
                                                                               │
    FAILED ──worker(RetryCount<max) | "Retry"──▶ PUBLISHING ◀─────────────────┘
-   PUBLISHED ──cashier cancel──▶ HuyHoaDon ──▶ CANCELLED
+   PUBLISHED ──cashier cancel──▶ HuyHoaDon ──▶ CANCELLED   (see Open Issue #2 — may be rejected)
 ```
 
 MInvoice `trang_thai` → RPOM status mapping (`MInvoiceStatusMapper`):
 `is_tthdon==1` → CANCELLED · `5` → FAILED · **`4` OR a present MCQT** → PUBLISHED · `0/1/2/3/6` (no MCQT) → PUBLISHING.
 
-> **Verified live (2026-07-12):** a máy-tính-tiền SaveSign returns `trang_thai=2` ("Đã ký") but
-> already carries a valid MCQT (e.g. `M1-26-RV1DV-20000000420`). The MCQT is the tax authority's
-> grant (its 5 middle chars are CQT-issued), so an invoice with a MCQT is treated as PUBLISHED even
-> before `trang_thai` reaches 4. Waiting for `trang_thai=4` would leave issued invoices stuck.
+### 3.1 The máy-tính-tiền completion rule (verified live 2026-07-12)
+
+This is the single most important behavioural difference from a normal e-invoice, and it is deliberate:
+
+| | Normal e-invoice (`T` series) | **Cash register (`M` series)** |
+|---|---|---|
+| How the tax code is granted | Submitted to the CQT, wait for approval → `trang_thai` reaches **4** | **MCQT is issued immediately** on SaveSign |
+| What "issued" means | `trang_thai == 4` | **`macqt` is present** |
+| Why | The CQT must approve first | A shop cannot make the customer wait for the CQT; NĐ70 allows on-the-spot code issuance, with data forwarded to the CQT in batches afterwards |
+
+MInvoice's own docs state it plainly: *"Sau khi phần mềm bán hàng gửi dữ liệu lên M-Invoice, M-invoice sẽ
+sinh mã cơ quan thuế để phần mềm bán hàng lưu và hiển thị lên bill cho khách hàng"* (wiki, "Mã cơ quan thuế cấp").
+
+Observed on the live tenant: SaveSign returns `trang_thai=2` ("Đã ký") **with a valid 23-char MCQT**
+(e.g. `M1-26-RV1DV-20000000420`, whose 5 middle chars are CQT-issued), and the invoice **stays at
+`trang_thai=2` indefinitely** — re-checked minutes later, four invoices were all still `2`. So:
+
+- **An invoice carrying a MCQT is legally issued → RPOM marks it PUBLISHED and prints the MCQT on the bill.**
+- Requiring `trang_thai=4` would leave every issued invoice stuck in PUBLISHING forever.
+
+### 3.2 There is no callback — status is pull-only
+
+MInvoice does **not** push/webhook anything back. The only way to learn an invoice's state is to call
+`GET /api/InvoiceApi78/GetInfoInvoice?seri=&number=` (or `?keyApi=`), exposed as
+`IEInvoiceGateway.GetStatusAsync`.
+
+**Design decision (2026-07-12): PUBLISHED is terminal — RPOM does not keep polling after a MCQT is
+obtained.** `EInvoicePublishService.PublishAsync` returns early for PUBLISHED/CANCELLED rows, and the
+worker's due-query never selects them. Rationale: once the MCQT exists the sale is done, the bill is
+printed and the customer has left; the subsequent CQT batch-reporting is MInvoice's responsibility.
+**Consequence (accepted):** if MInvoice/the CQT later flips the invoice (e.g. `trang_thai=5` because a
+summary report was rejected), RPOM will not notice. A periodic re-reconcile job for PUBLISHED rows was
+considered and **deliberately deferred** as unnecessary for this scope.
 
 **Self-healing / recovery:**
 - **PENDING & due** (`ScheduledPublishAt <= now`) → publish.
 - **FAILED & RetryCount < max_retry** → retry.
-- **PUBLISHING stuck > 2 min** (crash mid-call) → re-attempt (see Open Issue #1 for the caveat).
+- **PUBLISHING stuck > 2 min** (crash mid-call) → re-attempt (safe: `key_api` dedup, see Open Issue #1).
 - Idempotency via `key_api` means a re-attempt never double-issues (assuming MInvoice honors it).
 
 ---
@@ -246,6 +275,9 @@ Non-standard rates (e.g. 8.5) would round wrong; not guarded today (Open Issue #
   repo rule §8. `EInvoicePublishService` does **not** — it runs in a background worker with no acting
   staff (there is no `ICurrentStaff` in that context); its transitions are traceable via `Status`,
   `PublishedAt`, `LastError`, `RetryCount` on the row instead.
+- **Where `GetStatusAsync` is actually used:** only inside `MInvoiceGateway.PublishAsync` when MInvoice
+  answers `code=88` (duplicate `key_api`) — it then reconciles to find the invoice already issued for
+  that key. The worker itself never polls status, because PUBLISHED is terminal (§3.2).
 
 ---
 

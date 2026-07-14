@@ -1,9 +1,31 @@
 # MInvoice E-Invoice Integration — Design Spec
 
 - **Date**: 2026-07-11
-- **Status**: Approved (brainstorm) → ready for implementation plan
+- **Status**: **IMPLEMENTED & live-tested (2026-07-12).** This is the original design record — kept
+  as-is for history. Some assumptions here were **corrected by live testing**; the up-to-date
+  description of what actually ships is **`docs/07-features/11-einvoice.md`** (read that first).
 - **Author**: tuyetlangsa
 - **Scope**: Backend (Rpom-backend). FE screens covered separately.
+
+> **Corrections made after live testing against the MInvoice tenant — this spec's original text below
+> is superseded on these points:**
+> 1. **Publish endpoint**: use **`SaveSign`** (one-shot create+sign+submit). `Save` alone only makes a
+>    "Chờ ký" draft with no MCQT. (§3.1 originally left this open.)
+> 2. **Completion rule**: `trang_thai==4` is **NOT** the success signal for a máy-tính-tiền invoice.
+>    SaveSign returns `trang_thai=2` ("Đã ký") **already carrying a valid MCQT**, and stays at 2
+>    indefinitely. **An invoice with a MCQT is PUBLISHED.** (§3.4 / §6.1 / §7 below are outdated.)
+> 3. **Response parsing**: MInvoice responses contain **duplicate JSON keys** (e.g. `ngayDi` twice),
+>    which makes `JsonNode`/`JsonObject` throw. The gateway must parse with `JsonDocument`.
+> 4. **Tax-code lookup**: goes through QuickMasterAPI's existing `TaxCode_Search`
+>    (`GET {url}?TaxCode={mst}&langId=1`, `[AllowAnonymous]`, response wrapped in `result.Data`) — no
+>    API key needed.
+> 5. **Money**: the taxable base sent to MInvoice **must include service charge**
+>    (`AmountWithoutVat = Subtotal − Discount + ServiceCharge`), else the invoice fails MInvoice's
+>    `AmountWithoutVat + VatAmount == TotalAmount` check.
+> 6. **`key_api` idempotency confirmed**: publishing the same `key_api` twice returns the SAME invoice
+>    (no duplicate) — so the retry/reconcile path is safe.
+> 7. **No callback**: MInvoice never pushes status. `GetInfoInvoice` is the only (pull) check, and
+>    **PUBLISHED is terminal** — RPOM stops tracking once a MCQT exists (deliberate).
 
 ---
 
@@ -82,8 +104,14 @@ Full crawl saved during design (30+ pages). Auth = JWT.
 `trang_thai` (CQT submission): `0` chờ duyệt · `1` chờ ký · `2` đã ký · `3` đã gửi · **`4` thành công** · **`5` lỗi** · `6` đang ký.
 `is_tthdon` (invoice type): `0` gốc · `1` hủy · `2` điều chỉnh · `3` thay thế.
 
-Mapping: `trang_thai==4` → `PUBLISHED`; `trang_thai==5` (or transport error/timeout) → `FAILED`;
-`is_tthdon==1` → `CANCELLED`.
+~~Mapping: `trang_thai==4` → `PUBLISHED`; `trang_thai==5` (or transport error/timeout) → `FAILED`;
+`is_tthdon==1` → `CANCELLED`.~~
+
+> ⚠️ **SUPERSEDED (live-verified 2026-07-12).** A máy-tính-tiền invoice never reaches `trang_thai=4`:
+> SaveSign returns `trang_thai=2` ("Đã ký") **already holding a valid MCQT**, and stays there.
+> **Actual mapping shipped:** `is_tthdon==1` → `CANCELLED` · `trang_thai==5` → `FAILED` ·
+> **`trang_thai==4` OR a present `macqt`** → `PUBLISHED` · otherwise → `PUBLISHING`.
+> Rationale + evidence: `docs/07-features/11-einvoice.md` §3.1.
 
 ### 3.5 Notable error codes
 
