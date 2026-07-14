@@ -35,4 +35,8 @@ public static class EInvoiceErrors
     public static readonly Error LookupFailed = Error.NotFound(
         "EInvoice.LookupFailed",
         "Không tìm thấy thông tin người nộp thuế với mã số thuế này.");
+
+    public static readonly Error NotPublished = Error.Conflict(
+        "EInvoice.NotPublished",
+        "Hóa đơn chưa được phát hành — chưa có bản PDF để xem.");
 }
