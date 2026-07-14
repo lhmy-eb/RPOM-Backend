@@ -43,9 +43,56 @@ background worker publishes it to MInvoice, which signs it and obtains the tax-a
 special invoice types; NQ101 VAT-reduction fields. Rationale: restaurant walk-ins rarely need
 adjust/replace, and each adds state + screens; keep the capstone lean, leave hooks open.
 
+**Also out of scope: OFFLINE invoicing (decided 2026-07-12).** RPOM is **online-only** — it does not
+self-generate the lookup code (`sobaomat`) nor buffer invoices for a network outage, even though the
+official máy-tính-tiền model allows it. See §3.0 for the full rationale. The async worker already means
+an outage never blocks closing a bill; the invoice simply publishes once connectivity returns.
+
 ---
 
-## 3. State machine
+## 3. The cash-register model & state machine
+
+### 3.0 How the máy-tính-tiền flow actually works
+
+MInvoice's official integration diagram ("Mô hình tích hợp hóa đơn điện tử khởi tạo từ Máy tính tiền")
+defines the flow. Understanding it explains every design decision below.
+
+**Four parties.** RPOM (phần mềm bán hàng) talks **only** to MInvoice (giải pháp HĐĐT). MInvoice talks
+to the T-VAN (tổ chức nhận/truyền/lưu trữ), which talks to the tax authority (CQT). RPOM never contacts
+the CQT.
+
+**The flow:**
+1. POS sends the sale data to MInvoice to create the invoice → `SaveSign`.
+2. MInvoice **immediately issues the tax-authority code (MCQT)** "theo quy định của CQT" and returns it
+   to the POS → `macqt`.
+3. POS prints the customer's receipt bearing the **lookup code** (MÃ TRA CỨU) → `sobaomat`.
+4. MInvoice delivers the invoice XML to the buyer (email/website) if requested.
+5. **At end of day**, MInvoice batches, digitally signs and transmits the invoices to the CQT.
+6. The T-VAN validates the structure and forwards to the CQT.
+
+**Why this matters (and why `trang_thai` stays at 2):** the CQT submission is a **once-a-day batch**
+(step 5), not a per-invoice realtime call. So an invoice sits at `trang_thai=2` ("Đã ký") — *with a
+valid MCQT already in hand* — for the rest of the day. The MCQT (step 2) is what makes the invoice
+legally valid, and it arrives instantly, because a shop cannot make the customer wait for the CQT.
+→ This is exactly why **"MCQT present = PUBLISHED"** (§3.2) and why **PUBLISHED is terminal** (§3.3).
+
+**Two different codes — do not confuse them:**
+
+| | **Lookup code** (`sobaomat`) | **Tax authority code** (`macqt`) |
+|---|---|---|
+| Purpose | Lets the **customer look their invoice up** | The legal "có mã CQT" marker |
+| Shape | ≤16 chars, e.g. `B9836331AB4686BC` | 23 chars, e.g. `M1-26-RV1DV-20000000420` |
+| Issued by | MInvoice (or the POS may generate & send it) | MInvoice, per CQT rules (chars 5-9 are CQT-issued) |
+| Stored in | `EInvoice.LookupCode` | `EInvoice.Mcqt` |
+
+**Scope decision — ONLINE ONLY (2026-07-12).** The official model also asks the POS to keep selling
+while offline (print the receipt with a self-generated lookup code, push to MInvoice when the network
+returns — MInvoice supports this by letting the POS supply `sobaomat` itself). **RPOM deliberately does
+NOT implement offline invoicing.** We let MInvoice generate `sobaomat` and require connectivity to
+publish. Rationale: capstone scope; the async worker already means a network outage never blocks
+closing a bill (the invoice just publishes later once connectivity is back). Do not re-open this.
+
+### 3.1 State machine
 
 `EInvoice.Status` (varchar(20)):
 
@@ -67,7 +114,7 @@ adjust/replace, and each adds state + screens; keep the capstone lean, leave hoo
 MInvoice `trang_thai` → RPOM status mapping (`MInvoiceStatusMapper`):
 `is_tthdon==1` → CANCELLED · `5` → FAILED · **`4` OR a present MCQT** → PUBLISHED · `0/1/2/3/6` (no MCQT) → PUBLISHING.
 
-### 3.1 The máy-tính-tiền completion rule (verified live 2026-07-12)
+### 3.2 The máy-tính-tiền completion rule (verified live 2026-07-12)
 
 This is the single most important behavioural difference from a normal e-invoice, and it is deliberate:
 
@@ -87,7 +134,7 @@ Observed on the live tenant: SaveSign returns `trang_thai=2` ("Đã ký") **with
 - **An invoice carrying a MCQT is legally issued → RPOM marks it PUBLISHED and prints the MCQT on the bill.**
 - Requiring `trang_thai=4` would leave every issued invoice stuck in PUBLISHING forever.
 
-### 3.2 There is no callback — status is pull-only
+### 3.3 There is no callback — status is pull-only
 
 MInvoice does **not** push/webhook anything back. The only way to learn an invoice's state is to call
 `GET /api/InvoiceApi78/GetInfoInvoice?seri=&number=` (or `?keyApi=`), exposed as
@@ -277,7 +324,7 @@ Non-standard rates (e.g. 8.5) would round wrong; not guarded today (Open Issue #
   `PublishedAt`, `LastError`, `RetryCount` on the row instead.
 - **Where `GetStatusAsync` is actually used:** only inside `MInvoiceGateway.PublishAsync` when MInvoice
   answers `code=88` (duplicate `key_api`) — it then reconciles to find the invoice already issued for
-  that key. The worker itself never polls status, because PUBLISHED is terminal (§3.2).
+  that key. The worker itself never polls status, because PUBLISHED is terminal (§3.3).
 
 ---
 

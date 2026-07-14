@@ -559,6 +559,9 @@ Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice
 - **PUBLISHED là terminal** — MInvoice **không có callback**; `GetInfoInvoice` là cách pull duy nhất, và
   RPOM **ngừng theo dõi** sau khi có MCQT (bill đã in, khách đã về). Job reconcile định kỳ cho row
   PUBLISHED đã cân nhắc và **cố ý hoãn**.
+- **ONLINE-ONLY** — KHÔNG làm offline invoicing. Mô hình máy tính tiền chính thức cho phép POS tự sinh
+  mã tra cứu (`sobaomat`) để in phiếu khi mất mạng rồi đẩy sau; RPOM **cố ý không làm** (ngoài scope
+  capstone). Worker async vốn đã đảm bảo mất mạng không chặn việc đóng bill — HĐ sẽ phát hành khi có mạng lại.
 - **Biết trước, chưa fix**: `HuyHoaDon` từ chối hủy HĐ đang ở `trang_thai=2` (đã ký, có MCQT) → gateway
   trả `CancelNotAllowed` (không crash). Cần xác nhận điều kiện hủy với MInvoice trước khi dựa vào Cancel.
 

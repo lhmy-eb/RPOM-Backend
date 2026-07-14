@@ -111,7 +111,7 @@ Full crawl saved during design (30+ pages). Auth = JWT.
 > SaveSign returns `trang_thai=2` ("Đã ký") **already holding a valid MCQT**, and stays there.
 > **Actual mapping shipped:** `is_tthdon==1` → `CANCELLED` · `trang_thai==5` → `FAILED` ·
 > **`trang_thai==4` OR a present `macqt`** → `PUBLISHED` · otherwise → `PUBLISHING`.
-> Rationale + evidence: `docs/07-features/11-einvoice.md` §3.1.
+> Rationale + evidence: `docs/07-features/11-einvoice.md` §3.0–3.2.
 
 ### 3.5 Notable error codes
 
