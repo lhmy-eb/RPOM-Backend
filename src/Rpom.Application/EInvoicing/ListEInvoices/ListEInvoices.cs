@@ -83,15 +83,18 @@ public static class ListEInvoices
                 })
                 .ToListAsync(ct);
 
-            // Money comes from the immutable close-time snapshot, using the same taxable base
-            // that is sent to the VAN: Subtotal − Discount + ServiceCharge.
+            // Money comes from the immutable close-time snapshot. AmountWithoutVat is derived
+            // backwards (Total - Vat), not forward (Subtotal - Discount + SC): RoundingKeys rounds
+            // Subtotal/DiscountAmount to 2dp but VatAmount/TotalAmount to 0dp, so the forward sum
+            // can be off by ~1 VND. MInvoice validates AmountWithoutVat + VatAmount == TotalAmount
+            // on SaveSign, so the base must be derived from the two authoritative rounded figures.
             var ticketIds = rows.Select(r => r.TicketId).ToList();
             var snapById = await db.TicketInvoices
                 .Where(ti => ticketIds.Contains(ti.TicketId))
-                .Select(ti => new { ti.TicketId, ti.Subtotal, ti.DiscountAmount, ti.ServiceChargeAmount, ti.VatAmount, ti.TotalAmount })
+                .Select(ti => new { ti.TicketId, ti.VatAmount, ti.TotalAmount })
                 .ToDictionaryAsync(
                     x => x.TicketId,
-                    x => new MoneySnapshot(x.Subtotal - x.DiscountAmount + x.ServiceChargeAmount, x.VatAmount, x.TotalAmount),
+                    x => new MoneySnapshot(x.TotalAmount - x.VatAmount, x.VatAmount, x.TotalAmount),
                     ct);
 
             var items = rows

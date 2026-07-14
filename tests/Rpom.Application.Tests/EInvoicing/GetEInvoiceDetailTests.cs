@@ -61,6 +61,31 @@ public sealed class GetEInvoiceDetailTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Money_invariant_holds_when_rounding_precision_differs_between_subtotal_and_vat()
+    {
+        // Real production row (ticket 77): Subtotal/DiscountAmount round to 2dp, VatAmount/TotalAmount
+        // round to 0dp — forward-computing AmountWithoutVat = Subtotal - Discount + SC breaks the
+        // AmountWithoutVat + VatAmount == TotalAmount invariant MInvoice validates. Backwards derivation
+        // (TotalAmount - VatAmount) must hold exactly at both header and line level.
+        long ticketId = await SeedTicketWithInvoiceAsync(
+            "T-003",
+            subtotal: 2554000m, discountAmount: 100000m, serviceChargeAmount: 0m,
+            vatAmount: 196320m, totalAmount: 2650321m);
+
+        var handler = new GetEInvoiceDetail.Handler(_ctx);
+        var result = await handler.Handle(new GetEInvoiceDetail.Query(ticketId), default);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Header.VatAmount.Should().Be(196320m);
+        result.Value.Header.TotalAmount.Should().Be(2650321m);
+        result.Value.Header.AmountWithoutVat.Should().Be(2454001m);
+        (result.Value.Header.AmountWithoutVat + result.Value.Header.VatAmount).Should().Be(result.Value.Header.TotalAmount);
+
+        var line = result.Value.Lines[0];
+        (line.AmountWithoutVat + line.VatAmount).Should().Be(line.TotalAmount);
+    }
+
+    [Fact]
     public async Task Ticket_without_einvoice_returns_NotFound()
     {
         long ticketId = await SeedTicketWithoutInvoiceAsync("T-002");
@@ -126,7 +151,13 @@ public sealed class GetEInvoiceDetailTests : IAsyncLifetime
         return (counter, area, table, shift, staff, drawer, ticket);
     }
 
-    private async Task<long> SeedTicketWithInvoiceAsync(string ticketCode)
+    private async Task<long> SeedTicketWithInvoiceAsync(
+        string ticketCode,
+        decimal subtotal = 100000m,
+        decimal discountAmount = 0m,
+        decimal serviceChargeAmount = 5000m,
+        decimal vatAmount = 8400m,
+        decimal totalAmount = 113400m)
     {
         var (counter, area, table, shift, staff, _, ticket) = await SeedTicketBaseAsync(ticketCode);
 
@@ -136,16 +167,16 @@ public sealed class GetEInvoiceDetailTests : IAsyncLifetime
             CounterId = counter.Id, AreaId = area.Id, ShiftId = shift.Id,
             TableId = table.Id, TableCode = table.Code,
             GuestCount = 2, WaiterName = "Staff", ClosedByName = "Staff",
-            Subtotal = 100000, DiscountAmount = 0, ServiceChargeAmount = 5000,
-            VatAmount = 8400, TotalAmount = 113400,
+            Subtotal = subtotal, DiscountAmount = discountAmount, ServiceChargeAmount = serviceChargeAmount,
+            VatAmount = vatAmount, TotalAmount = totalAmount,
             OpenedAt = ticket.OpenedAt, ClosedAt = _now, CreatedAt = _now,
             Lines = new List<TicketInvoiceLine>
             {
                 new()
                 {
                     ItemId = 1, ItemCode = "HH001", ItemName = "Phở", UomCode = "PHAN", UomName = "Phần",
-                    Quantity = 1, UnitPrice = 100000, LineSubtotal = 100000, TotalDiscount = 0,
-                    ServiceChargeAmount = 5000, VatPercent = 8, VatAmount = 8400, TotalAmount = 113400,
+                    Quantity = 1, UnitPrice = subtotal, LineSubtotal = subtotal, TotalDiscount = discountAmount,
+                    ServiceChargeAmount = serviceChargeAmount, VatPercent = 8, VatAmount = vatAmount, TotalAmount = totalAmount,
                     DisplayOrder = 1, CreatedAt = _now
                 }
             }

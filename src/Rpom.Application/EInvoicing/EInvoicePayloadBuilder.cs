@@ -28,7 +28,12 @@ public static class EInvoicePayloadBuilder
                 Quantity: l.Quantity,
                 UnitPrice: l.UnitPrice,
                 DiscountAmount: l.TotalDiscount,
-                AmountWithoutVat: l.LineSubtotal - l.TotalDiscount + l.ServiceChargeAmount,
+                // Derived backwards (Total - Vat), not forward (Subtotal - Discount + SC): RoundingKeys
+                // rounds LineSubtotal/LineDiscount/LineSc to 2dp but LineVatItem/LineTotal to 0dp, so the
+                // forward sum can be off by ~1 VND against the rounded Total/Vat actually charged. MInvoice
+                // validates AmountWithoutVat + VatAmount == TotalAmount on SaveSign, so we must derive the
+                // base from the two authoritative rounded figures instead of re-deriving it forward.
+                AmountWithoutVat: l.TotalAmount - l.VatAmount,
                 TaxRateCode: MapTaxRate(l.VatPercent),
                 VatAmount: l.VatAmount,
                 TotalAmount: l.TotalAmount))
@@ -46,7 +51,8 @@ public static class EInvoicePayloadBuilder
             BuyerEmail: einvoice.Email,
             BuyerPhone: einvoice.PhoneNumber,
             BuyerCccd: einvoice.Cccd,
-            AmountWithoutVat: snapshot.Subtotal - snapshot.DiscountAmount + snapshot.ServiceChargeAmount,
+            // Same backwards derivation as the line level — see comment above.
+            AmountWithoutVat: snapshot.TotalAmount - snapshot.VatAmount,
             VatAmount: snapshot.VatAmount,
             TotalAmount: snapshot.TotalAmount,
             DiscountAmount: snapshot.DiscountAmount,

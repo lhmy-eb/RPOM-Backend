@@ -93,4 +93,36 @@ public class EInvoicePayloadBuilderTests
         (req.Lines[0].AmountWithoutVat + req.Lines[0].VatAmount).Should().Be(req.Lines[0].TotalAmount);
         (req.AmountWithoutVat + req.VatAmount).Should().Be(req.TotalAmount);
     }
+
+    [Fact]
+    public void Rounding_mismatch_between_subtotal_and_vat_precision_still_keeps_invariant()
+    {
+        // Real production row (ticket 77): Subtotal/DiscountAmount round to 2dp, VatAmount/TotalAmount
+        // round to 0dp (whole VND) — see RoundingKeys.Defaults. Forward-computing
+        // AmountWithoutVat = Subtotal - Discount + SC breaks by 1 VND against the rounded Total/Vat.
+        var einv = new EInvoice
+        {
+            TicketId = 77, CustomerName = "Nguyễn Văn A",
+            TaxCode = null, Address = null,
+            BuyerType = EInvoiceBuyerType.Individual,
+        };
+        var snap = new TicketInvoice
+        {
+            TicketId = 77, ClosedAt = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+            Subtotal = 2554000m, DiscountAmount = 100000m, ServiceChargeAmount = 0m,
+            VatAmount = 196320m, TotalAmount = 2650321m,
+        };
+        var lines = new List<TicketInvoiceLine>
+        {
+            new() { ItemCode = "HH001", ItemName = "Phở", UomName = "Phần",
+                Quantity = 1, UnitPrice = 2554000m, TotalDiscount = 100000m,
+                LineSubtotal = 2554000m, ServiceChargeAmount = 0m, VatPercent = 8, VatAmount = 196320m,
+                TotalAmount = 2650321m, DisplayOrder = 1 }
+        };
+
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, series: "1C25MYY", paymentMethod: "TM/CK");
+
+        (req.AmountWithoutVat + req.VatAmount).Should().Be(req.TotalAmount);
+        (req.Lines[0].AmountWithoutVat + req.Lines[0].VatAmount).Should().Be(req.Lines[0].TotalAmount);
+    }
 }

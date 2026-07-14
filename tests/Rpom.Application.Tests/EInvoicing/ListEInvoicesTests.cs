@@ -72,6 +72,35 @@ public sealed class ListEInvoicesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Money_invariant_holds_when_rounding_precision_differs_between_subtotal_and_vat()
+    {
+        // Real production row (ticket 77): Subtotal/DiscountAmount round to 2dp, VatAmount/TotalAmount
+        // round to 0dp — forward-computing AmountWithoutVat = Subtotal - Discount + SC breaks the
+        // AmountWithoutVat + VatAmount == TotalAmount invariant MInvoice validates. Backwards derivation
+        // (TotalAmount - VatAmount) must hold exactly.
+        long ticketId = await SeedTicketWithInvoiceAsync(
+            "T-LIST-4A",
+            status: EInvoiceStatus.Published,
+            invoiceNumber: 121,
+            mcqt: "M1-26-RV1DV-20000000423",
+            taxCode: null,
+            customerName: "Khách lẻ",
+            buyerType: EInvoiceBuyerType.Individual,
+            subtotal: 2554000m, discountAmount: 100000m, serviceChargeAmount: 0m,
+            vatAmount: 196320m, totalAmount: 2650321m);
+
+        var handler = new ListEInvoices.Handler(_ctx);
+        var result = await handler.Handle(new ListEInvoices.Query(null, null, null, null), default);
+
+        result.IsSuccess.Should().BeTrue();
+        var row = result.Value.Items.Single(i => i.TicketId == ticketId);
+        row.VatAmount.Should().Be(196320m);
+        row.TotalAmount.Should().Be(2650321m);
+        row.AmountWithoutVat.Should().Be(2454001m);
+        (row.AmountWithoutVat + row.VatAmount).Should().Be(row.TotalAmount);
+    }
+
+    [Fact]
     public async Task Filters_by_status()
     {
         await SeedTicketWithInvoiceAsync(
@@ -131,7 +160,12 @@ public sealed class ListEInvoicesTests : IAsyncLifetime
         string buyerType,
         int? invoiceNumber = null,
         string? mcqt = null,
-        string? taxCode = null)
+        string? taxCode = null,
+        decimal subtotal = 100000m,
+        decimal discountAmount = 0m,
+        decimal serviceChargeAmount = 5000m,
+        decimal vatAmount = 8400m,
+        decimal totalAmount = 113400m)
     {
         var counter = new Counter { Name = "Q1-" + ticketCode, IsActive = true, CreatedAt = _now, UpdatedAt = _now };
         _ctx.Counters.Add(counter);
@@ -172,7 +206,7 @@ public sealed class ListEInvoicesTests : IAsyncLifetime
             Code = ticketCode, CounterId = counter.Id, AreaId = area.Id, TableId = table.Id,
             CashDrawerSessionId = drawer.Id, ShiftId = shift.Id,
             Status = TicketStatus.Closed, GuestCount = 2,
-            Subtotal = 100000, TotalAmount = 113400,
+            Subtotal = subtotal, TotalAmount = totalAmount,
             OpenedAt = _now.AddHours(-1), ClosedAt = _now,
             CreatedAt = _now, UpdatedAt = _now
         };
@@ -185,8 +219,8 @@ public sealed class ListEInvoicesTests : IAsyncLifetime
             CounterId = counter.Id, AreaId = area.Id, ShiftId = shift.Id,
             TableId = table.Id, TableCode = table.Code,
             GuestCount = 2, WaiterName = "Staff", ClosedByName = "Staff",
-            Subtotal = 100000, DiscountAmount = 0, ServiceChargeAmount = 5000,
-            VatAmount = 8400, TotalAmount = 113400,
+            Subtotal = subtotal, DiscountAmount = discountAmount, ServiceChargeAmount = serviceChargeAmount,
+            VatAmount = vatAmount, TotalAmount = totalAmount,
             OpenedAt = ticket.OpenedAt, ClosedAt = _now, CreatedAt = _now
         };
         _ctx.TicketInvoices.Add(snap);

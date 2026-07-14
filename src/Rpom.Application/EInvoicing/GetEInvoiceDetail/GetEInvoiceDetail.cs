@@ -72,8 +72,12 @@ public static class GetEInvoiceDetail
                         l.Quantity,
                         l.UnitPrice,
                         l.VatPercent,
-                        // Same taxable base the VAN receives: line subtotal − discount + service charge.
-                        l.LineSubtotal - l.TotalDiscount + l.ServiceChargeAmount,
+                        // Derived backwards (Total - Vat), not forward (Subtotal - Discount + SC):
+                        // RoundingKeys rounds LineSubtotal/LineDiscount/LineSc to 2dp but
+                        // LineVatItem/LineTotal to 0dp, so the forward sum can be off by ~1 VND.
+                        // MInvoice validates AmountWithoutVat + VatAmount == TotalAmount on SaveSign,
+                        // so the base must come from the two authoritative rounded figures.
+                        l.TotalAmount - l.VatAmount,
                         l.VatAmount,
                         l.TotalAmount,
                         l.DisplayOrder))
@@ -94,9 +98,10 @@ public static class GetEInvoiceDetail
                 PhoneNumber: e.PhoneNumber,
                 Cccd: e.Cccd,
                 Notes: e.Notes,
+                // Same backwards derivation as the line level — see comment above.
                 AmountWithoutVat: snap is null
                     ? 0m
-                    : snap.Subtotal - snap.DiscountAmount + snap.ServiceChargeAmount,
+                    : snap.TotalAmount - snap.VatAmount,
                 VatAmount: snap?.VatAmount ?? 0m,
                 TotalAmount: snap?.TotalAmount ?? 0m,
                 Status: e.Status,
