@@ -1,0 +1,175 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Rpom.Application.EInvoicing.GetEInvoiceDetail;
+using Rpom.Domain.Access;
+using Rpom.Domain.Restaurant;
+using Rpom.Domain.Operations;
+using Rpom.Domain.Sales;
+using Rpom.Domain.Sales.CashDrawer;
+using Rpom.Infrastructure.Database;
+using Testcontainers.PostgreSql;
+
+namespace Rpom.Application.Tests.EInvoicing;
+
+public sealed class GetEInvoiceDetailTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _db =
+        new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
+    private ApplicationDbContext _ctx = null!;
+    private DateTime _now;
+
+    public async Task InitializeAsync()
+    {
+        await _db.StartAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(_db.GetConnectionString(),
+                o => o.MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default).UseVector())
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        _ctx = new ApplicationDbContext(options);
+        await _ctx.Database.MigrateAsync();
+        _now = DateTime.UtcNow;
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _ctx.DisposeAsync();
+        await _db.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Returns_header_and_lines()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync("T-001");
+
+        var handler = new GetEInvoiceDetail.Handler(_ctx);
+        var result = await handler.Handle(new GetEInvoiceDetail.Query(ticketId), default);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Header.TicketCode.Should().Be("T-001");
+        result.Value.Header.TableCode.Should().Be("B1");
+        result.Value.Header.Mcqt.Should().Be("M1-26-TEST");
+        result.Value.Header.Status.Should().Be(EInvoiceStatus.Published);
+        result.Value.Header.AmountWithoutVat.Should().Be(105000m);
+
+        result.Value.Lines.Should().HaveCount(1);
+        var line = result.Value.Lines[0];
+        line.ItemName.Should().Be("Phở");
+        line.AmountWithoutVat.Should().Be(105000m);
+        line.VatPercent.Should().Be(8m);
+    }
+
+    [Fact]
+    public async Task Ticket_without_einvoice_returns_NotFound()
+    {
+        long ticketId = await SeedTicketWithoutInvoiceAsync("T-002");
+
+        var handler = new GetEInvoiceDetail.Handler(_ctx);
+        var result = await handler.Handle(new GetEInvoiceDetail.Query(ticketId), default);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(EInvoiceErrors.NotFound);
+    }
+
+    // ==================== Seed helpers ====================
+
+    private async Task<(Counter counter, Area area, Table table, Shift shift, StaffAccount staff, CashDrawerSession drawer, Ticket ticket)>
+        SeedTicketBaseAsync(string ticketCode)
+    {
+        var counter = new Counter { Name = "Q1-" + ticketCode, IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Counters.Add(counter);
+        await _ctx.SaveChangesAsync();
+
+        var area = new Area { CounterId = counter.Id, Name = "Khu A-" + ticketCode, IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Areas.Add(area);
+        await _ctx.SaveChangesAsync();
+
+        var table = new Table { AreaId = area.Id, Code = "B1", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Tables.Add(table);
+        await _ctx.SaveChangesAsync();
+
+        var shift = new Shift { Code = "S_MORNING-" + ticketCode, Name = "Morning", BeginTime = new TimeOnly(7, 0), EndTime = new TimeOnly(15, 0), IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Shifts.Add(shift);
+        await _ctx.SaveChangesAsync();
+
+        var role = new Role { Code = "OWNER-" + ticketCode, Name = "Owner", IsSystemRole = true, IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.Roles.Add(role);
+        await _ctx.SaveChangesAsync();
+
+        var staff = new StaffAccount { Username = "o_" + ticketCode, PasswordHash = "x", FullName = "Owner", RoleId = role.Id, IsActive = true, IsLocked = false, CreatedAt = _now, UpdatedAt = _now };
+        _ctx.StaffAccounts.Add(staff);
+        await _ctx.SaveChangesAsync();
+
+        var drawer = new CashDrawerSession
+        {
+            CounterId = counter.Id, ShiftId = shift.Id,
+            OpenedByStaffAccountId = staff.Id, OpenedAt = _now.AddHours(-2),
+            OpeningCash = 1_000_000, Status = CashDrawerStatus.Open,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.CashDrawerSessions.Add(drawer);
+        await _ctx.SaveChangesAsync();
+
+        var ticket = new Ticket
+        {
+            Code = ticketCode, CounterId = counter.Id, AreaId = area.Id, TableId = table.Id,
+            CashDrawerSessionId = drawer.Id, ShiftId = shift.Id,
+            Status = TicketStatus.Closed, GuestCount = 2,
+            Subtotal = 100000, TotalAmount = 113400,
+            OpenedAt = _now.AddHours(-1), ClosedAt = _now,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+
+        return (counter, area, table, shift, staff, drawer, ticket);
+    }
+
+    private async Task<long> SeedTicketWithInvoiceAsync(string ticketCode)
+    {
+        var (counter, area, table, shift, staff, _, ticket) = await SeedTicketBaseAsync(ticketCode);
+
+        var snap = new TicketInvoice
+        {
+            TicketId = ticket.Id, TicketCode = ticket.Code,
+            CounterId = counter.Id, AreaId = area.Id, ShiftId = shift.Id,
+            TableId = table.Id, TableCode = table.Code,
+            GuestCount = 2, WaiterName = "Staff", ClosedByName = "Staff",
+            Subtotal = 100000, DiscountAmount = 0, ServiceChargeAmount = 5000,
+            VatAmount = 8400, TotalAmount = 113400,
+            OpenedAt = ticket.OpenedAt, ClosedAt = _now, CreatedAt = _now,
+            Lines = new List<TicketInvoiceLine>
+            {
+                new()
+                {
+                    ItemId = 1, ItemCode = "HH001", ItemName = "Phở", UomCode = "PHAN", UomName = "Phần",
+                    Quantity = 1, UnitPrice = 100000, LineSubtotal = 100000, TotalDiscount = 0,
+                    ServiceChargeAmount = 5000, VatPercent = 8, VatAmount = 8400, TotalAmount = 113400,
+                    DisplayOrder = 1, CreatedAt = _now
+                }
+            }
+        };
+        _ctx.TicketInvoices.Add(snap);
+        await _ctx.SaveChangesAsync();
+
+        var einv = new EInvoice
+        {
+            TicketId = ticket.Id, CustomerName = "Cty ABC",
+            Status = EInvoiceStatus.Published, BuyerType = EInvoiceBuyerType.Company,
+            TaxCode = "0106026495",
+            InvoiceNumber = 118, Mcqt = "M1-26-TEST", LookupCode = "B983",
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.EInvoices.Add(einv);
+        await _ctx.SaveChangesAsync();
+
+        return ticket.Id;
+    }
+
+    private async Task<long> SeedTicketWithoutInvoiceAsync(string ticketCode)
+    {
+        var (_, _, _, _, _, _, ticket) = await SeedTicketBaseAsync(ticketCode);
+        return ticket.Id;
+    }
+}
