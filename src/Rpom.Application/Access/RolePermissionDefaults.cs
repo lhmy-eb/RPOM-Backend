@@ -36,10 +36,13 @@ public static class RolePermissionDefaults
                 Permissions.PaymentCash, Permissions.PaymentQr, Permissions.PaymentCancelPending,
                 Permissions.TicketOpen, Permissions.TicketViewDetail, Permissions.CashierViewTicket,
                 Permissions.TicketApplyDiscount, Permissions.TicketClose, Permissions.EInvoiceIssue,
+                Permissions.TicketList,
                 Permissions.OrderAddItems, Permissions.OrderSendKitchen,
                 Permissions.ReservationView, Permissions.ReservationCreate,
                 Permissions.ReservationSeat, Permissions.ReservationCancel,
-                Permissions.CashierFloorPlan, Permissions.CashierViewMenu, Permissions.NotificationView
+                Permissions.CashierFloorPlan, Permissions.CashierViewMenu, Permissions.NotificationView,
+                Permissions.EInvoiceView, Permissions.EInvoiceUpdateBuyer,
+                Permissions.EInvoicePublish, Permissions.EInvoiceCancel
             },
             [Roles.OrderStaff] = new[]
             {
