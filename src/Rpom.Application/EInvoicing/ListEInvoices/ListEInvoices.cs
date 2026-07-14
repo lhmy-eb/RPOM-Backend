@@ -53,10 +53,12 @@ public static class ListEInvoices
             if (!string.IsNullOrWhiteSpace(q.Search))
             {
                 string s = q.Search.Trim().ToLower();
+                int? searchNumber = int.TryParse(s, out int n) ? n : null;
                 query = query.Where(e =>
                     e.Ticket.Code.ToLower().Contains(s)
                     || (e.TaxCode != null && e.TaxCode.ToLower().Contains(s))
-                    || e.CustomerName.ToLower().Contains(s));
+                    || e.CustomerName.ToLower().Contains(s)
+                    || (searchNumber != null && e.InvoiceNumber == searchNumber));
             }
 
             int totalCount = await query.CountAsync(ct);

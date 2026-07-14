@@ -151,6 +151,34 @@ public sealed class ListEInvoicesTests : IAsyncLifetime
         result.Value.Items.Should().ContainSingle(i => i.TaxCode == "0106026495");
     }
 
+    [Fact]
+    public async Task Search_matches_invoice_number()
+    {
+        await SeedTicketWithInvoiceAsync(
+            "T-LIST-5A",
+            status: EInvoiceStatus.Published,
+            invoiceNumber: 118,
+            mcqt: "M1-26-RV1DV-20000000424",
+            taxCode: "0106026497",
+            customerName: "Cty DEF",
+            buyerType: EInvoiceBuyerType.Company);
+
+        await SeedTicketWithInvoiceAsync(
+            "T-LIST-5B",
+            status: EInvoiceStatus.Published,
+            invoiceNumber: 200,
+            mcqt: "M1-26-RV1DV-20000000425",
+            taxCode: "0106026498",
+            customerName: "Cty GHI",
+            buyerType: EInvoiceBuyerType.Company);
+
+        var handler = new ListEInvoices.Handler(_ctx);
+        var result = await handler.Handle(new ListEInvoices.Query(null, null, "118", null), default);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Items.Should().ContainSingle(i => i.InvoiceNumber == 118);
+    }
+
     // ==================== Seed helper ====================
 
     private async Task<long> SeedTicketWithInvoiceAsync(
