@@ -123,8 +123,16 @@ public interface IDbContext
     // --- Staff Scheduling ---
     DbSet<ScheduleTemplate> ScheduleTemplates { get; }
     DbSet<ScheduleTemplateLine> ScheduleTemplateLines { get; }
+    DbSet<Schedule> Schedules { get; }
+    DbSet<ScheduleAssignment> ScheduleAssignments { get; }
 
     DatabaseFacade Database { get; }
+
+    /// <summary>
+    ///     EF entry accessor — cần để set OriginalValue của concurrency token theo version client gửi
+    ///     lên (optimistic lock khi sửa ScheduleAssignment).
+    /// </summary>
+    EntityEntry<TEntity> Entry<TEntity>(TEntity entity) where TEntity : class;
 
     /// <summary>
     ///     Change tracker — chỉ dùng cho thao tác đặc thù như dry-run rollback (preview) cần

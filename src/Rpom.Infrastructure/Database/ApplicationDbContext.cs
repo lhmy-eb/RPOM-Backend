@@ -119,6 +119,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     // --- Staff Scheduling ---
     public DbSet<ScheduleTemplate> ScheduleTemplates => Set<ScheduleTemplate>();
     public DbSet<ScheduleTemplateLine> ScheduleTemplateLines => Set<ScheduleTemplateLine>();
+    public DbSet<Schedule> Schedules => Set<Schedule>();
+    public DbSet<ScheduleAssignment> ScheduleAssignments => Set<ScheduleAssignment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
