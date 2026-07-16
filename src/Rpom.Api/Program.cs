@@ -9,6 +9,22 @@ using Serilog;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
+// Production must never sign tokens with the placeholder key committed to the repo:
+// anyone who can read appsettings.json could otherwise mint a valid token for any account.
+if (builder.Environment.IsProduction())
+{
+    const string placeholderSecret =
+        "REPLACE_ME_WITH_A_LONG_RANDOM_SECRET_AT_LEAST_32_CHARS_LONG";
+    string? jwtSecret = builder.Configuration["Jwt:Secret"];
+
+    if (string.IsNullOrWhiteSpace(jwtSecret) || jwtSecret == placeholderSecret)
+    {
+        throw new InvalidOperationException(
+            "Jwt:Secret is unset or still the placeholder. Set Jwt__Secret in /etc/rpom/prod.env "
+            + "before starting the API in Production.");
+    }
+}
+
 builder.Host.UseSerilog((context, loggerConfig) =>
     loggerConfig.ReadFrom.Configuration(context.Configuration));
 
@@ -16,7 +32,7 @@ builder.Services.AddSwaggerGenWithAuth();
 
 builder.Services
     .AddApplication(builder.Configuration)
-    .AddPresentation()
+    .AddPresentation(builder.Configuration)
     .AddInfrastructure(builder.Configuration);
 
 builder.Services.AddAuthorization();

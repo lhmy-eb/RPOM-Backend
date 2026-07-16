@@ -1,0 +1,51 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+# Never let two deploys touch the stack at once.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: self-hosted
+    env:
+      ENV_FILE: /etc/rpom/prod.env
+      COMPOSE: compose.prod.yaml
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Dockerfile publishes only Rpom.Api, so tests that stop compiling would
+      # still yield a green deploy. origin/main was broken exactly this way on
+      # 2026-07-16. This gate builds everything; it does not run tests.
+      - name: Compile the whole solution
+        run: |
+          docker run --rm \
+            -v "$PWD":/src -w /src \
+            -v "$HOME/.nuget/packages":/root/.nuget/packages \
+            mcr.microsoft.com/dotnet/sdk:10.0 \
+            dotnet build --configuration Release
+
+      - name: Deploy
+        run: docker compose --env-file "$ENV_FILE" -f "$COMPOSE" up -d --build
+
+      - name: Wait for health
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:8080/health > /dev/null; then
+              echo "healthy after ${i} attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::/health did not return 200 within 90s"
+          docker compose --env-file "$ENV_FILE" -f "$COMPOSE" logs --tail=80 api
+          exit 1
+
+      - name: Prune old images
+        if: always()
+        run: docker image prune -f
