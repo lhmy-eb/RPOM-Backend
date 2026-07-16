@@ -13,6 +13,7 @@ using Rpom.Domain.Reservation;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
+using Rpom.Domain.Scheduling;
 
 namespace Rpom.Application.Abstraction.Data;
 
@@ -118,6 +119,10 @@ public interface IDbContext
     // --- Outbox infrastructure ---
     DbSet<OutboxMessage> OutboxMessages { get; }
     DbSet<OutboxMessageConsumer> OutboxMessageConsumers { get; }
+
+    // --- Staff Scheduling ---
+    DbSet<ScheduleTemplate> ScheduleTemplates { get; }
+    DbSet<ScheduleTemplateLine> ScheduleTemplateLines { get; }
 
     DatabaseFacade Database { get; }
 

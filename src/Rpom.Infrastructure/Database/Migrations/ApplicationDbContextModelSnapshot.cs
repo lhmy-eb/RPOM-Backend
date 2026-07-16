@@ -5276,6 +5276,95 @@ namespace Rpom.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Scheduling.ScheduleTemplate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_schedule_templates");
+
+                    b.ToTable("schedule_templates", "public");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Scheduling.ScheduleTemplateLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<byte>("DayOfWeek")
+                        .HasColumnType("smallint")
+                        .HasColumnName("day_of_week");
+
+                    b.Property<int>("RequiredCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("required_count");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("integer")
+                        .HasColumnName("role_id");
+
+                    b.Property<int>("ScheduleTemplateId")
+                        .HasColumnType("integer")
+                        .HasColumnName("schedule_template_id");
+
+                    b.Property<int>("ShiftId")
+                        .HasColumnType("integer")
+                        .HasColumnName("shift_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_schedule_template_lines");
+
+                    b.HasIndex("RoleId")
+                        .HasDatabaseName("ix_schedule_template_lines_role_id");
+
+                    b.HasIndex("ShiftId")
+                        .HasDatabaseName("ix_schedule_template_lines_shift_id");
+
+                    b.HasIndex("ScheduleTemplateId", "DayOfWeek", "ShiftId", "RoleId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_schedule_template_lines_schedule_template_id_day_of_week_sh");
+
+                    b.ToTable("schedule_template_lines", "public");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Access.Page", b =>
                 {
                     b.HasOne("Rpom.Domain.Access.Module", "Module")
@@ -6391,6 +6480,30 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Ticket");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Scheduling.ScheduleTemplateLine", b =>
+                {
+                    b.HasOne("Rpom.Domain.Access.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_schedule_template_lines_roles_role_id");
+
+                    b.HasOne("Rpom.Domain.Scheduling.ScheduleTemplate", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("ScheduleTemplateId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_schedule_template_lines_schedule_templates_schedule_templat");
+
+                    b.HasOne("Rpom.Domain.Operations.Shift", null)
+                        .WithMany()
+                        .HasForeignKey("ShiftId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_schedule_template_lines_shifts_shift_id");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Access.Module", b =>
                 {
                     b.Navigation("Pages");
@@ -6550,6 +6663,11 @@ namespace Rpom.Infrastructure.Database.Migrations
             modelBuilder.Entity("Rpom.Domain.Sales.TicketPaymentDetail", b =>
                 {
                     b.Navigation("ChildPaymentDetails");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Scheduling.ScheduleTemplate", b =>
+                {
+                    b.Navigation("Lines");
                 });
 #pragma warning restore 612, 618
         }
