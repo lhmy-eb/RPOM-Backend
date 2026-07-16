@@ -15,7 +15,7 @@ if [ -f "$ENV_FILE" ]; then
 fi
 
 read -rp "Cloudflare Tunnel token: " TUNNEL_TOKEN
-read -rp "Tailscale IP of this server (for Seq, e.g. 100.x.y.z): " SEQ_BIND_IP
+read -rp "Tailscale IP of this server (binds Seq + Postgres, e.g. 100.x.y.z): " TAILNET_IP
 read -rp "Frontend origin to allow via CORS (e.g. https://app.example.com): " CORS_ORIGIN_0
 read -rsp "Bootstrap Owner password: " BOOTSTRAP_OWNER_PASSWORD; echo
 
@@ -27,7 +27,7 @@ Jwt__Secret=$(openssl rand -base64 48)
 SEQ_FIRSTRUN_ADMINPASSWORD=$(openssl rand -base64 24)
 Bootstrap__OwnerPassword=${BOOTSTRAP_OWNER_PASSWORD}
 TUNNEL_TOKEN=${TUNNEL_TOKEN}
-SEQ_BIND_IP=${SEQ_BIND_IP}
+TAILNET_IP=${TAILNET_IP}
 CORS_ORIGIN_0=${CORS_ORIGIN_0}
 EOF
 chmod 600 "$ENV_FILE"
