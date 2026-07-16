@@ -494,7 +494,18 @@ Model: `item_area_locks` 1 dòng/(Item,Area) + 1 cờ `IsIngredientLock` (true=i
 
 ---
 
-## 27. Phiếu thu / Phiếu chi (Cash Receive/Payment Voucher) (2026-07-12)
+---
+
+## 27. SendOrder — low-stock gate trước khi gửi bếp (2026-07-08)
+
+- Thêm `IStockAvailabilityService.CheckCartAsync` (impl `StockAvailabilityService`, read-only) chạy TRƯỚC khi gửi. Target = nguyên liệu BOM của các món **HasRecipe** + hàng **IsStockable** trực tiếp trong cart (kể cả component set menu). Tồn khả dụng mỗi target = `ItemStock.CurrentQty − Σ demand mọi dòng PENDING` (line OrderItem + set-menu component, **mọi khu bếp** — pool chung). Deduct thật vẫn ở StartCook nên PENDING = nhu cầu đã cam kết chưa trừ.
+- **Gate theo định mức tồn tối thiểu**: `available = CurrentQty − Σ pending − demand của cart đang gửi`; block khi `available < Item.LowStockThreshold` (null → 0). Tính cả lượng batch đang gửi → gửi xong tồn không tụt dưới định mức. Expand đổi về base UoM giống `StockMovementService`.
+- Thiếu bất kỳ target nào → **chặn toàn bộ, KHÔNG gửi gì**, trả **409** `Order.InsufficientStock` với message liệt kê từng món + nguyên liệu dưới định mức (`Tên(#id): Vật liệu(#id) còn X/định mức Y`). Không mở rộng Response (giữ `{ orderId, orderNumber, itemCount, totalAmount }`).
+- Đặt sau bước chặn món out-of-stock lock, trước mọi mutation → không side-effect khi thiếu. Test `SendOrderStockCheckTests` (block khi tồn < định mức / cho qua khi ≥ định mức).
+
+---
+
+## 28. Phiếu thu / Phiếu chi (Cash Receive/Payment Voucher) (2026-07-12)
 
 - **Spec**: `docs/superpowers/specs/2026-07-05-cash-receive-payment-voucher-design.md`. **Plan**: `docs/superpowers/plans/2026-07-12-cash-receive-payment-voucher.md`.
 - **Aggregate mới** `Documents` (`src/Rpom.Domain/Documents/`): `DocumentType` (catalog RECEIVE/PAYMENT, Owner-managed, seed 6 type — CRUD Owner deferred Phase 2), `Document` (header dùng chung, `Code` = `PT-yyyyMMdd-NNN`/`PC-yyyyMMdd-NNN`, `Direction`, `Status` ACTIVE/VOIDED), `Receive`/`Payment` (detail 1:1 shared-PK với `Document.Id`, mang `Amount`/`CashDrawerSessionId`/`CounterId`).
@@ -508,7 +519,7 @@ Model: `item_area_locks` 1 dòng/(Item,Area) + 1 cờ `IsIngredientLock` (true=i
 
 ---
 
-## 28. Hóa đơn điện tử qua MInvoice (E-Invoice, máy tính tiền) (2026-07-12)
+## 29. Hóa đơn điện tử qua MInvoice (E-Invoice, máy tính tiền) (2026-07-12)
 
 Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice**, theo mô hình
 **hóa đơn khởi tạo từ máy tính tiền** (NĐ70/TT78). Chi tiết đầy đủ + rationale:

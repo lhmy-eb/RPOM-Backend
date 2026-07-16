@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Printing;
@@ -176,7 +177,7 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
                 .Handle(new AddCartItem.Command(ticketId, _item2Id, quantity2, null, []), CancellationToken.None);
         }
 
-        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
         return ticketId;
@@ -374,7 +375,7 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
         // Cashier orders more and sends again → auto-apply is free to re-attach the qualifying policy.
         await new AddCartItem.Handler(_ctx, Staff(), Clock(), Guard(), new MenuPriceResolver(_ctx), Rc(), Cart(), Version())
             .Handle(new AddCartItem.Command(ticketId, _item2Id, 1m, null, []), CancellationToken.None);
-        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
         var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
@@ -401,11 +402,20 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
         // Order more + send again → the manual TICKET10 choice must survive (not swapped for AUTO15).
         await new AddCartItem.Handler(_ctx, Staff(), Clock(), Guard(), new MenuPriceResolver(_ctx), Rc(), Cart(), Version())
             .Handle(new AddCartItem.Command(ticketId, _item2Id, 1m, null, []), CancellationToken.None);
-        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
         var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
         ticket.DiscountPolicyId.Should().Be(_policyId);
         ticket.DiscountPercent.Should().Be(10m);
     }
+    private static IStockAvailabilityService StockGate()
+    {
+        // These tests predate the low-stock gate and do not exercise it — report no shortages.
+        var stock = Substitute.For<IStockAvailabilityService>();
+        stock.CheckCartAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<CartShortage>());
+        return stock;
+    }
+
 }

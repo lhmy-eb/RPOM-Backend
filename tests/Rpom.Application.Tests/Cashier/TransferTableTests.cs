@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Pricing;
@@ -186,7 +187,7 @@ public sealed class TransferTableTests : IAsyncLifetime
     }
 
     private async Task Send(long ticketId) =>
-        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), Substitute.For<IPrintJobEnqueuer>())
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
     private AddCartItem.Handler Add() => new(
@@ -281,4 +282,13 @@ public sealed class TransferTableTests : IAsyncLifetime
         _tableC = tableC.Id;
         _itemId = item.Id;
     }
+    private static IStockAvailabilityService StockGate()
+    {
+        // These tests predate the low-stock gate and do not exercise it — report no shortages.
+        var stock = Substitute.For<IStockAvailabilityService>();
+        stock.CheckCartAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<CartShortage>());
+        return stock;
+    }
+
 }

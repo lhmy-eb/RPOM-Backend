@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Printing;
@@ -41,6 +42,7 @@ public static class SendOrder
         IDateTimeProvider clock,
         ITableOperationGuard guard,
         ITicketRecomputeService ticketRecompute,
+        IStockAvailabilityService stockAvailability,
         IVersionService versionService,
         IPrintJobEnqueuer printEnqueuer) : ICommandHandler<Command, Response>
     {
@@ -123,6 +125,21 @@ public static class SendOrder
                 {
                     return Result.Failure<Response>(ItemErrors.Locked);
                 }
+            }
+
+            // Low-stock gate TRƯỚC khi gửi: tồn khả dụng = tồn hiện tại − mọi demand PENDING − demand của cart
+            // đang gửi (pool chung mọi khu bếp). Nếu tồn khả dụng của bất kỳ nguyên liệu/hàng stockable < định
+            // mức (LowStockThreshold) → chặn toàn bộ, không gửi gì; trả 409 kèm message liệt kê món + vật liệu.
+            var shortages = await stockAvailability.CheckCartAsync(
+                selected.Where(c => c.Quantity > 0).Select(c => c.Id).ToList(), ct);
+            if (shortages.Count > 0)
+            {
+                string detail = string.Join(" | ", shortages.Select(s =>
+                    $"{s.ItemName}(#{s.ItemId}): " + string.Join(", ", s.Shortages.Select(m =>
+                        $"{m.ItemName}(#{m.ItemId}) còn {Fmt(m.Available)}/định mức {Fmt(m.Threshold)}"))));
+                return Result.Failure<Response>(Error.Conflict(
+                    "Order.InsufficientStock",
+                    "Không đủ tồn kho để gửi bếp (dưới định mức tồn tối thiểu): " + detail));
             }
 
             DateTime now = clock.UtcNow;
@@ -288,6 +305,10 @@ public static class SendOrder
 
             return Result.Success(new Response(order.Id, order.OrderNumber, selected.Count, totalAmount));
         }
+
+        /// <summary>Trim trailing zeros for stock quantities shown in the insufficient-stock message.</summary>
+        private static string Fmt(decimal value) =>
+            value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>
         /// Evaluate all active auto-apply policies against the ticket, pick the best match,

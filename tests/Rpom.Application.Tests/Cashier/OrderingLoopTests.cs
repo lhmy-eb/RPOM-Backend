@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.User;
@@ -82,7 +83,7 @@ public sealed class OrderingLoopTests : IAsyncLifetime
         upd.IsSuccess.Should().BeTrue();
 
         // Send order
-        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
+        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
         send.IsSuccess.Should().BeTrue();
         send.Value.ItemCount.Should().Be(1);
@@ -128,7 +129,7 @@ public sealed class OrderingLoopTests : IAsyncLifetime
         var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
 
-        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
+        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
         send.IsFailure.Should().BeTrue();
         send.Error.Code.Should().Be("Order.EmptyCart");
@@ -146,7 +147,7 @@ public sealed class OrderingLoopTests : IAsyncLifetime
         var b = await Add().Handle(new AddCartItem.Command(ticketId, _item2Id, 2m, null, []), CancellationToken.None);
 
         // Send only line A.
-        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
+        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
             .Handle(new SendOrder.Command(ticketId, new[] { a.Value.CartItemId }), CancellationToken.None);
         send.IsSuccess.Should().BeTrue();
         send.Value.ItemCount.Should().Be(1);
@@ -178,7 +179,7 @@ public sealed class OrderingLoopTests : IAsyncLifetime
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
         await Add().Handle(new AddCartItem.Command(ticketId, _singleItemId, 1m, null, []), CancellationToken.None);
 
-        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
+        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
             .Handle(new SendOrder.Command(ticketId, new long[] { 999999 }), CancellationToken.None);
         send.IsFailure.Should().BeTrue();
         send.Error.Code.Should().Be("Order.CartItemNotFound");
@@ -299,4 +300,13 @@ public sealed class OrderingLoopTests : IAsyncLifetime
 
         _staffId = staff.Id; _tableId = table.Id; _shiftId = shift.Id; _singleItemId = item.Id; _item2Id = item2.Id;
     }
+    private static IStockAvailabilityService StockGate()
+    {
+        // These tests predate the low-stock gate and do not exercise it — report no shortages.
+        var stock = Substitute.For<IStockAvailabilityService>();
+        stock.CheckCartAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<CartShortage>());
+        return stock;
+    }
+
 }
