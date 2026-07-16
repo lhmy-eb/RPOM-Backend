@@ -1,0 +1,66 @@
+name: rpom-prod
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: rpom-prod-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rpom
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - rpom-prod-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d rpom"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  seq:
+    image: datalust/seq:latest
+    container_name: rpom-prod-seq
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      SEQ_FIRSTRUN_ADMINPASSWORD: ${SEQ_FIRSTRUN_ADMINPASSWORD:?SEQ_FIRSTRUN_ADMINPASSWORD is required}
+    volumes:
+      - rpom-prod-seq-data:/data
+    ports:
+      # Tailscale IP only — logs are reachable from the tailnet, never from the internet.
+      - "${SEQ_BIND_IP:?SEQ_BIND_IP is required}:8081:80"
+
+  api:
+    container_name: rpom-prod-api
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: src/Rpom.Api/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seq:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Database: Host=postgres;Database=rpom;Username=postgres;Password=${POSTGRES_PASSWORD}
+      Jwt__Secret: ${Jwt__Secret:?Jwt__Secret is required}
+      Bootstrap__OwnerPassword: ${Bootstrap__OwnerPassword:?Bootstrap__OwnerPassword is required}
+      Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:?CORS_ORIGIN_0 is required}
+      Serilog__WriteTo__1__Args__serverUrl: http://seq:5341
+    ports:
+      # Loopback only — for the runner's health check. Not reachable off-box.
+      - "127.0.0.1:8080:8080"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: rpom-prod-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN:?TUNNEL_TOKEN is required}
+    depends_on:
+      - api
+
+volumes:
+  rpom-prod-postgres-data:
+  rpom-prod-seq-data:
