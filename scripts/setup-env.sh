@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# One-time generation of the production env file. Run on the server.
+#   sudo ./scripts/setup-env.sh
+# Lives outside the runner workspace: actions/checkout runs `git clean -ffdx`,
+# which would delete an ignored .env inside the checkout on every deploy.
+set -euo pipefail
+
+ENV_DIR=/etc/rpom
+ENV_FILE="$ENV_DIR/prod.env"
+
+if [ -f "$ENV_FILE" ]; then
+    echo "$ENV_FILE already exists. Refusing to overwrite — rotating secrets invalidates"
+    echo "every issued JWT and the existing Postgres volume's password."
+    exit 1
+fi
+
+read -rp "Cloudflare Tunnel token: " TUNNEL_TOKEN
+read -rp "Tailscale IP of this server (for Seq, e.g. 100.x.y.z): " SEQ_BIND_IP
+read -rp "Frontend origin to allow via CORS (e.g. https://app.example.com): " CORS_ORIGIN_0
+read -rsp "Bootstrap Owner password: " BOOTSTRAP_OWNER_PASSWORD; echo
+
+mkdir -p "$ENV_DIR"
+umask 077
+cat > "$ENV_FILE" <<EOF
+POSTGRES_PASSWORD=$(openssl rand -base64 32)
+Jwt__Secret=$(openssl rand -base64 48)
+SEQ_FIRSTRUN_ADMINPASSWORD=$(openssl rand -base64 24)
+Bootstrap__OwnerPassword=${BOOTSTRAP_OWNER_PASSWORD}
+TUNNEL_TOKEN=${TUNNEL_TOKEN}
+SEQ_BIND_IP=${SEQ_BIND_IP}
+CORS_ORIGIN_0=${CORS_ORIGIN_0}
+EOF
+chmod 600 "$ENV_FILE"
+
+echo "Wrote $ENV_FILE (chmod 600)."
+echo "Secrets are generated once and never rotate automatically."
