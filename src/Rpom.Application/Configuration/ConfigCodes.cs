@@ -39,4 +39,7 @@ public static class ConfigCodes
 
     // ============ Transfer table ============
     public const string TransferUseTargetAreaServiceCharge = "transfer.use_target_area_service_charge";
+
+    // ============ Staff Scheduling ============
+    public const string ScheduleAutoGenerateTemplateId = "schedule.auto_generate_template_id";
 }

@@ -63,7 +63,10 @@ public sealed class ConfigValueSeeder(
 
             // ----- Transfer table -----
             (ConfigCodes.TransferUseTargetAreaServiceCharge, "true", ConfigValueType.Bool,
-                "Khi chuyển bàn sang khu khác: true = dùng service charge của khu đích; false = giữ service charge của phiếu.")
+                "Khi chuyển bàn sang khu khác: true = dùng service charge của khu đích; false = giữ service charge của phiếu."),
+
+            // ----- Staff Scheduling -----
+            (ConfigCodes.ScheduleAutoGenerateTemplateId, "", ConfigValueType.Number, "Id template dùng auto-generate; rỗng = chưa cấu hình"),
         };
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();

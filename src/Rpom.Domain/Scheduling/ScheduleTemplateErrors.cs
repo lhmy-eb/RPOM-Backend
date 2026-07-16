@@ -19,4 +19,8 @@ public static class ScheduleTemplateErrors
     public static readonly Error InvalidRole = Error.BadRequest(
         "ScheduleTemplate.InvalidRole",
         "Vị trí (role) không tồn tại hoặc không hoạt động.");
+
+    public static readonly Error IsAutoTemplate = Error.Conflict(
+        "ScheduleTemplate.IsAutoTemplate",
+        "Không xoá được mẫu đang được dùng để tạo lịch tự động. Hãy đổi mẫu auto sang mẫu khác trước.");
 }
