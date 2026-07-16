@@ -16,7 +16,7 @@ builder.Services.AddSwaggerGenWithAuth();
 
 builder.Services
     .AddApplication(builder.Configuration)
-    .AddPresentation()
+    .AddPresentation(builder.Configuration)
     .AddInfrastructure(builder.Configuration);
 
 builder.Services.AddAuthorization();
