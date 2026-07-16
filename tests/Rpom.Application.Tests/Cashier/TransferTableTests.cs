@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -20,6 +21,7 @@ using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
+using Rpom.Infrastructure.Inventory;
 using Rpom.Infrastructure.Pricing;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
@@ -185,7 +187,7 @@ public sealed class TransferTableTests : IAsyncLifetime
     }
 
     private async Task Send(long ticketId) =>
-        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockAvail(), Version())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
     private AddCartItem.Handler Add() => new(
@@ -197,6 +199,9 @@ public sealed class TransferTableTests : IAsyncLifetime
     private TableOperationGuard Guard() => new(_ctx, Clock(), Config(null));
     private CartRecomputeService Cart() => new(_ctx, Rc(), Clock());
     private TicketRecomputeService TicketRecompute() => new(_ctx, Rc(), Clock());
+    private IStockAvailabilityService StockAvail() =>
+        new StockAvailabilityService(
+            _ctx, new UomConverter(_ctx));
     private static IVersionService Version() => Substitute.For<IVersionService>();
 
     private static IConfigValueService Config(bool? useTargetSc)
