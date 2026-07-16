@@ -95,4 +95,7 @@ public static class Permissions
 
     /// <summary>Owner edits per-field rounding precision (RoundingConfig).</summary>
     public const string UpdateRoundingConfig = "rounding_config:update";
+
+    // ============ Staff Scheduling — Manager + Staff ============
+    public const string ScheduleTemplateManage = "schedule:template_manage";
 }
