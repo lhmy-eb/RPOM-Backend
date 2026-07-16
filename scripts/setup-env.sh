@@ -18,6 +18,9 @@ read -rp "Cloudflare Tunnel token: " TUNNEL_TOKEN
 read -rp "Tailscale IP of this server (binds Seq + Postgres, e.g. 100.x.y.z): " TAILNET_IP
 read -rp "Frontend origin to allow via CORS (e.g. https://app.example.com): " CORS_ORIGIN_0
 read -rsp "Bootstrap Owner password: " BOOTSTRAP_OWNER_PASSWORD; echo
+read -rsp "SePay webhook secret (must match the SePay dashboard): " SEPAY_WEBHOOK_SECRET; echo
+read -rp  "SePay account number: " SEPAY_ACCOUNT_NUMBER
+read -rp  "SePay account holder name: " SEPAY_ACCOUNT_NAME
 
 mkdir -p "$ENV_DIR"
 umask 077
@@ -29,6 +32,9 @@ Bootstrap__OwnerPassword=${BOOTSTRAP_OWNER_PASSWORD}
 TUNNEL_TOKEN=${TUNNEL_TOKEN}
 TAILNET_IP=${TAILNET_IP}
 CORS_ORIGIN_0=${CORS_ORIGIN_0}
+SePay__WebhookSecret=${SEPAY_WEBHOOK_SECRET}
+SePay__AccountNumber=${SEPAY_ACCOUNT_NUMBER}
+SePay__AccountName=${SEPAY_ACCOUNT_NAME}
 EOF
 chmod 600 "$ENV_FILE"
 
