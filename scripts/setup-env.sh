@@ -32,5 +32,10 @@ CORS_ORIGIN_0=${CORS_ORIGIN_0}
 EOF
 chmod 600 "$ENV_FILE"
 
-echo "Wrote $ENV_FILE (chmod 600)."
+# Hand the file to the user that invoked sudo — the CI runner reads it as that
+# user, not as root, and 600 root-owned would leave it unreadable to compose.
+OWNER="${SUDO_USER:-$(id -un)}"
+chown "$OWNER:$(id -gn "$OWNER")" "$ENV_FILE"
+
+echo "Wrote $ENV_FILE (chmod 600, owned by $OWNER)."
 echo "Secrets are generated once and never rotate automatically."
