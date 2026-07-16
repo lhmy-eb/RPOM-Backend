@@ -149,8 +149,12 @@ public sealed class AccessSeeder(
 
             (Permissions.ConfigView, "View configuration values", PermissionGroups.Access),
             (Permissions.ConfigManage, "Update configuration values", PermissionGroups.Access),
-            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access)
-        };
+            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access),
+
+            (Permissions.ScheduleTemplateManage, "Manage schedule templates", PermissionGroups.MasterData),
+            (Permissions.ScheduleManage, "Manage work schedules", PermissionGroups.MasterData),
+            (Permissions.ScheduleView, "View work schedules", PermissionGroups.MasterData),
+};
 
         List<string> existingCodes = await db.Permissions.Select(x => x.Code).ToListAsync(ct);
         var existingSet = existingCodes.ToHashSet();
