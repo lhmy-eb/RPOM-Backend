@@ -42,6 +42,8 @@ public static class ShiftReport
             var query = db.CashDrawerSessions
                 .Include(d => d.Counter)
                 .Include(d => d.Shift)
+                .Include(d => d.OpenedByStaff)
+                .Include(d => d.ClosedByStaff)
                 .Where(d => d.Status == CashDrawerStatus.Closed && d.ClosedAt >= from && d.ClosedAt <= to);
 
             if (q.Filter.CounterId.HasValue)
@@ -61,9 +63,13 @@ public static class ShiftReport
                     .ToListAsync(ct);
 
                 var ticketIds = tickets.Select(t => t.TicketId).ToList();
+                // Project the payment-method Code via an explicit join (no lazy-loading, no
+                // Include) so the navigation can never be null on a cold DbContext.
                 var payments = ticketIds.Count > 0
                     ? await db.TicketPaymentDetails
                         .Where(p => ticketIds.Contains(p.TicketId) && p.Status == TicketPaymentStatus.Success)
+                        .Join(db.PaymentMethods, p => p.PaymentMethodId, m => m.Id,
+                            (p, m) => new { m.Code, p.Amount })
                         .ToListAsync(ct)
                     : [];
 
@@ -83,8 +89,8 @@ public static class ShiftReport
                     s.OpeningCash, s.ExpectedClosingCash,
                     s.ActualClosingCash, s.Variance,
                     tickets.Count, tickets.Sum(t => t.TotalAmount),
-                    payments.Where(p => p.PaymentMethod.Code == "CASH").Sum(p => p.Amount),
-                    payments.Where(p => p.PaymentMethod.Code == "QR").Sum(p => p.Amount),
+                    payments.Where(p => p.Code == PaymentMethodCodes.Cash).Sum(p => p.Amount),
+                    payments.Where(p => p.Code == PaymentMethodCodes.Qr).Sum(p => p.Amount),
                     totalReceive, totalPayment));
             }
 

@@ -49,6 +49,25 @@ public static class DetailedRevenueReport
 
             int totalCount = await query.CountAsync(ct);
 
+            // Summary is over the ENTIRE filtered result set, not just the current page —
+            // aggregated in SQL before paging so switching pages never changes the totals.
+            var totals = await query
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    Revenue = g.Sum(i => i.TotalAmount),
+                    Discount = g.Sum(i => i.DiscountAmount),
+                    Paid = g.Sum(i => i.PaidAmount)
+                })
+                .FirstOrDefaultAsync(ct);
+
+            var summary = new SummaryRow(
+                totalCount,
+                totals?.Revenue ?? 0m,
+                totals?.Discount ?? 0m,
+                totals?.Paid ?? 0m,
+                totalCount > 0 ? (totals?.Revenue ?? 0m) / totalCount : 0m);
+
             var invoices = await query
                 .OrderByDescending(i => i.ClosedAt)
                 .Skip((q.PageNumber - 1) * q.PageSize)
@@ -59,32 +78,42 @@ public static class DetailedRevenueReport
             var payByTicket = ticketIds.Count > 0
                 ? (await db.TicketPaymentDetails
                     .Where(p => ticketIds.Contains(p.TicketId) && p.Status == TicketPaymentStatus.Success)
-                    .Include(p => p.PaymentMethod)
+                    .Join(db.PaymentMethods, p => p.PaymentMethodId, m => m.Id,
+                        (p, m) => new { p.TicketId, m.Code })
                     .ToListAsync(ct))
-                .GroupBy(p => p.TicketId).ToDictionary(g => g.Key, g => g.ToList())
+                .GroupBy(p => p.TicketId).ToDictionary(g => g.Key, g => g.Select(x => x.Code).ToList())
                 : [];
+
+            // Resolve header names for the page's invoices (TicketInvoice snapshots only ids).
+            var counterIds = invoices.Select(i => i.CounterId).Distinct().ToList();
+            var areaIds = invoices.Select(i => i.AreaId).Distinct().ToList();
+            var shiftIds = invoices.Select(i => i.ShiftId).Distinct().ToList();
+            var counterNames = await db.Counters.Where(c => counterIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+            var areaNames = await db.Areas.Where(a => areaIds.Contains(a.Id))
+                .ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+            var shiftNames = await db.Shifts.Where(s => shiftIds.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
 
             int rowNum = (q.PageNumber - 1) * q.PageSize;
             var bills = invoices.Select(i =>
             {
                 rowNum++;
-                var pays = payByTicket.GetValueOrDefault(i.TicketId, []);
+                var payCodes = payByTicket.GetValueOrDefault(i.TicketId, []);
                 return new BillRow(
                     rowNum, i.TicketId, i.TicketCode, i.ClosedAt,
-                    i.TableCode, "", "", "",
+                    i.TableCode,
+                    areaNames.GetValueOrDefault(i.AreaId, ""),
+                    counterNames.GetValueOrDefault(i.CounterId, ""),
+                    shiftNames.GetValueOrDefault(i.ShiftId, ""),
                     i.WaiterName, i.ClosedByName,
                     i.GuestCount, i.Lines.Count,
                     i.Subtotal, i.DiscountAmount, i.ServiceChargeAmount,
                     i.VatAmount, i.TotalAmount, i.PaidAmount,
                     i.RefundAmount, "CLOSED", null,
                     (i.ClosedAt - i.OpenedAt).TotalMinutes,
-                    string.Join(" + ", pays.Select(p => p.PaymentMethod.Code).Distinct()));
+                    string.Join(" + ", payCodes.Distinct()));
             }).ToList();
-
-            var summary = new SummaryRow(
-                totalCount, invoices.Sum(i => i.TotalAmount),
-                invoices.Sum(i => i.DiscountAmount), invoices.Sum(i => i.PaidAmount),
-                totalCount > 0 ? invoices.Sum(i => i.TotalAmount) / totalCount : 0);
 
             return Result.Success(new Response(bills, summary, q.PageNumber, q.PageSize, totalCount));
         }
