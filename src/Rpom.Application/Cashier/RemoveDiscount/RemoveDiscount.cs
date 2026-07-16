@@ -64,6 +64,10 @@ public static class RemoveDiscount
 
             ticketEntity.DiscountPercent = 0m;
             ticketEntity.DiscountPolicyId = null;
+            // Removal only clears the discount and UNLOCKS the ticket — the lock exists solely to
+            // protect a policy the cashier applied by hand. Once removed, SendOrder auto-apply is
+            // free to re-attach a qualifying policy again. See discount-manual-override spec.
+            ticketEntity.IsDiscountManual = false;
             ticketEntity.UpdatedAt = now;
 
             var orderItems = await db.OrderItems

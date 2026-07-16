@@ -2,9 +2,11 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Cashier.AcquireTableLock;
@@ -131,9 +133,26 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
         preview.Error.Code.Should().Be("Ticket.SplitSourcePaid");
     }
 
+    [Fact]
+    public async Task Split_Blocked_WhenSourceHasNonDoneItem()
+    {
+        long srcId = await OpenWithItems(_tableSrc, qty: 2m, markDone: false); // items stay PENDING
+        long dstId = await OpenWithItems(_tableDst, qty: 1m);
+        long srcOrderItemId = await _ctx.OrderItems.AsNoTracking()
+            .Where(o => o.TicketId == srcId).Select(o => o.Id).FirstAsync();
+        _ctx.ChangeTracker.Clear();
+
+        var res = await Split().Handle(
+            new SplitT.Command(srcId, dstId, null, null,
+                new List<SplitT.SplitItemInput> { new(srcOrderItemId, 1m) }), CancellationToken.None);
+
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("Ticket.SplitItemsNotAllDone");
+    }
+
     // ---------- helpers ----------
 
-    private async Task<long> OpenWithItems(int tableId, decimal qty)
+    private async Task<long> OpenWithItems(int tableId, decimal qty, bool markDone = true)
     {
         await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
             .Handle(new AcquireTableLock.Command(tableId), CancellationToken.None);
@@ -141,8 +160,23 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
             .Handle(new OpenTicket.Command(tableId, 2, null), CancellationToken.None);
         long ticketId = open.Value.TicketId;
         await Add().Handle(new AddCartItem.Command(ticketId, _itemId, qty, null, []), CancellationToken.None);
-        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+        await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
+
+        if (markDone)
+        {
+            // Split chỉ cho phép khi mọi món trên phiếu nguồn đã DONE.
+            List<OrderItem> ois = await _ctx.OrderItems.Where(o => o.TicketId == ticketId).ToListAsync();
+            foreach (OrderItem oi in ois)
+            {
+                oi.Status = OrderItemStatus.Done;
+                oi.DoneAt = DateTime.UtcNow;
+            }
+
+            await _ctx.SaveChangesAsync();
+            _ctx.ChangeTracker.Clear();
+        }
+
         return ticketId;
     }
 
@@ -227,4 +261,13 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
         _tableDst = tableDst.Id;
         _itemId = item.Id;
     }
+    private static IStockAvailabilityService StockGate()
+    {
+        // These tests predate the low-stock gate and do not exercise it — report no shortages.
+        var stock = Substitute.For<IStockAvailabilityService>();
+        stock.CheckCartAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<CartShortage>());
+        return stock;
+    }
+
 }

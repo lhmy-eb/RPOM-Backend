@@ -7,6 +7,7 @@ using Rpom.Application.Abstraction.User;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
+using Rpom.Domain.Documents;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 
@@ -128,7 +129,15 @@ public static class CloseCashDrawer
                             && p.UpdatedAt <= now)
                 .SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
 
-            decimal expected = entity.OpeningCash + cashNet;
+            decimal receiveNet = await dbContext.Receives
+                .Where(r => r.CashDrawerSessionId == entity.Id && r.Document.Status == DocumentStatus.Active)
+                .SumAsync(r => (decimal?)r.Amount, ct) ?? 0m;
+
+            decimal paymentNet = await dbContext.Payments
+                .Where(p => p.CashDrawerSessionId == entity.Id && p.Document.Status == DocumentStatus.Active)
+                .SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
+
+            decimal expected = entity.OpeningCash + cashNet + receiveNet - paymentNet;
 
             entity.ClosedByStaffAccountId = staffId;
             entity.ClosedAt = now;

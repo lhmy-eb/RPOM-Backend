@@ -89,6 +89,7 @@ public static class GetTicketDetails
         int? CreatedByStaffId,
         string? CreatedByStaffName,
         string? Notes,
+        bool IsLate,
         IReadOnlyList<OrderedItem> Items);
 
     public sealed record OrderedItem(
@@ -116,6 +117,8 @@ public static class GetTicketDetails
         string? CancellationNote,
         long? OriginalOrderItemId,
         string? Notes,
+        bool IsLate,
+        int? LateMinutes,
         IReadOnlyList<OrderedComponent> Components);
 
     public sealed record OrderedComponent(
@@ -131,7 +134,9 @@ public static class GetTicketDetails
         string Status,
         DateTime? StartCookAt,
         DateTime? ReadyAt,
-        DateTime? DoneAt);
+        DateTime? DoneAt,
+        bool IsLate,
+        int? LateMinutes);
 
     public sealed record OrderingItem(
         long CartItemId,
@@ -330,7 +335,9 @@ public static class GetTicketDetails
                     CancellationReasonName = oi.CancellationReason != null ? oi.CancellationReason.Name : null,
                     oi.CancellationNote,
                     oi.OriginalOrderItemId,
-                    oi.Notes
+                    oi.Notes,
+                    oi.IsLate,
+                    oi.LateMinutes
                 })
                 .ToListAsync(ct);
             var orderItemIds = orderItems.Select(x => x.Id).ToList();
@@ -342,7 +349,9 @@ public static class GetTicketDetails
                     d.Id, d.OrderItemId, d.ItemId, d.ItemName, d.ComponentType, d.Quantity, d.ExtraPrice, d.Notes,
                     d.KitchenStationId,
                     KitchenStationName = d.KitchenStation != null ? d.KitchenStation.Name : null,
-                    d.Status, d.StartCookAt, d.ReadyAt, d.DoneAt
+                    d.Status, d.StartCookAt, d.ReadyAt, d.DoneAt,
+                    d.IsLate,
+                    d.LateMinutes
                 })
                 .ToListAsync(ct);
             var oiDetailsByItem = orderItemDetails.GroupBy(d => d.OrderItemId)
@@ -355,14 +364,17 @@ public static class GetTicketDetails
                         oi.Status, oi.KitchenStationId, oi.KitchenStationName,
                         oi.SentAt, oi.StartCookAt, oi.ReadyAt, oi.DoneAt,
                         oi.CancellationReasonId, oi.CancellationReasonName, oi.CancellationNote, oi.OriginalOrderItemId, oi.Notes,
+                        oi.IsLate, oi.LateMinutes,
                         (oiDetailsByItem.GetValueOrDefault(oi.Id) ?? new()).Select(d => new OrderedComponent(
                             d.Id, d.ItemId, d.ItemName, d.ComponentType, d.Quantity, d.ExtraPrice, d.Notes,
                             d.KitchenStationId, d.KitchenStationName, d.Status,
-                            d.StartCookAt, d.ReadyAt, d.DoneAt)).ToList()))
+                            d.StartCookAt, d.ReadyAt, d.DoneAt,
+                            d.IsLate, d.LateMinutes)).ToList()))
                     .ToList());
 
             var orderBatches = orderRows.Select(o => new OrderBatch(
                 o.Id, o.OrderNumber, o.Status, o.SentAt, o.CreatedByStaffId, o.CreatedByStaffName, o.Notes,
+                orderedItemsByOrder.GetValueOrDefault(o.Id)?.Any(i => i.IsLate) ?? false,
                 orderedItemsByOrder.GetValueOrDefault(o.Id) ?? new List<OrderedItem>())).ToList();
 
             // --- Ordering (Order Status == DRAFT) ---

@@ -988,6 +988,223 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.ToTable("rounding_configs", "public");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Documents.Document", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("direction");
+
+                    b.Property<DateOnly>("DocumentDate")
+                        .HasColumnType("date")
+                        .HasColumnName("document_date");
+
+                    b.Property<int>("DocumentTypeId")
+                        .HasColumnType("integer")
+                        .HasColumnName("document_type_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasDefaultValue("ACTIVE")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_documents");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_documents_code");
+
+                    b.HasIndex("DocumentTypeId")
+                        .HasDatabaseName("ix_documents_document_type_id");
+
+                    b.HasIndex("Direction", "DocumentDate")
+                        .HasDatabaseName("ix_documents_direction_document_date");
+
+                    b.ToTable("documents", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_direction", "direction IN ('RECEIVE', 'PAYMENT')");
+
+                            t.HasCheckConstraint("ck_document_status", "status IN ('ACTIVE', 'VOIDED')");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Documents.DocumentType", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Direction")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("direction");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_types");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_types_code");
+
+                    b.ToTable("document_types", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_type_direction", "direction IN ('RECEIVE', 'PAYMENT')");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Documents.Payment", b =>
+                {
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("document_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<long>("CashDrawerSessionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cash_drawer_session_id");
+
+                    b.Property<int>("CounterId")
+                        .HasColumnType("integer")
+                        .HasColumnName("counter_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("PayeeName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("payee_name");
+
+                    b.HasKey("DocumentId")
+                        .HasName("pk_payments");
+
+                    b.HasIndex("CashDrawerSessionId")
+                        .HasDatabaseName("ix_payments_cash_drawer_session_id");
+
+                    b.ToTable("payments", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_payment_amount_positive", "amount > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Documents.Receive", b =>
+                {
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("document_id");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<long>("CashDrawerSessionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cash_drawer_session_id");
+
+                    b.Property<int>("CounterId")
+                        .HasColumnType("integer")
+                        .HasColumnName("counter_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("PayerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("payer_name");
+
+                    b.HasKey("DocumentId")
+                        .HasName("pk_receives");
+
+                    b.HasIndex("CashDrawerSessionId")
+                        .HasDatabaseName("ix_receives_cash_drawer_session_id");
+
+                    b.ToTable("receives", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_receive_amount_positive", "amount > 0");
+                        });
+                });
+
             modelBuilder.Entity("Rpom.Domain.Inventory.BomLine", b =>
                 {
                     b.Property<int>("Id")
@@ -1466,6 +1683,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
+
+                    b.Property<int?>("PrepMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("prep_minutes");
 
                     b.Property<DateTime>("UpdatedAt")
                         .ValueGeneratedOnAdd()
@@ -2527,6 +2748,198 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDatabaseName("ix_pos_terminals_device_token");
 
                     b.ToTable("pos_terminals", "public");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintConfig", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CounterId")
+                        .HasColumnType("integer")
+                        .HasColumnName("counter_id");
+
+                    b.Property<int?>("KitchenStationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("kitchen_station_id");
+
+                    b.Property<string>("PrintType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("print_type");
+
+                    b.Property<string>("PrinterName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("printer_name");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_print_configs");
+
+                    b.HasIndex("CounterId", "PrintType")
+                        .IsUnique()
+                        .HasDatabaseName("ux_print_config_counter_type")
+                        .HasFilter("counter_id IS NOT NULL");
+
+                    b.HasIndex("KitchenStationId", "PrintType")
+                        .IsUnique()
+                        .HasDatabaseName("ux_print_config_kitchen_type")
+                        .HasFilter("kitchen_station_id IS NOT NULL");
+
+                    b.ToTable("print_configs", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_print_config_scope", "(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_print_config_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintJob", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<int?>("CounterId")
+                        .HasColumnType("integer")
+                        .HasColumnName("counter_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("EntityId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("error_message");
+
+                    b.Property<int?>("KitchenStationId")
+                        .HasColumnType("integer")
+                        .HasColumnName("kitchen_station_id");
+
+                    b.Property<string>("PrintType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("print_type");
+
+                    b.Property<DateTime?>("PrintedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("printed_at");
+
+                    b.Property<string>("PrinterName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("printer_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_print_jobs");
+
+                    b.HasIndex("CounterId")
+                        .HasDatabaseName("ix_print_jobs_counter_id");
+
+                    b.HasIndex("KitchenStationId")
+                        .HasDatabaseName("ix_print_jobs_kitchen_station_id");
+
+                    b.HasIndex("Status", "CounterId", "CreatedAt")
+                        .HasDatabaseName("ix_print_job_poll_counter");
+
+                    b.HasIndex("Status", "KitchenStationId", "CreatedAt")
+                        .HasDatabaseName("ix_print_job_poll_kitchen");
+
+                    b.ToTable("print_jobs", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_print_job_scope", "(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_print_job_status", "status IN ('PENDING', 'PRINTED', 'FAILED')");
+
+                            t.HasCheckConstraint("ck_print_job_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintTemplate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<byte[]>("FileContent")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("file_content");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("PrintType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("print_type");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_print_templates");
+
+                    b.HasIndex("PrintType")
+                        .IsUnique()
+                        .HasDatabaseName("ix_print_templates_print_type");
+
+                    b.ToTable("print_templates", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_print_template_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                        });
                 });
 
             modelBuilder.Entity("Rpom.Domain.Operations.Printer", b =>
@@ -3686,6 +4099,17 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("address");
 
+                    b.Property<string>("BuyerType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("buyer_type");
+
+                    b.Property<string>("Cccd")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("cccd");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -3708,14 +4132,66 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("external_invoice_number");
 
+                    b.Property<string>("InvoiceGuid")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("invoice_guid");
+
+                    b.Property<int?>("InvoiceNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("invoice_number");
+
+                    b.Property<string>("InvoiceSeries")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("invoice_series");
+
                     b.Property<DateTime?>("IssuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("last_error");
+
+                    b.Property<string>("LookupCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("lookup_code");
+
+                    b.Property<string>("Mcqt")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("mcqt");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("notes");
+
+                    b.Property<string>("PhoneNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("phone_number");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<int>("RetryCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("retry_count");
+
+                    b.Property<DateTime?>("ScheduledPublishAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("scheduled_publish_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
 
                     b.Property<string>("TaxCode")
                         .HasMaxLength(20)
@@ -3728,8 +4204,16 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
                     b.HasKey("TicketId")
                         .HasName("pk_e_invoices");
+
+                    b.HasIndex("Status", "ScheduledPublishAt")
+                        .HasDatabaseName("ix_e_invoices_status_scheduled_publish_at");
 
                     b.ToTable("e_invoices", "public");
                 });
@@ -3856,6 +4340,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("done_at");
 
+                    b.Property<bool>("IsLate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_late");
+
                     b.Property<bool>("IsRushed")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -3881,6 +4371,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int?>("KitchenStationId")
                         .HasColumnType("integer")
                         .HasColumnName("kitchen_station_id");
+
+                    b.Property<int?>("LateMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_minutes");
 
                     b.Property<decimal>("LineDiscountAmount")
                         .ValueGeneratedOnAdd()
@@ -4135,6 +4629,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("extra_price");
 
+                    b.Property<bool>("IsLate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_late");
+
                     b.Property<int>("ItemId")
                         .HasColumnType("integer")
                         .HasColumnName("item_id");
@@ -4148,6 +4648,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int?>("KitchenStationId")
                         .HasColumnType("integer")
                         .HasColumnName("kitchen_station_id");
+
+                    b.Property<int?>("LateMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("late_minutes");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(300)
@@ -4489,6 +4993,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("guest_qr_token");
+
+                    b.Property<bool>("IsDiscountManual")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_discount_manual");
 
                     b.Property<decimal>("LineDiscountTotal")
                         .ValueGeneratedOnAdd()
@@ -5402,6 +5912,60 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Message");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Documents.Document", b =>
+                {
+                    b.HasOne("Rpom.Domain.Documents.DocumentType", "DocumentType")
+                        .WithMany()
+                        .HasForeignKey("DocumentTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_documents_document_types_document_type_id");
+
+                    b.Navigation("DocumentType");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Documents.Payment", b =>
+                {
+                    b.HasOne("Rpom.Domain.Sales.CashDrawer.CashDrawerSession", "CashDrawerSession")
+                        .WithMany()
+                        .HasForeignKey("CashDrawerSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_payments_cash_drawer_sessions_cash_drawer_session_id");
+
+                    b.HasOne("Rpom.Domain.Documents.Document", "Document")
+                        .WithOne("Payment")
+                        .HasForeignKey("Rpom.Domain.Documents.Payment", "DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_payments_documents_document_id");
+
+                    b.Navigation("CashDrawerSession");
+
+                    b.Navigation("Document");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Documents.Receive", b =>
+                {
+                    b.HasOne("Rpom.Domain.Sales.CashDrawer.CashDrawerSession", "CashDrawerSession")
+                        .WithMany()
+                        .HasForeignKey("CashDrawerSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_receives_cash_drawer_sessions_cash_drawer_session_id");
+
+                    b.HasOne("Rpom.Domain.Documents.Document", "Document")
+                        .WithOne("Receive")
+                        .HasForeignKey("Rpom.Domain.Documents.Receive", "DocumentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_receives_documents_document_id");
+
+                    b.Navigation("CashDrawerSession");
+
+                    b.Navigation("Document");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Inventory.BomLine", b =>
                 {
                     b.HasOne("Rpom.Domain.Menu.Item", "MaterialItem")
@@ -5811,6 +6375,44 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasConstraintName("fk_pos_terminals_counters_counter_id");
 
                     b.Navigation("Counter");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintConfig", b =>
+                {
+                    b.HasOne("Rpom.Domain.Restaurant.Counter", "Counter")
+                        .WithMany()
+                        .HasForeignKey("CounterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_configs_counters_counter_id");
+
+                    b.HasOne("Rpom.Domain.Operations.KitchenStation", "KitchenStation")
+                        .WithMany()
+                        .HasForeignKey("KitchenStationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_configs_kitchen_stations_kitchen_station_id");
+
+                    b.Navigation("Counter");
+
+                    b.Navigation("KitchenStation");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Operations.PrintJob", b =>
+                {
+                    b.HasOne("Rpom.Domain.Restaurant.Counter", "Counter")
+                        .WithMany()
+                        .HasForeignKey("CounterId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_jobs_counters_counter_id");
+
+                    b.HasOne("Rpom.Domain.Operations.KitchenStation", "KitchenStation")
+                        .WithMany()
+                        .HasForeignKey("KitchenStationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_print_jobs_kitchen_stations_kitchen_station_id");
+
+                    b.Navigation("Counter");
+
+                    b.Navigation("KitchenStation");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Operations.Printer", b =>
@@ -6431,6 +7033,13 @@ namespace Rpom.Infrastructure.Database.Migrations
             modelBuilder.Entity("Rpom.Domain.Ai.AiMessage", b =>
                 {
                     b.Navigation("ToolCalls");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Documents.Document", b =>
+                {
+                    b.Navigation("Payment");
+
+                    b.Navigation("Receive");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Menu.Category", b =>

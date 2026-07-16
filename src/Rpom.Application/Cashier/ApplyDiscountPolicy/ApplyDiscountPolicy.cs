@@ -110,6 +110,8 @@ public static class ApplyDiscountPolicy
             // ---- Attach policy; TicketRecomputeService derives all discount math. ----
             var now = clock.UtcNow;
             currentTicket.DiscountPolicyId = policy.Id;
+            // Manual choice locks the ticket: SendOrder auto-apply will no longer override it.
+            currentTicket.IsDiscountManual = true;
             // Percents are derived by TicketRecomputeService from the attached policy.
 
             await ticketRecompute.RecomputeAsync(ticket.Id, ct);

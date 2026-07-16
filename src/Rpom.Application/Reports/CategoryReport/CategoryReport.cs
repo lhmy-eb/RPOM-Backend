@@ -40,6 +40,7 @@ public static class CategoryReport
                 ? await db.ItemCategories
                     .Where(ic => itemIds.Contains(ic.ItemId))
                     .Include(ic => ic.Category)
+                        .ThenInclude(c => c.Parent)
                     .ToListAsync(ct)
                 : [];
 

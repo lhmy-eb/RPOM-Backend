@@ -123,6 +123,10 @@ public sealed class AccessSeeder(
 
             (Permissions.CashDrawerOpen, "Open cash drawer at counter", PermissionGroups.Cashier),
             (Permissions.CashDrawerClose, "Close cash drawer (any opener)", PermissionGroups.Cashier),
+            (Permissions.CashDocumentCreateReceive, "Create cash receive voucher (phiếu thu)", PermissionGroups.Cashier),
+            (Permissions.CashDocumentCreatePayment, "Create cash payment voucher (phiếu chi)", PermissionGroups.Cashier),
+            (Permissions.CashDocumentVoid, "Void a cash voucher", PermissionGroups.Cashier),
+            (Permissions.CashDocumentView, "View cash vouchers", PermissionGroups.Cashier),
             (Permissions.PaymentCash, "Process cash payment", PermissionGroups.Cashier),
             (Permissions.PaymentQr, "Process QR payment", PermissionGroups.Cashier),
             (Permissions.PaymentCancelPending, "Cancel pending payment", PermissionGroups.Cashier),
@@ -147,9 +151,19 @@ public sealed class AccessSeeder(
             (Permissions.PermissionAssign, "Assign permissions to accounts", PermissionGroups.Access),
             (Permissions.PageAccessAssign, "Assign page access to accounts", PermissionGroups.Access),
 
+            (Permissions.PrintTrigger, "Trigger print jobs", PermissionGroups.Cashier),
+            (Permissions.PrintConfigManage, "Manage printer/auto-print configuration", PermissionGroups.Cashier),
+            (Permissions.PrintTemplateManage, "Manage print templates (.repx)", PermissionGroups.MasterData),
+            (Permissions.PrintServiceAccess, "Print service internal API access", PermissionGroups.Access),
+
             (Permissions.ConfigView, "View configuration values", PermissionGroups.Access),
             (Permissions.ConfigManage, "Update configuration values", PermissionGroups.Access),
-            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access)
+            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access),
+
+            (Permissions.EInvoiceView, "View e-invoice", PermissionGroups.Cashier),
+            (Permissions.EInvoiceUpdateBuyer, "Update buyer info on e-invoice", PermissionGroups.Cashier),
+            (Permissions.EInvoicePublish, "Manually publish e-invoice", PermissionGroups.Cashier),
+            (Permissions.EInvoiceCancel, "Cancel e-invoice", PermissionGroups.Cashier)
         };
 
         List<string> existingCodes = await db.Permissions.Select(x => x.Code).ToListAsync(ct);

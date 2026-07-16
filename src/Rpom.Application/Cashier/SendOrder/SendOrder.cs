@@ -4,6 +4,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -42,7 +43,8 @@ public static class SendOrder
         ITableOperationGuard guard,
         ITicketRecomputeService ticketRecompute,
         IStockAvailabilityService stockAvailability,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        IPrintJobEnqueuer printEnqueuer) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -272,6 +274,14 @@ public static class SendOrder
             }
             await db.SaveChangesAsync(ct);
 
+            // Enqueue kitchen print jobs for the items just sent (BEP).
+            var sentOrderItemIds = await db.OrderItems
+                .Where(oi => oi.OrderId == order.Id)
+                .Select(oi => oi.Id)
+                .ToListAsync(ct);
+            await printEnqueuer.EnqueueKitchenJobsAsync(sentOrderItemIds, ct);
+            await db.SaveChangesAsync(ct);
+
             await ticketRecompute.RecomputeAsync(ticket.Id, ct);
             await db.SaveChangesAsync(ct);
 
@@ -318,8 +328,15 @@ public static class SendOrder
 
             var ticket = await db.Tickets
                 .Where(t => t.Id == ticketId)
-                .Select(t => new { t.Id, t.AreaId, t.Subtotal })
+                .Select(t => new { t.Id, t.AreaId, t.Subtotal, t.IsDiscountManual })
                 .FirstAsync(ct);
+
+            // The cashier's manual discount choice (applied or removed by hand) wins for the
+            // ticket's lifetime — auto-apply must never override it. See discount-manual-override spec.
+            if (ticket.IsDiscountManual)
+            {
+                return false;
+            }
 
             var orderItems = await db.OrderItems
                 .Where(o => o.TicketId == ticketId && o.Status != OrderItemStatus.Cancelled)

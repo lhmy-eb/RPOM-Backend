@@ -12,10 +12,11 @@ internal sealed class RevenueReportEndpoint : IEndpoint
     {
         app.MapGet("api/reports/revenue",
                 async (DateTime? fromDate, DateTime? toDate, int? counterId,
-                    int? areaId, int? shiftId, int? categoryId, string? groupBy,
+                    int? areaId, int? shiftId, string? groupBy,
                     ISender sender, CancellationToken ct) =>
                 {
-                    var filter = new ReportFilter(fromDate, toDate, counterId, areaId, shiftId, categoryId);
+                    // Revenue is bill-level; a per-item category filter does not apply here.
+                    var filter = new ReportFilter(fromDate, toDate, counterId, areaId, shiftId, null);
                     var result = await sender.Send(new RevenueReport.Query(filter, groupBy), ct);
                     return result.MatchOk();
                 })

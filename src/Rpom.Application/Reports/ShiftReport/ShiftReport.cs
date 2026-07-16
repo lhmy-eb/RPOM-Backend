@@ -3,6 +3,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Reports;
 using Rpom.Domain.Common;
+using Rpom.Domain.Documents;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 
@@ -27,7 +28,9 @@ public static class ShiftReport
         int TotalBills,
         decimal TotalRevenue,
         decimal CashRevenue,
-        decimal QrRevenue);
+        decimal QrRevenue,
+        decimal TotalReceive,
+        decimal TotalPayment);
 
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, IReadOnlyList<Response>>
     {
@@ -39,6 +42,8 @@ public static class ShiftReport
             var query = db.CashDrawerSessions
                 .Include(d => d.Counter)
                 .Include(d => d.Shift)
+                .Include(d => d.OpenedByStaff)
+                .Include(d => d.ClosedByStaff)
                 .Where(d => d.Status == CashDrawerStatus.Closed && d.ClosedAt >= from && d.ClosedAt <= to);
 
             if (q.Filter.CounterId.HasValue)
@@ -58,11 +63,22 @@ public static class ShiftReport
                     .ToListAsync(ct);
 
                 var ticketIds = tickets.Select(t => t.TicketId).ToList();
+                // Project the payment-method Code via an explicit join (no lazy-loading, no
+                // Include) so the navigation can never be null on a cold DbContext.
                 var payments = ticketIds.Count > 0
                     ? await db.TicketPaymentDetails
                         .Where(p => ticketIds.Contains(p.TicketId) && p.Status == TicketPaymentStatus.Success)
+                        .Join(db.PaymentMethods, p => p.PaymentMethodId, m => m.Id,
+                            (p, m) => new { m.Code, p.Amount })
                         .ToListAsync(ct)
                     : [];
+
+                decimal totalReceive = await db.Receives
+                    .Where(r => r.CashDrawerSessionId == s.Id && r.Document.Status == DocumentStatus.Active)
+                    .SumAsync(r => (decimal?)r.Amount, ct) ?? 0m;
+                decimal totalPayment = await db.Payments
+                    .Where(p => p.CashDrawerSessionId == s.Id && p.Document.Status == DocumentStatus.Active)
+                    .SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
 
                 result.Add(new Response(
                     s.Id, s.CounterId, s.Counter.Name,
@@ -73,8 +89,9 @@ public static class ShiftReport
                     s.OpeningCash, s.ExpectedClosingCash,
                     s.ActualClosingCash, s.Variance,
                     tickets.Count, tickets.Sum(t => t.TotalAmount),
-                    payments.Where(p => p.PaymentMethod.Code == "CASH").Sum(p => p.Amount),
-                    payments.Where(p => p.PaymentMethod.Code == "QR").Sum(p => p.Amount)));
+                    payments.Where(p => p.Code == PaymentMethodCodes.Cash).Sum(p => p.Amount),
+                    payments.Where(p => p.Code == PaymentMethodCodes.Qr).Sum(p => p.Amount),
+                    totalReceive, totalPayment));
             }
 
             return Result.Success<IReadOnlyList<Response>>(result);

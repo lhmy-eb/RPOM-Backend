@@ -1,11 +1,14 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -37,7 +40,9 @@ public static class CloseTicket
         ICurrentStaff currentStaff,
         IDateTimeProvider clock,
         ITableOperationGuard guard,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        IPrintJobEnqueuer printEnqueuer,
+        IConfigValueService config) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -178,6 +183,24 @@ public static class CloseTicket
                 }).ToList()
             };
             db.TicketInvoices.Add(invoice);
+
+            // Auto-create e-invoice request (máy tính tiền model) when enabled.
+            bool einvoiceEnabled = await config.GetBoolAsync(ConfigCodes.EInvoiceEnabled, false, ct);
+            if (einvoiceEnabled)
+            {
+                int delay = await config.GetIntAsync(ConfigCodes.EInvoicePublishDelayMinutes, 5, ct);
+                db.EInvoices.Add(new EInvoice
+                {
+                    TicketId = ticket.Id,
+                    CustomerName = "Khách lẻ",
+                    BuyerType = EInvoiceBuyerType.Individual,
+                    Status = EInvoiceStatus.Pending,
+                    ScheduledPublishAt = now.AddMinutes(delay),
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                });
+            }
+
             db.AuditLogs.Add(new AuditLog
             {
                 EntityType = nameof(Ticket),
@@ -192,6 +215,17 @@ public static class CloseTicket
             });
 
             await db.SaveChangesAsync(ct);
+
+            // Auto-print final bill if configured.
+            bool autoClose = await db.ConfigValues
+                .Where(c => c.Code == ConfigCodes.PrintAutoCloseAfterPayment)
+                .Select(c => c.Value)
+                .FirstOrDefaultAsync(ct) == "true";
+            if (autoClose)
+            {
+                await printEnqueuer.EnqueueFinalBillAsync(ticket.Id, ticket.CounterId, ct);
+                await db.SaveChangesAsync(ct);
+            }
 
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Ticket.Close(id={ticket.Id})", ct);
             if (cancelledOrderIds.Count > 0)

@@ -11,12 +11,14 @@ internal sealed class ItemSalesDetailEndpoint : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("api/reports/items/detail",
-                async (DateTime? fromDate, DateTime? toDate, int? categoryId,
+                async (DateTime? fromDate, DateTime? toDate,
                     int? counterId, int? areaId, long? ticketId,
                     int pageNumber, int pageSize,
                     ISender sender, CancellationToken ct) =>
                 {
-                    var filter = new ReportFilter(fromDate, toDate, counterId, areaId, null, categoryId);
+                    // Bills are shown whole (all their lines); a per-item category filter
+                    // would list every line of a matched bill anyway, so it is not applied.
+                    var filter = new ReportFilter(fromDate, toDate, counterId, areaId, null, null);
                     var query = new ItemSalesDetail.Query(filter, ticketId,
                         pageNumber < 1 ? 1 : pageNumber, pageSize < 1 ? 20 : pageSize);
                     var result = await sender.Send(query, ct);

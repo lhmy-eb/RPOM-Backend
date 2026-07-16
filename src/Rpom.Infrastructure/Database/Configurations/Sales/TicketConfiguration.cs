@@ -21,6 +21,7 @@ internal sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         builder.Property(x => x.ServiceChargePercent).HasPrecision(5, 2).HasDefaultValue(0m);
         builder.Property(x => x.ServiceChargeAmount).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.DiscountPercent).HasPrecision(9, 6).HasDefaultValue(0m);
+        builder.Property(x => x.IsDiscountManual).HasDefaultValue(false);
         builder.Property(x => x.ServiceChargeVatPercent).HasPrecision(5, 2).HasDefaultValue(0m);
         builder.Property(x => x.LineDiscountTotal).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.TicketDiscountTotal).HasPrecision(18, 2).HasDefaultValue(0m);

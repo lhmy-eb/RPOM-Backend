@@ -120,6 +120,14 @@ public static class SplitTicket
             if (source.PaidAmount > 0)
                 return Result.Failure<Response>(TicketErrors.SplitSourcePaid);
 
+            // Chỉ cho tách khi MỌI món (non-cancelled) trên phiếu nguồn đã DONE.
+            bool hasUndoneItem = await db.OrderItems.AnyAsync(
+                oi => oi.TicketId == source.Id
+                      && oi.Status != OrderItemStatus.Done
+                      && oi.Status != OrderItemStatus.Cancelled, ct);
+            if (hasUndoneItem)
+                return Result.Failure<Response>(TicketErrors.SplitItemsNotAllDone);
+
             // Validate split items: must exist on source, not cancelled, quantity > 0, move quantity ≤ current quantity
             var requestedIds = moveById.Keys.ToList();
             var items = await db.OrderItems

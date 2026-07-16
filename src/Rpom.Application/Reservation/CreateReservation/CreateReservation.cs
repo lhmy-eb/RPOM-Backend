@@ -73,6 +73,13 @@ public static class CreateReservation
                 return Result.Failure<Response>(ReservationErrors.TablesCrossCounter);
             }
 
+            DateTime now = clock.UtcNow;
+            int minAdvance = await config.GetIntAsync(ConfigCodes.ReservationMinAdvanceMinutes, 120, ct);
+            if (minAdvance > 0 && request.TargetTime < now.AddMinutes(minAdvance))
+            {
+                return Result.Failure<Response>(ReservationErrors.TooSoon);
+            }
+
             int pre = await config.GetIntAsync(ConfigCodes.ReservationPreBufferMinutes, 30, ct);
             int grace = await config.GetIntAsync(ConfigCodes.ReservationGracePeriodMinutes, 30, ct);
 
@@ -86,7 +93,6 @@ public static class CreateReservation
                 return Result.Failure<Response>(ReservationErrors.TableOverlap);
             }
 
-            DateTime now = clock.UtcNow;
             var reservation = new ReservationEntity
             {
                 Code = "R-PENDING",

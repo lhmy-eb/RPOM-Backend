@@ -33,6 +33,13 @@ public static class ItemReport
                 query = query.Where(x => x.CounterId == q.Filter.CounterId.Value);
             if (q.Filter.AreaId.HasValue)
                 query = query.Where(x => x.AreaId == q.Filter.AreaId.Value);
+            if (q.Filter.CategoryId.HasValue)
+            {
+                var categoryItemIds = db.ItemCategories
+                    .Where(ic => ic.CategoryId == q.Filter.CategoryId.Value)
+                    .Select(ic => ic.ItemId);
+                query = query.Where(x => categoryItemIds.Contains(x.l.ItemId));
+            }
 
             var raw = await query
                 .Select(x => new { x.l.ItemId, x.l.ItemCode, x.l.ItemName, x.l.UomCode, x.l.Quantity, x.l.TotalAmount, x.l.TotalDiscount, x.l.TicketInvoiceId })

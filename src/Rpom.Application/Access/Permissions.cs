@@ -64,6 +64,13 @@ public static class Permissions
     public const string PaymentQr = "payment:qr";
     public const string PaymentCancelPending = "payment:cancel_pending";
     public const string PaymentDeleteRecord = "payment:delete_record";
+
+    // Cash vouchers (phiếu thu / phiếu chi)
+    public const string CashDocumentCreateReceive = "cash_document:create_receive";
+    public const string CashDocumentCreatePayment = "cash_document:create_payment";
+    public const string CashDocumentVoid = "cash_document:void";
+    public const string CashDocumentView = "cash_document:view";
+
     public const string TicketApplyDiscount = "ticket:apply_discount";
     public const string TicketClose = "ticket:close";
     public const string EInvoiceIssue = "e_invoice:issue";
@@ -72,6 +79,17 @@ public static class Permissions
     public const string CashierFloorPlan = "floor_plan:view_cashier";
     public const string CashierViewTicket = "ticket:view_cashier";
     public const string CashierViewMenu = "menu:view_cashier";
+
+    // ============ Printing ============
+    /// <summary>Cashier triggers a print (tạm tính / kết thúc) + manages print config.</summary>
+    public const string PrintTrigger = "print:trigger";
+    public const string PrintConfigManage = "print:config_manage";
+
+    /// <summary>ERP manages .repx templates.</summary>
+    public const string PrintTemplateManage = "print:template_manage";
+
+    /// <summary>Print Service service-account scope (poll jobs, post status, sync, register).</summary>
+    public const string PrintServiceAccess = "print:service_access";
 
     // ============ Reporting — Manager/Owner ============
     public const string ReportRevenue = "report:revenue";
@@ -95,4 +113,10 @@ public static class Permissions
 
     /// <summary>Owner edits per-field rounding precision (RoundingConfig).</summary>
     public const string UpdateRoundingConfig = "rounding_config:update";
+
+    // ============ E-Invoice (Cashier) ============
+    public const string EInvoiceView = "einvoice:view";
+    public const string EInvoiceUpdateBuyer = "einvoice:update_buyer";
+    public const string EInvoicePublish = "einvoice:publish";
+    public const string EInvoiceCancel = "einvoice:cancel";
 }
