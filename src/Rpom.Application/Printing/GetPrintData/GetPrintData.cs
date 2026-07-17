@@ -1,0 +1,244 @@
+using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Abstraction.Messaging;
+using Rpom.Domain.Common;
+using Rpom.Domain.Operations;
+using Rpom.Domain.Sales;
+
+namespace Rpom.Application.Printing.GetPrintData;
+
+public static class GetPrintData
+{
+    public sealed record Query(string PrintType, string EntityType, long EntityId)
+        : IQuery<Response>;
+
+    public sealed record Response(
+        Shop Shop,
+        OrderInfo? Order,
+        TicketInfo? Ticket,
+        IReadOnlyList<ItemLine>? Items,
+        IReadOnlyList<PaymentLine>? Payments
+    );
+
+    public sealed record Shop(string Name, string? Address, string? Phone, string? TaxCode);
+
+    public sealed record OrderInfo(short OrderNumber, DateTime? SentAt, string TicketCode,
+        string TableCode, string AreaName);
+
+    public sealed record ItemLine(string ItemName, decimal Quantity, string? UomCode,
+        decimal UnitPrice, decimal TotalAmount, int DisplayOrder, string? SetMenuName,
+        string? Notes);
+
+    public sealed record TicketInfo(string Code, string TableCode, string AreaName,
+        short GuestCount, DateTime? OpenedAt, string? WaiterName, decimal Subtotal,
+        decimal DiscountAmount, decimal ServiceChargeAmount, decimal VatAmount,
+        decimal TotalAmount, decimal RoundingAdjustment, decimal PaidAmount,
+        decimal ChangeAmount);
+
+    public sealed record PaymentLine(string MethodName, decimal Amount);
+
+    internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
+    {
+        public async Task<Result<Response>> Handle(Query q, CancellationToken ct)
+        {
+            var shop = await LoadShopAsync(ct);
+
+            if (q.PrintType == PrintType.Bep)
+                return await HandleBepAsync(q.EntityType, q.EntityId, shop, ct);
+
+            if (q.PrintType == PrintType.TamTinh || q.PrintType == PrintType.KetThuc)
+                return await HandleFinalBillAsync(q.PrintType, q.EntityType, q.EntityId, shop, ct);
+
+            return Result.Failure<Response>(PrintJobErrors.InvalidPrintType);
+        }
+
+        private async Task<Shop> LoadShopAsync(CancellationToken ct)
+        {
+            var configs = await db.ConfigValues
+                .Where(cv => cv.Code == "restaurant.name"
+                          || cv.Code == "restaurant.address"
+                          || cv.Code == "restaurant.phone"
+                          || cv.Code == "restaurant.tax_code")
+                .ToListAsync(ct);
+
+            return new Shop(
+                Name: configs.FirstOrDefault(c => c.Code == "restaurant.name")?.Value ?? "",
+                Address: configs.FirstOrDefault(c => c.Code == "restaurant.address")?.Value,
+                Phone: configs.FirstOrDefault(c => c.Code == "restaurant.phone")?.Value,
+                TaxCode: configs.FirstOrDefault(c => c.Code == "restaurant.tax_code")?.Value
+            );
+        }
+
+        private async Task<Result<Response>> HandleBepAsync(
+            string entityType, long entityId, Shop shop, CancellationToken ct)
+        {
+            if (entityType == PrintEntityType.OrderItem)
+            {
+                var oi = await db.OrderItems
+                    .Include(x => x.Order)
+                        .ThenInclude(o => o.Ticket)
+                            .ThenInclude(t => t.Table)
+                    .Include(x => x.Order)
+                        .ThenInclude(o => o.Ticket)
+                            .ThenInclude(t => t.Area)
+                    .FirstOrDefaultAsync(x => x.Id == entityId, ct);
+
+                if (oi is null)
+                    return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+                var ticket = oi.Order.Ticket;
+                var orderInfo = new OrderInfo(
+                    OrderNumber: oi.Order.OrderNumber,
+                    SentAt: oi.Order.SentAt,
+                    TicketCode: ticket.Code,
+                    TableCode: ticket.Table.Code,
+                    AreaName: ticket.Area.Name
+                );
+
+                var items = new[]
+                {
+                    new ItemLine(
+                        ItemName: oi.ItemName,
+                        Quantity: oi.Quantity,
+                        UomCode: oi.UomCode,
+                        UnitPrice: 0,
+                        TotalAmount: 0,
+                        DisplayOrder: 0,
+                        SetMenuName: null,
+                        Notes: oi.Notes
+                    )
+                };
+
+                return Result.Success(new Response(
+                    Shop: shop,
+                    Order: orderInfo,
+                    Ticket: null,
+                    Items: items,
+                    Payments: null
+                ));
+            }
+
+            if (entityType == PrintEntityType.OrderItemDetail)
+            {
+                var detail = await db.OrderItemDetails
+                    .Include(d => d.OrderItem)
+                        .ThenInclude(oi => oi.Order)
+                            .ThenInclude(o => o.Ticket)
+                                .ThenInclude(t => t.Table)
+                    .Include(d => d.OrderItem)
+                        .ThenInclude(oi => oi.Order)
+                            .ThenInclude(o => o.Ticket)
+                                .ThenInclude(t => t.Area)
+                    .FirstOrDefaultAsync(d => d.Id == entityId, ct);
+
+                if (detail is null)
+                    return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+                var parentOi = detail.OrderItem;
+                var ticket = parentOi.Order.Ticket;
+                var orderInfo = new OrderInfo(
+                    OrderNumber: parentOi.Order.OrderNumber,
+                    SentAt: parentOi.Order.SentAt,
+                    TicketCode: ticket.Code,
+                    TableCode: ticket.Table.Code,
+                    AreaName: ticket.Area.Name
+                );
+
+                var items = new[]
+                {
+                    new ItemLine(
+                        ItemName: detail.ItemName,
+                        Quantity: detail.Quantity,
+                        UomCode: parentOi.UomCode,
+                        UnitPrice: 0,
+                        TotalAmount: 0,
+                        DisplayOrder: 0,
+                        SetMenuName: parentOi.ItemName,
+                        Notes: detail.Notes
+                    )
+                };
+
+                return Result.Success(new Response(
+                    Shop: shop,
+                    Order: orderInfo,
+                    Ticket: null,
+                    Items: items,
+                    Payments: null
+                ));
+            }
+
+            return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+        }
+
+        private async Task<Result<Response>> HandleFinalBillAsync(
+            string printType, string entityType, long entityId, Shop shop, CancellationToken ct)
+        {
+            if (entityType != PrintEntityType.Ticket)
+                return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+            var ticket = await db.Tickets
+                .Include(t => t.Table)
+                .Include(t => t.Area)
+                .Include(t => t.WaiterStaff)
+                .FirstOrDefaultAsync(t => t.Id == entityId, ct);
+
+            if (ticket is null)
+                return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+            var ticketInfo = new TicketInfo(
+                Code: ticket.Code,
+                TableCode: ticket.Table.Code,
+                AreaName: ticket.Area.Name,
+                GuestCount: ticket.GuestCount,
+                OpenedAt: ticket.OpenedAt,
+                WaiterName: ticket.WaiterStaff?.FullName,
+                Subtotal: ticket.Subtotal,
+                DiscountAmount: ticket.DiscountAmount,
+                ServiceChargeAmount: ticket.ServiceChargeAmount,
+                VatAmount: ticket.VatAmount,
+                TotalAmount: ticket.TotalAmount,
+                RoundingAdjustment: ticket.RoundingAdjustment,
+                PaidAmount: ticket.PaidAmount,
+                ChangeAmount: ticket.ChangeAmount
+            );
+
+            var items = await db.TicketItemSums
+                .Where(s => s.TicketId == ticket.Id)
+                .OrderBy(s => s.DisplayOrder)
+                .Select(s => new ItemLine(
+                    ItemName: s.ItemName,
+                    Quantity: s.TotalQuantity,
+                    UomCode: s.UomCode,
+                    UnitPrice: s.UnitPrice,
+                    TotalAmount: s.TotalAmount,
+                    DisplayOrder: s.DisplayOrder,
+                    SetMenuName: (string?)null,
+                    Notes: (string?)null
+                ))
+                .ToListAsync(ct);
+
+            IReadOnlyList<PaymentLine>? payments = null;
+
+            if (printType == PrintType.KetThuc)
+            {
+                payments = await db.TicketPaymentDetails
+                    .Where(p => p.TicketId == ticket.Id && p.Status == TicketPaymentStatus.Success)
+                    .Include(p => p.PaymentMethod)
+                    .OrderBy(p => p.CreatedAt)
+                    .Select(p => new PaymentLine(
+                        MethodName: p.PaymentMethod.Name,
+                        Amount: p.Amount
+                    ))
+                    .ToListAsync(ct);
+            }
+
+            return Result.Success(new Response(
+                Shop: shop,
+                Order: null,
+                Ticket: ticketInfo,
+                Items: items,
+                Payments: payments
+            ));
+        }
+    }
+}

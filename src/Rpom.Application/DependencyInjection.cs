@@ -2,6 +2,8 @@ using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Rpom.Application.Abstraction.Behaviors;
+using Rpom.Application.Abstraction.Printing;
+using Rpom.Application.Printing;
 
 namespace Rpom.Application;
 
@@ -24,6 +26,8 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(
             typeof(DependencyInjection).Assembly,
             includeInternalTypes: true);
+
+        services.AddScoped<IPrintJobEnqueuer, PrintJobEnqueuer>();
 
         return services;
     }

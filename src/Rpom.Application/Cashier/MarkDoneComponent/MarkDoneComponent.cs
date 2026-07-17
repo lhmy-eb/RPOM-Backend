@@ -1,11 +1,13 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Configuration;
 using Rpom.Application.Kitchen;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
@@ -31,7 +33,8 @@ public static class MarkDoneComponent
         ICurrentStaff currentStaff,
         IDateTimeProvider clock,
         ITableOperationGuard guard,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        IConfigValueService config) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -47,6 +50,8 @@ public static class MarkDoneComponent
 
             var ids = request.OrderItemDetailIds.Distinct().ToList();
             var comps = await db.OrderItemDetails
+                .Include(d => d.Item)
+                .Include(d => d.OrderItem)
                 .Where(d => ids.Contains(d.Id))
                 .ToListAsync(ct);
             if (comps.Count != ids.Count) return Result.Failure<Response>(OrderItemDetailErrors.NotFound);
@@ -62,8 +67,13 @@ public static class MarkDoneComponent
                 return Result.Failure<Response>(OrderItemDetailErrors.NotReady);
 
             DateTime now = clock.UtcNow;
+            int fallback = await config.GetIntAsync(ConfigCodes.KitchenLateThresholdMinutes, 15, ct);
             foreach (var d in comps)
             {
+                // Freeze LateMinutes: elapsed minutes from parent SentAt minus component's expected
+                // prep time (Item.PrepMinutes or global config fallback when null).
+                d.LateMinutes = (int)Math.Round((now - d.OrderItem.SentAt).TotalMinutes)
+                                - (d.Item.PrepMinutes ?? fallback);
                 d.Status = OrderItemStatus.Done;
                 d.DoneAt = now;
                 d.UpdatedAt = now;

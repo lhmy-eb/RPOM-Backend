@@ -1,11 +1,13 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Configuration;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
 
@@ -35,7 +37,8 @@ public static class MarkDoneOrderItem
         ICurrentStaff currentStaff,
         IDateTimeProvider clock,
         ITableOperationGuard guard,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        IConfigValueService config) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -51,6 +54,7 @@ public static class MarkDoneOrderItem
 
             var ids = request.OrderItemIds.Distinct().ToList();
             var items = await db.OrderItems
+                .Include(oi => oi.Item)
                 .Where(oi => ids.Contains(oi.Id) && oi.TicketId == request.TicketId)
                 .ToListAsync(ct);
 
@@ -65,11 +69,20 @@ public static class MarkDoneOrderItem
                 return Result.Failure<Response>(OrderItemErrors.NotReady);
 
             DateTime now = clock.UtcNow;
+
+            // Global fallback prep budget when the item itself has no PrepMinutes set.
+            int fallbackPrepMinutes = await config.GetIntAsync(ConfigCodes.KitchenLateThresholdMinutes, 15, ct);
+
             foreach (var oi in items)
             {
                 oi.Status = OrderItemStatus.Done;
                 oi.DoneAt = now;
                 oi.UpdatedAt = now;
+
+                // Freeze lateness at completion: total wait (SentAt → DoneAt) minus the prep
+                // budget (item-specific PrepMinutes, or the global fallback). Frozen here so
+                // later reporting reads a stable figure instead of recomputing against a moving "now".
+                oi.LateMinutes = (int)Math.Round((now - oi.SentAt).TotalMinutes) - (oi.Item.PrepMinutes ?? fallbackPrepMinutes);
             }
 
             // Persist the DONE transitions FIRST: the rollup reads item status via projection

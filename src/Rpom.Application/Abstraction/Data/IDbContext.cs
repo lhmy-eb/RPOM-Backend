@@ -6,6 +6,7 @@ using Rpom.Domain.Ai;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Configuration;
+using Rpom.Domain.Documents;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -58,6 +59,9 @@ public interface IDbContext
     DbSet<Shift> Shifts { get; }
     DbSet<KitchenStation> KitchenStations { get; }
     DbSet<Printer> Printers { get; }
+    DbSet<PrintJob> PrintJobs { get; }
+    DbSet<PrintConfig> PrintConfigs { get; }
+    DbSet<PrintTemplate> PrintTemplates { get; }
     DbSet<StaffNotification> StaffNotifications { get; }
     DbSet<NotificationReadState> NotificationReadStates { get; }
     DbSet<KitchenNotification> KitchenNotifications { get; }
@@ -87,7 +91,13 @@ public interface IDbContext
     DbSet<TicketItemSum> TicketItemSums { get; }
     DbSet<TicketInvoice> TicketInvoices { get; }
     DbSet<TicketInvoiceLine> TicketInvoiceLines { get; }
-    DbSet<EInvoice> EInvoices { get; }
+    DbSet<Domain.Sales.EInvoice> EInvoices { get; }
+
+    // --- Area J: Documents (cash vouchers) ---
+    DbSet<DocumentType> DocumentTypes { get; }
+    DbSet<Document> Documents { get; }
+    DbSet<Receive> Receives { get; }
+    DbSet<Payment> Payments { get; }
 
     // --- Area F: Reservation ---
     DbSet<Domain.Reservation.Reservation> Reservations { get; }

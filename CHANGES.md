@@ -1,22 +1,56 @@
 # Rpom Backend — Changelog
 
-Branch: `feature/reservation`
+Branch: `feature/cashier-pricing`
 
 ---
 
-## 1. Infrastructure
+## 1. Print Backend (2026-07-01)
 
-### 1.1 Transaction Pipeline (ACID)
+### 1.1 New Tables
+- `print_jobs` — job queue consumed by the Print Service (polling + status update).
+- `print_configs` — printer/auto-print configuration per counter/station.
+- `print_templates` — .repx template catalog managed via ERP.
+
+### 1.2 New Endpoints
+| Area | Route | Permission |
+|---|---|---|
+| Print Service (internal) | `POST /api/print/jobs/poll` | `print:service_access` |
+| Print Service (internal) | `POST /api/print/jobs/{id}/status` | `print:service_access` |
+| Print Service (internal) | `POST /api/print/printers/sync` | `print:service_access` |
+| Print Service (internal) | `POST /api/print/printers/register` | `print:service_access` |
+| Cashier | `GET/PUT /api/cashier/printers` | `print:config_manage` |
+| Cashier | `GET/PUT /api/cashier/print-config` | `print:config_manage` |
+| ERP | `GET/POST/PUT/DELETE /api/erp/print-templates` | `print:template_manage` |
+
+### 1.3 Triggers
+- **SendOrder** → enqueue BEP (kitchen) print job for each kitchen station that has items in the order.
+- **CloseTicket** (`POST /api/cashier/tickets/{id}/payment`) → enqueue KET_THUC (bill) print job. Auto-print configurable via `print.auto_close_after_payment` system config (default `true`).
+
+### 1.4 New Permissions
+| Code | Group | Assigned To |
+|---|---|---|
+| `print:trigger` | Cashier | Cashier role |
+| `print:config_manage` | Cashier | Cashier role |
+| `print:template_manage` | MasterData | Owner role (via `allPermissions`) |
+| `print:service_access` | Access | Owner role (internal service account only) |
+
+Seeded in `AccessSeeder` + granted to demo Cashier accounts in `CashierDemoSeeder`.
+
+---
+
+## 2. Infrastructure
+
+### 2.1 Transaction Pipeline (ACID)
 - **File**: `src/Rpom.Application/Abstraction/Behaviors/TransactionPipelineBehavior.cs`
 - Mọi `IBaseCommand` handler được auto-wrap trong DB transaction qua `CreateExecutionStrategy` (tương thích Npgsql EnableRetryOnFailure).
 - Handler gọi `SaveChangesAsync` nhiều lần → tất cả atomic (all-or-nothing).
 
-### 1.2 ConcurrencyVersionInterceptor
+### 2.2 ConcurrencyVersionInterceptor
 - **File**: `src/Rpom.Infrastructure/Database/ConcurrencyVersionInterceptor.cs`
 - `SaveChangesInterceptor`: auto-increment `Version` trên mọi Modified entity.
 - `ExceptionHandlingPipelineBehavior` catch `DbUpdateConcurrencyException` → 409.
 
-### 1.3 GetMenu — Ancestor Categories
+### 2.3 GetMenu — Ancestor Categories
 - **File**: `src/Rpom.Application/Cashier/GetMenu/GetMenu.cs:137-147`
 - Sau khi filter visible categories, extract ancestor IDs từ `Path` của mỗi category.
 - Include các ancestor còn thiếu vào response để FE build được drill-down tree.
@@ -448,8 +482,102 @@ Model: `item_area_locks` 1 dòng/(Item,Area) + 1 cờ `IsIngredientLock` (true=i
 - Response `UnlockItemArea` thêm `BlockedAreas: [{ areaId, components:[{id,name}], choiceCategories:[{id,name}] }]` (rỗng với item thường). FE biết chính xác area nào unlock được, area nào chưa + lý do. Hỗ trợ AllArea.
 - Item thường giữ nguyên: reject `Item.IngredientsNotAvailable` khi còn ingredient-locked.
 
-## 26. SendOrder — low-stock gate trước khi gửi bếp (2026-07-08)
+## 26. Discount manual-override — lock chỉ khi áp tay (2026-07-05)
+
+- **Vấn đề**: `SendOrder.TryAutoApplyDiscountAsync` đè `DiscountPolicyId` mỗi lần send, không có guard → cashier gỡ discount auto / chọn tay policy khác thì lần send sau bị auto ghi đè lại.
+- **Quyết định**: cột mới `Ticket.IsDiscountManual` (bool, default false). **Chỉ khoá khi áp tay**: `ApplyDiscountPolicy` set `true` (auto không đè policy cashier chọn); `RemoveDiscount` set `false` (mở khoá — send sau auto áp lại nếu đủ điều kiện). Auto-apply không set flag, bị skip khi flag `true`. (Bản đầu chốt "manual thắng vĩnh viễn" cho cả remove, nhưng test thực tế thấy nghịch trực giác → đổi.)
+- **Đổi policy** = 2 bước Remove → Apply (giữ guard `AlreadyApplied`); FE orchestrate. Cashier áp tay được **mọi** policy active kể cả auto.
+- **3 sửa BE**: `SendOrder.cs` (guard `IsDiscountManual` đầu `TryAutoApplyDiscountAsync`), `ApplyDiscountPolicy.cs` (flag = true), `RemoveDiscount.cs` (flag = false).
+- **FE OMS**: `CashPaymentScreen` — đổi policy remove-rồi-apply + bỏ filter `!isAutoApply` (list hiện mọi policy); `PaymentVoucherSection` — thêm nút **"Gỡ"** trên banner policy đang áp.
+- **Migration** `AddIsDiscountManualToTicket` (cột `is_discount_manual`, additive, default false).
+- **Test**: 4 case trong `DiscountIntegrationTests` (auto-apply khi chưa can thiệp, remove mở khoá → send sau auto áp lại, apply tay không bị auto đè, apply set flag). Spec: `docs/superpowers/specs/2026-07-05-discount-manual-override-design.md`.
+
+---
+
+---
+
+## 27. SendOrder — low-stock gate trước khi gửi bếp (2026-07-08)
+
 - Thêm `IStockAvailabilityService.CheckCartAsync` (impl `StockAvailabilityService`, read-only) chạy TRƯỚC khi gửi. Target = nguyên liệu BOM của các món **HasRecipe** + hàng **IsStockable** trực tiếp trong cart (kể cả component set menu). Tồn khả dụng mỗi target = `ItemStock.CurrentQty − Σ demand mọi dòng PENDING` (line OrderItem + set-menu component, **mọi khu bếp** — pool chung). Deduct thật vẫn ở StartCook nên PENDING = nhu cầu đã cam kết chưa trừ.
 - **Gate theo định mức tồn tối thiểu**: `available = CurrentQty − Σ pending − demand của cart đang gửi`; block khi `available < Item.LowStockThreshold` (null → 0). Tính cả lượng batch đang gửi → gửi xong tồn không tụt dưới định mức. Expand đổi về base UoM giống `StockMovementService`.
 - Thiếu bất kỳ target nào → **chặn toàn bộ, KHÔNG gửi gì**, trả **409** `Order.InsufficientStock` với message liệt kê từng món + nguyên liệu dưới định mức (`Tên(#id): Vật liệu(#id) còn X/định mức Y`). Không mở rộng Response (giữ `{ orderId, orderNumber, itemCount, totalAmount }`).
 - Đặt sau bước chặn món out-of-stock lock, trước mọi mutation → không side-effect khi thiếu. Test `SendOrderStockCheckTests` (block khi tồn < định mức / cho qua khi ≥ định mức).
+
+---
+
+## 28. Phiếu thu / Phiếu chi (Cash Receive/Payment Voucher) (2026-07-12)
+
+- **Spec**: `docs/superpowers/specs/2026-07-05-cash-receive-payment-voucher-design.md`. **Plan**: `docs/superpowers/plans/2026-07-12-cash-receive-payment-voucher.md`.
+- **Aggregate mới** `Documents` (`src/Rpom.Domain/Documents/`): `DocumentType` (catalog RECEIVE/PAYMENT, Owner-managed, seed 6 type — CRUD Owner deferred Phase 2), `Document` (header dùng chung, `Code` = `PT-yyyyMMdd-NNN`/`PC-yyyyMMdd-NNN`, `Direction`, `Status` ACTIVE/VOIDED), `Receive`/`Payment` (detail 1:1 shared-PK với `Document.Id`, mang `Amount`/`CashDrawerSessionId`/`CounterId`).
+- **Use case mới** (`src/Rpom.Application/CashDocuments/`, `src/Rpom.Application/Lookups/GetDocumentTypes/`): `CreateReceive`, `CreatePayment` (bắt buộc có drawer OPEN tại quầy, tự suy `CashDrawerSessionId` qua `CashDocumentFactory`), `VoidCashDocument` (chỉ khi ACTIVE + session còn OPEN — soft-cancel, giữ nguyên detail row), `ListCashDocuments`, `GetCashDocument`, `GetDocumentTypes` (lookup).
+- **Endpoint**: `POST /api/cash-documents/receive`, `POST /api/cash-documents/payment`, `POST /api/cash-documents/{id}/void`, `GET /api/cash-documents`, `GET /api/cash-documents/{id}`, `GET /api/lookups/document-types`. Permission mới: `cash_document:create_receive|create_payment|void|view` (nhóm Cashier, `Permissions.cs:69-72`).
+- **CloseCashDrawer đổi công thức variance**: `Expected = OpeningCash + cashRevenue + ΣReceive − ΣPayment` (chỉ tính voucher ACTIVE) — `src/Rpom.Application/CashDrawers/CloseCashDrawer/CloseCashDrawer.cs:132-140`.
+- **ShiftReport.Response** thêm `TotalReceive`/`TotalPayment` (`ShiftReport.cs:32-33,70-75`).
+- **Migration** `AddCashReceivePaymentVouchers` (4 bảng `document_types`/`documents`/`payments`/`receives`, additive).
+- **Biết trước, chưa fix**: `CashDocumentFactory.NextCodeAsync` sinh `Code` kiểu count-then-format, không an toàn concurrency — unique index trên `documents.code` chặn được trùng dữ liệu nhưng va chạm cùng ngày hiện trả về lỗi 500 thô thay vì lỗi retry sạch (theo dõi ở task follow-up T15).
+- **Docs**: `~/CapstoneProject/docs/07-features/07-shift-cash-drawer.md` thêm mục "Cash Vouchers (Receive / Payment)" (mục 8, renumber 8→15) — file này nằm ở repo docs ngoài, cập nhật riêng qua quy trình docs của dev.
+
+---
+
+## 29. Hóa đơn điện tử qua MInvoice (E-Invoice, máy tính tiền) (2026-07-12)
+
+Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice**, theo mô hình
+**hóa đơn khởi tạo từ máy tính tiền** (NĐ70/TT78). Chi tiết đầy đủ + rationale:
+`docs/07-features/11-einvoice.md`.
+
+### 28.1 Luồng
+- `CloseTicket` (khi `einvoice.enabled`) tạo `EInvoice` **PENDING** + `ScheduledPublishAt = ClosedAt + publish_delay_minutes`
+  (grace window để khách kịp đưa MST xuất HĐ công ty) — `src/Rpom.Application/Cashier/CloseTicket/CloseTicket.cs:186-199`.
+- Quartz `EInvoicePublishJob` (15s) → `ProcessPendingEInvoices` → `EInvoicePublishService.PublishAsync`
+  → `MInvoiceGateway` (**SaveSign**, idempotent qua `key_api = TicketId`).
+- Đóng bill **không chờ** MInvoice. Worker self-healing: publish khi đến hạn, retry FAILED, dò row PUBLISHING kẹt >2 phút.
+
+### 28.2 Bảng / Migration
+- `e_invoices` thêm lifecycle: `status`, `buyer_type`, `scheduled_publish_at`, `mcqt`, `lookup_code`,
+  `invoice_guid`, `invoice_series`, `invoice_number`, `retry_count`, `last_error`, `published_at`,
+  `version`, `phone_number`, `cccd` + index `(status, scheduled_publish_at)`.
+- Migration `AddEInvoiceLifecycle`; thêm `ReconcileEInvoiceSnapshot` (Up/Down **rỗng**, chỉ để đồng bộ
+  ModelSnapshot sau khi merge nhánh e-invoice vào cashier-pricing).
+
+### 28.3 Endpoints (persona Cashier)
+| Route | Permission |
+|---|---|
+| `GET /api/cashier/einvoice/lookup?taxCode=` | `einvoice:update_buyer` |
+| `PUT /api/cashier/einvoice/{ticketId}/buyer` | `einvoice:update_buyer` |
+| `POST /api/cashier/einvoice/{ticketId}/publish` | `einvoice:publish` |
+| `POST /api/cashier/einvoice/{ticketId}/cancel` | `einvoice:cancel` |
+| `GET /api/cashier/einvoice/{ticketId}` | `einvoice:view` |
+
+### 28.4 Config (`ConfigValue`, KHÔNG hardcode)
+`einvoice.enabled` · `minvoice_base_url` · `username` · `password` · `ma_dvcs` · `invoice_series` ·
+`payment_method_name` · `publish_delay_minutes` · `max_retry` · `taxlookup_quickmaster_url` ·
+`taxlookup_api_key` (không cần) · `poll_interval_seconds` (**hiện vô tác dụng** — Quartz hardcode 15s).
+
+### 28.5 Phát hiện khi test LIVE (quan trọng — đều đã fix)
+- **Hóa đơn máy tính tiền KHÔNG bao giờ lên `trang_thai=4`.** SaveSign trả `trang_thai=2` ("Đã ký")
+  nhưng **đã kèm MCQT hợp lệ** (`M1-26-RV1DV-...`) và đứng yên ở 2. → Luật chốt: **có `macqt` = PUBLISHED**.
+  Nếu chờ `4` thì mọi HĐ đã xuất sẽ kẹt mãi ở PUBLISHING (`MInvoiceStatusMapper.cs`).
+- **Response MInvoice có key JSON trùng** (`ngayDi` xuất hiện 2 lần) → `JsonNode`/`JsonObject` **ném
+  exception** → *mọi* lần publish crash. Đổi sang `JsonDocument` (dung thứ key trùng) — `MInvoiceGateway.ReadAsync`.
+- **Service charge phải nằm trong taxable base**: `AmountWithoutVat = Subtotal − Discount + ServiceCharge`,
+  nếu không sẽ vi phạm ràng buộc `AmountWithoutVat + VatAmount == TotalAmount` của MInvoice (bill có SC = đa số).
+- **`key_api` dedup là thật**: publish 2 lần cùng key → trả về **cùng 1 hóa đơn** (cùng `shdon`, cùng guid).
+  → Đường retry/reconcile an toàn.
+- **Tra MST** đi qua QuickMasterAPI `TaxCode_Search` (`?TaxCode=&langId=1`, AllowAnonymous, response bọc
+  `result.Data`) — vì API tra MST của MInvoice chỉ nhận IP đã whitelist.
+
+### 28.6 Quyết định thiết kế
+- **PUBLISHED là terminal** — MInvoice **không có callback**; `GetInfoInvoice` là cách pull duy nhất, và
+  RPOM **ngừng theo dõi** sau khi có MCQT (bill đã in, khách đã về). Job reconcile định kỳ cho row
+  PUBLISHED đã cân nhắc và **cố ý hoãn**.
+- **ONLINE-ONLY** — KHÔNG làm offline invoicing. Mô hình máy tính tiền chính thức cho phép POS tự sinh
+  mã tra cứu (`sobaomat`) để in phiếu khi mất mạng rồi đẩy sau; RPOM **cố ý không làm** (ngoài scope
+  capstone). Worker async vốn đã đảm bảo mất mạng không chặn việc đóng bill — HĐ sẽ phát hành khi có mạng lại.
+- **Biết trước, chưa fix**: `HuyHoaDon` từ chối hủy HĐ đang ở `trang_thai=2` (đã ký, có MCQT) → gateway
+  trả `CancelNotAllowed` (không crash). Cần xác nhận điều kiện hủy với MInvoice trước khi dựa vào Cancel.
+
+### 28.7 Test
+- Unit/integration: **367/367 pass**.
+- **Live tests** (`LiveEInvoiceIntegrationTests`, gate `RPOM_LIVE_EINVOICE=1`, không chạy CI): tra MST
+  (hợp lệ/sai) · publish → **PUBLISHED có MCQT thật** · idempotency `key_api`. Config đọc từ DB dev.
+- Script nạp config: `einvoice-config.local.sql` (git-ignored, UPSERT, không đụng seeder).

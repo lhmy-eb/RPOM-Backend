@@ -35,6 +35,7 @@ public sealed class ConfigValueSeeder(
             // ----- Reservation hold window -----
             (ConfigCodes.ReservationPreBufferMinutes, "30", ConfigValueType.Number, "Pre-buffer hold window (phút) trước TargetTime"),
             (ConfigCodes.ReservationGracePeriodMinutes, "30", ConfigValueType.Number, "Grace period hold window (phút) sau TargetTime"),
+            (ConfigCodes.ReservationMinAdvanceMinutes, "120", ConfigValueType.Number, "Đặt bàn phải đặt trước tối thiểu (phút); 0 = tắt"),
 
             // ----- Kitchen -----
             (ConfigCodes.KitchenLateThresholdMinutes, "15", ConfigValueType.Number,
@@ -52,6 +53,8 @@ public sealed class ConfigValueSeeder(
 
             // ----- Printing -----
             (ConfigCodes.KdsPrintCopiesDefault, "1", ConfigValueType.Number, "Số bản in mặc định cho printer"),
+            (ConfigCodes.PrintAutoCloseAfterPayment, "false", ConfigValueType.Bool,
+                "Auto tạo lệnh in KET_THUC + close ticket sau khi thanh toán đủ; false = cashier tự click In kết thúc"),
 
             // ----- Table operation lock -----
             (ConfigCodes.TableLockTtlSeconds, "60", ConfigValueType.Number,
@@ -63,6 +66,21 @@ public sealed class ConfigValueSeeder(
 
             // ----- Transfer table -----
             (ConfigCodes.TransferUseTargetAreaServiceCharge, "true", ConfigValueType.Bool,
+                "Khi chuyển bàn sang khu khác: true = dùng service charge của khu đích; false = giữ service charge của phiếu."),
+
+            // ----- E-Invoice (MInvoice) -----
+            (ConfigCodes.EInvoiceEnabled, "false", ConfigValueType.Bool, "Bật auto-issue hóa đơn điện tử khi đóng bill"),
+            (ConfigCodes.EInvoiceMInvoiceBaseUrl, "https://0106026495-999.minvoice.site", ConfigValueType.Text, "Host MInvoice (test tenant)"),
+            (ConfigCodes.EInvoiceUsername, "", ConfigValueType.Text, "Tài khoản API MInvoice"),
+            (ConfigCodes.EInvoicePassword, "", ConfigValueType.Text, "Mật khẩu API MInvoice"),
+            (ConfigCodes.EInvoiceMaDvcs, "VP", ConfigValueType.Text, "Mã đơn vị cơ sở MInvoice"),
+            (ConfigCodes.EInvoiceSeries, "", ConfigValueType.Text, "Ký hiệu hóa đơn máy tính tiền (vd 1C25MYY)"),
+            (ConfigCodes.EInvoicePaymentMethodName, "TM/CK", ConfigValueType.Text, "Hình thức thanh toán mặc định trên hóa đơn"),
+            (ConfigCodes.EInvoicePublishDelayMinutes, "5", ConfigValueType.Number, "Số phút chờ sau khi đóng bill rồi mới phát hành (grace window)"),
+            (ConfigCodes.EInvoiceMaxRetry, "5", ConfigValueType.Number, "Số lần worker retry khi phát hành lỗi"),
+            (ConfigCodes.EInvoicePollIntervalSeconds, "15", ConfigValueType.Number, "Chu kỳ worker quét (giây)"),
+            (ConfigCodes.EInvoiceTaxLookupQuickMasterUrl, "", ConfigValueType.Text, "Link QuickMasterAPI để tra cứu MST"),
+            (ConfigCodes.EInvoiceTaxLookupApiKey, "", ConfigValueType.Text, "Key auth sang QuickMasterAPI (nếu cần)")
                 "Khi chuyển bàn sang khu khác: true = dùng service charge của khu đích; false = giữ service charge của phiếu."),
 
             // ----- Staff Scheduling -----

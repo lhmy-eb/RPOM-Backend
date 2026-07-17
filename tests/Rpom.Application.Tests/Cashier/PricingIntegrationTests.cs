@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -266,7 +267,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         // Mark done one at a time.
         foreach (var id in ids)
         {
-            var d = await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+            var d = await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
                 .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { id }), CancellationToken.None);
             d.IsSuccess.Should().BeTrue();
         }
@@ -283,7 +284,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         var a = await AddItem(ticket, _phoId, 2);
         var b = await AddItem(ticket, _cocaId, 1);
 
-        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockAvail(), Version())
+        var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticket, new List<long> { a.Value.CartItemId }), CancellationToken.None);
         send.IsSuccess.Should().BeTrue();
 
@@ -482,7 +483,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
     private Task<Result<SendOrder.Response>> Send(long ticketId)
     {
-        return new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockAvail(), Version())
+        return new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
     }
 
@@ -498,7 +499,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
             .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
         await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
             .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
-        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
             .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
 
         var r = await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
@@ -573,7 +574,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
             .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
         await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
             .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
-        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
             .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
 
         await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
@@ -602,6 +603,15 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
     private IStockAvailabilityService StockAvail() =>
         new StockAvailabilityService(
             _ctx, new UomConverter(_ctx));
+
+    private static IStockAvailabilityService StockGate()
+    {
+        // These tests predate the low-stock gate and do not exercise it — report no shortages.
+        var stock = Substitute.For<IStockAvailabilityService>();
+        stock.CheckCartAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>())
+            .Returns(Array.Empty<CartShortage>());
+        return stock;
+    }
 
     // Null config → typed accessors fall back to defaults (TTL = 60s).
     private IConfigValueService Config()

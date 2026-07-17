@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Domain.Documents;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Restaurant;
@@ -39,6 +40,7 @@ public sealed class LookupSeeder(
         await SeedDenominationsAsync(db, now, ct);
         await SeedPaymentMethodsAsync(db, now, ct);
         await SeedCancellationReasonsAsync(db, now, ct);
+        await SeedDocumentTypesAsync(db, now, ct);
         await SeedCategoriesAsync(db, now, ct);
         await SeedItemsAsync(db, now, ct);
 
@@ -278,6 +280,39 @@ public sealed class LookupSeeder(
                 Code = r.Code,
                 Name = r.Name,
                 DisplayOrder = r.Order,
+                IsActive = true,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task SeedDocumentTypesAsync(ApplicationDbContext db, DateTime now, CancellationToken ct)
+    {
+        var types = new (string Code, string Name, string Direction)[]
+        {
+            ("RECEIVE_FLOAT", "Góp quỹ / nạp thêm tiền lẻ", DocumentDirection.Receive),
+            ("RECEIVE_OTHER", "Thu khác", DocumentDirection.Receive),
+            ("PAY_SUPPLIER", "Trả nhà cung cấp", DocumentDirection.Payment),
+            ("PAY_STAFF_ADVANCE", "Tạm ứng nhân viên", DocumentDirection.Payment),
+            ("PAY_PETTY", "Chi mua lặt vặt", DocumentDirection.Payment),
+            ("PAY_OTHER", "Chi khác", DocumentDirection.Payment),
+        };
+        var existing = (await db.DocumentTypes.Select(x => x.Code).ToListAsync(ct)).ToHashSet();
+        foreach ((string Code, string Name, string Direction) t in types)
+        {
+            if (existing.Contains(t.Code))
+            {
+                continue;
+            }
+
+            db.DocumentTypes.Add(new DocumentType
+            {
+                Code = t.Code,
+                Name = t.Name,
+                Direction = t.Direction,
                 IsActive = true,
                 CreatedAt = now,
                 UpdatedAt = now

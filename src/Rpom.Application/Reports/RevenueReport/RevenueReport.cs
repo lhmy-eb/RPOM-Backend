@@ -45,6 +45,13 @@ public static class RevenueReport
         decimal CashAmount, decimal QrAmount, decimal TotalPaidAmount,
         decimal AverageServiceDurationMinutes);
 
+    /// <summary>
+    ///     Flattened payment row. Payment method Code is projected via an explicit
+    ///     join (no lazy-loading, no Include) so a request-scoped DbContext that has
+    ///     never tracked the PaymentMethod cannot leave the navigation null.
+    /// </summary>
+    private sealed record PaymentInfo(long TicketId, string Code, decimal Amount);
+
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
     {
         public async Task<Result<Response>> Handle(Query q, CancellationToken ct)
@@ -53,23 +60,30 @@ public static class RevenueReport
             var from = q.Filter.FromDate ?? now.Date.AddDays(-30);
             var to = q.Filter.ToDate ?? now.Date.AddDays(1).AddTicks(-1);
 
-            // --- Base invoice query ---
-            var invoiceQuery = db.TicketInvoices
-                .Where(i => i.ClosedAt >= from && i.ClosedAt <= to);
-            if (q.Filter.CounterId.HasValue)
-                invoiceQuery = invoiceQuery.Where(i => i.CounterId == q.Filter.CounterId.Value);
-            if (q.Filter.AreaId.HasValue)
-                invoiceQuery = invoiceQuery.Where(i => i.AreaId == q.Filter.AreaId.Value);
-            if (q.Filter.ShiftId.HasValue)
-                invoiceQuery = invoiceQuery.Where(i => i.ShiftId == q.Filter.ShiftId.Value);
+            // Reusable filtered invoice query — the SAME counter/area/shift filter is
+            // applied to the base period AND every comparison period (prev / same-DoW /
+            // 30-day) so a filtered request is never compared against an unfiltered baseline.
+            IQueryable<TicketInvoice> FilteredInvoices(DateTime f, DateTime t)
+            {
+                var query = db.TicketInvoices.Where(i => i.ClosedAt >= f && i.ClosedAt <= t);
+                if (q.Filter.CounterId.HasValue)
+                    query = query.Where(i => i.CounterId == q.Filter.CounterId.Value);
+                if (q.Filter.AreaId.HasValue)
+                    query = query.Where(i => i.AreaId == q.Filter.AreaId.Value);
+                if (q.Filter.ShiftId.HasValue)
+                    query = query.Where(i => i.ShiftId == q.Filter.ShiftId.Value);
+                return query;
+            }
 
-            var invoices = await invoiceQuery.ToListAsync(ct);
+            var invoices = await FilteredInvoices(from, to).ToListAsync(ct);
 
             // --- Payment aggregation ---
             var ticketIds = invoices.Select(i => i.TicketId).ToList();
             var payments = ticketIds.Count > 0
                 ? await db.TicketPaymentDetails
                     .Where(p => ticketIds.Contains(p.TicketId) && p.Status == TicketPaymentStatus.Success)
+                    .Join(db.PaymentMethods, p => p.PaymentMethodId, m => m.Id,
+                        (p, m) => new PaymentInfo(p.TicketId, m.Code, p.Amount))
                     .ToListAsync(ct)
                 : [];
 
@@ -124,8 +138,8 @@ public static class RevenueReport
                 ? totalDiscount / discountedBillCount : 0;
             decimal totalDiscountPct = totalSubtotal > 0 ? totalDiscount / totalSubtotal * 100 : 0;
 
-            decimal cashAmount = payments.Where(p => p.PaymentMethod.Code == "CASH").Sum(p => p.Amount);
-            decimal qrAmount = payments.Where(p => p.PaymentMethod.Code == "QR").Sum(p => p.Amount);
+            decimal cashAmount = payments.Where(p => p.Code == PaymentMethodCodes.Cash).Sum(p => p.Amount);
+            decimal qrAmount = payments.Where(p => p.Code == PaymentMethodCodes.Qr).Sum(p => p.Amount);
             decimal totalPaid = payments.Sum(p => p.Amount);
             decimal cashRate = totalPaid > 0 ? cashAmount / totalPaid * 100 : 0;
             decimal qrRate = totalPaid > 0 ? qrAmount / totalPaid * 100 : 0;
@@ -135,32 +149,35 @@ public static class RevenueReport
             double avgServiceDuration = invoices.Count > 0
                 ? invoices.Average(i => (i.ClosedAt - i.OpenedAt).TotalMinutes) : 0;
             int cancelledItemCount = cancelledItems.Count;
-            decimal cancelRate = totalItemsSold + cancelledItemCount > 0
-                ? (decimal)cancelledItemCount / (totalItemsSold + cancelledItemCount) * 100 : 0;
-            decimal refundAmount = cancelledItems.Sum(oi => oi.LineTotal);
+            // Cancellation rate compares quantities to quantities (both numerator and
+            // denominator in item units) — not "number of cancelled rows" vs "sold quantity".
+            decimal cancelledQty = cancelledItems.Sum(oi => oi.Quantity);
+            decimal cancelRate = totalItemsSold + cancelledQty > 0
+                ? cancelledQty / (totalItemsSold + cancelledQty) * 100 : 0;
+            // Real refunds are recorded on the immutable invoice (CLAUDE.md §24 — cancelling a
+            // PENDING item removes it from the bill via recompute, it does NOT refund money).
+            decimal refundAmount = invoices.Sum(i => i.RefundAmount);
 
             // --- Comparison metrics ---
-            var halfSpan = TimeSpan.FromTicks((to - from).Ticks / 2);
-            var prevFrom = from - halfSpan;
-            var prevTo = from;
-            decimal prevPeriodRevenue = await db.TicketInvoices
-                .Where(i => i.ClosedAt >= prevFrom && i.ClosedAt <= prevTo).SumAsync(i => i.TotalAmount, ct);
+            // Previous period must have the SAME length as the current one (full span, not half),
+            // otherwise the comparison compares a full period against a half period.
+            var span = to - from;
+            var prevFrom = from - span;
+            var prevTo = from.AddTicks(-1);
+            decimal prevPeriodRevenue = await FilteredInvoices(prevFrom, prevTo).SumAsync(i => i.TotalAmount, ct);
             decimal prevChangePct = prevPeriodRevenue > 0
                 ? (totalRevenue - prevPeriodRevenue) / prevPeriodRevenue * 100 : 0;
 
             var sameDowFrom = from.AddDays(-7);
             var sameDowTo = to.AddDays(-7);
-            decimal sameDowRevenue = await db.TicketInvoices
-                .Where(i => i.ClosedAt >= sameDowFrom && i.ClosedAt <= sameDowTo).SumAsync(i => i.TotalAmount, ct);
+            decimal sameDowRevenue = await FilteredInvoices(sameDowFrom, sameDowTo).SumAsync(i => i.TotalAmount, ct);
             decimal sameDowChangePct = sameDowRevenue > 0
                 ? (totalRevenue - sameDowRevenue) / sameDowRevenue * 100 : 0;
 
             var thirtyFrom = now.AddDays(-30);
             var thirtyTo = now;
-            decimal thirtyDayRevenue = await db.TicketInvoices
-                .Where(i => i.ClosedAt >= thirtyFrom && i.ClosedAt <= thirtyTo).SumAsync(i => i.TotalAmount, ct);
-            int thirtyDayBills = await db.TicketInvoices
-                .Where(i => i.ClosedAt >= thirtyFrom && i.ClosedAt <= thirtyTo).CountAsync(ct);
+            decimal thirtyDayRevenue = await FilteredInvoices(thirtyFrom, thirtyTo).SumAsync(i => i.TotalAmount, ct);
+            int thirtyDayBills = await FilteredInvoices(thirtyFrom, thirtyTo).CountAsync(ct);
             decimal thirtyDayAvgRevenue = thirtyDayBills > 0 ? thirtyDayRevenue / thirtyDayBills * billCount : 0;
             decimal vsThirtyDayPct = thirtyDayAvgRevenue > 0
                 ? (totalRevenue - thirtyDayAvgRevenue) / thirtyDayAvgRevenue * 100 : 0;
@@ -182,7 +199,7 @@ public static class RevenueReport
         }
 
         private static IReadOnlyList<BreakdownRow> BuildBreakdown(
-            string groupBy, List<TicketInvoice> invoices, List<TicketPaymentDetail> payments)
+            string groupBy, List<TicketInvoice> invoices, List<PaymentInfo> payments)
         {
             var payByTicket = payments.GroupBy(p => p.TicketId)
                 .ToDictionary(g => g.Key, g => g.ToList());
@@ -203,7 +220,7 @@ public static class RevenueReport
         }
 
         private static BreakdownRow MakeRow(string label, List<TicketInvoice> invs,
-            Dictionary<long, List<TicketPaymentDetail>> payByTicket)
+            Dictionary<long, List<PaymentInfo>> payByTicket)
         {
             int count = invs.Count;
             decimal rev = invs.Sum(i => i.TotalAmount);
@@ -214,8 +231,8 @@ public static class RevenueReport
             int guests = invs.Sum(i => (int)i.GuestCount);
             var tids = invs.Select(i => i.TicketId).ToList();
             var pays = tids.SelectMany(tid => payByTicket.GetValueOrDefault(tid, [])).ToList();
-            decimal cash = pays.Where(p => p.PaymentMethod.Code == "CASH").Sum(p => p.Amount);
-            decimal qr = pays.Where(p => p.PaymentMethod.Code == "QR").Sum(p => p.Amount);
+            decimal cash = pays.Where(p => p.Code == PaymentMethodCodes.Cash).Sum(p => p.Amount);
+            decimal qr = pays.Where(p => p.Code == PaymentMethodCodes.Qr).Sum(p => p.Amount);
             double avgDur = count > 0
                 ? invs.Average(i => (i.ClosedAt - i.OpenedAt).TotalMinutes) : 0;
             return new BreakdownRow(label, rev, sub, disc, sc, vat,

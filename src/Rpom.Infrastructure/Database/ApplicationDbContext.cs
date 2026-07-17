@@ -5,6 +5,7 @@ using Rpom.Domain.Ai;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Configuration;
+using Rpom.Domain.Documents;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -54,6 +55,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Shift> Shifts => Set<Shift>();
     public DbSet<KitchenStation> KitchenStations => Set<KitchenStation>();
     public DbSet<Printer> Printers => Set<Printer>();
+    public DbSet<PrintJob> PrintJobs => Set<PrintJob>();
+    public DbSet<PrintConfig> PrintConfigs => Set<PrintConfig>();
+    public DbSet<PrintTemplate> PrintTemplates => Set<PrintTemplate>();
     public DbSet<StaffNotification> StaffNotifications => Set<StaffNotification>();
     public DbSet<NotificationReadState> NotificationReadStates => Set<NotificationReadState>();
     public DbSet<KitchenNotification> KitchenNotifications => Set<KitchenNotification>();
@@ -84,6 +88,12 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<TicketInvoice> TicketInvoices => Set<TicketInvoice>();
     public DbSet<TicketInvoiceLine> TicketInvoiceLines => Set<TicketInvoiceLine>();
     public DbSet<EInvoice> EInvoices => Set<EInvoice>();
+
+    // --- Area J: Documents (cash vouchers) ---
+    public DbSet<DocumentType> DocumentTypes => Set<DocumentType>();
+    public DbSet<Document> Documents => Set<Document>();
+    public DbSet<Receive> Receives => Set<Receive>();
+    public DbSet<Payment> Payments => Set<Payment>();
 
     // --- Area F: Reservation ---
     public DbSet<Reservation> Reservations => Set<Reservation>();

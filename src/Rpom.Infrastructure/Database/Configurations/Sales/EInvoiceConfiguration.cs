@@ -25,5 +25,18 @@ internal sealed class EInvoiceConfiguration : IEntityTypeConfiguration<EInvoice>
             .WithOne(x => x.EInvoice)
             .HasForeignKey<EInvoice>(x => x.TicketId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Property(x => x.Status).IsRequired().HasMaxLength(20);
+        builder.Property(x => x.BuyerType).IsRequired().HasMaxLength(20);
+        builder.Property(x => x.PhoneNumber).HasMaxLength(20);
+        builder.Property(x => x.Cccd).HasMaxLength(20);
+        builder.Property(x => x.Mcqt).HasMaxLength(30);
+        builder.Property(x => x.LookupCode).HasMaxLength(20);
+        builder.Property(x => x.InvoiceGuid).HasMaxLength(40);
+        builder.Property(x => x.InvoiceSeries).HasMaxLength(10);
+        builder.Property(x => x.LastError).HasMaxLength(500);
+        builder.Property(x => x.Version).IsConcurrencyToken();
+
+        builder.HasIndex(x => new { x.Status, x.ScheduledPublishAt });
     }
 }

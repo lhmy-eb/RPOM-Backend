@@ -401,6 +401,25 @@ tests/
 
 **LUÔN đọc docs liên quan TRƯỚC khi implement.** Đừng đoán business rule từ shape của code. Memory `feedback_read_docs_first` đã ghi rõ.
 
+### 21.1 Bộ docs project = knowledge base (BLOCKING — ghi lại sau khi code)
+
+Capstone project có **bộ document riêng** tại `~/CapstoneProject/docs/` — đây là **nơi lưu trữ knowledge chính thức** của cả project (không phải chỉ backend). Cấu trúc:
+
+| Folder | Chứa gì |
+|---|---|
+| `00-product` … `05-architecture` | Product, requirements, domain, processes, specs, architecture |
+| `06-design-history/specs` | Spec lịch sử theo ngày |
+| `07-features/*.md` | **Feature docs đã reconcile với source code** (vd `08-kitchen-kds.md`, `05-ordering-table-ops.md`) — mô tả hành vi thật của từng feature |
+| `diagrams` | Sơ đồ |
+
+**Hard rule — mọi thay đổi phải được document lại vào bộ docs này:**
+- Viết/sửa code, thêm entity/cột/endpoint/job, đổi business rule, thêm config, migration → **PHẢI cập nhật doc tương ứng** trong `~/CapstoneProject/docs/` (thường là `07-features/<feature>.md`, và spec ở `docs/superpowers/specs/` nếu là feature mới).
+- Không để doc stale: nếu code đã đổi mà doc mô tả cái cũ → sửa doc trong cùng đợt làm việc, coi như một phần của "done".
+- Doc là **English** (theo §0). Ghi rõ `file:line` khi tham chiếu code để doc verify được.
+- Đây là bước bắt buộc **sau** khi code + test xong, **trước** khi coi task hoàn tất — song song với `CHANGES.md` (§30, changelog ngắn của repo) nhưng khác mục đích: bộ docs project là knowledge đầy đủ, `CHANGES.md` chỉ là nhật ký thay đổi.
+
+**Why**: bộ docs này là source-of-truth để cả team (và các session sau) hiểu project mà không phải đọc lại toàn bộ code. Code đổi mà doc không đổi → knowledge base sai lệch, mất giá trị.
+
 ---
 
 ## 22. Context-specific Reminders

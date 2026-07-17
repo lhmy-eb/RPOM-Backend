@@ -267,6 +267,7 @@ public sealed class SeatReservationTests : IAsyncLifetime
     {
         var c = Substitute.For<IConfigValueService>();
         c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        c.GetAsync(Rpom.Application.Configuration.ConfigCodes.ReservationMinAdvanceMinutes, Arg.Any<CancellationToken>()).Returns("0");
         return c;
     }
 

@@ -58,6 +58,30 @@ public static class ItemSalesDetail
 
             int totalCount = await query.CountAsync(ct);
 
+            // Summary aggregates the ENTIRE filtered set (all pages), computed in SQL.
+            var invTotals = await query
+                .GroupBy(_ => 1)
+                .Select(g => new
+                {
+                    Revenue = g.Sum(i => i.TotalAmount),
+                    Discount = g.Sum(i => i.DiscountAmount),
+                    Paid = g.Sum(i => i.PaidAmount)
+                })
+                .FirstOrDefaultAsync(ct);
+            var lineTotals = await query
+                .SelectMany(i => i.Lines)
+                .GroupBy(_ => 1)
+                .Select(g => new { Items = g.Count(), Quantity = g.Sum(l => l.Quantity) })
+                .FirstOrDefaultAsync(ct);
+
+            var summary = new SummaryRow(
+                totalCount,
+                lineTotals?.Items ?? 0,
+                lineTotals?.Quantity ?? 0m,
+                invTotals?.Revenue ?? 0m,
+                invTotals?.Discount ?? 0m,
+                invTotals?.Paid ?? 0m);
+
             var invoices = await query
                 .OrderByDescending(i => i.ClosedAt)
                 .Skip((q.PageNumber - 1) * q.PageSize)
@@ -79,13 +103,6 @@ public static class ItemSalesDetail
                         l.VatPercent, l.LineSubtotal, l.TotalDiscount,
                         l.TotalAmount, null)).ToList());
             }).ToList();
-
-            var summary = new SummaryRow(
-                totalCount, invoices.Sum(i => i.Lines.Count),
-                invoices.Sum(i => i.Lines.Sum(l => l.Quantity)),
-                invoices.Sum(i => i.TotalAmount),
-                invoices.Sum(i => i.DiscountAmount),
-                invoices.Sum(i => i.PaidAmount));
 
             return Result.Success(new Response(bills, summary, q.PageNumber, q.PageSize, totalCount));
         }

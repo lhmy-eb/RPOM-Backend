@@ -183,7 +183,45 @@ public sealed class CreateReservationTests : IAsyncLifetime
         res.Error.Code.Should().Be("Reservation.NoTables");
     }
 
+    [Fact]
+    public async Task TargetWithinMinAdvance_Fails()
+    {
+        var res = await HandlerMinAdvance(120).Handle(new CreateReservation.Command(
+            _counter1, DateTime.UtcNow.AddMinutes(30), "A", "1", 2, null, new[] { _tableA }),
+            CancellationToken.None);
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("Reservation.TooSoon");
+    }
+
+    [Fact]
+    public async Task PastTarget_Fails()
+    {
+        var res = await HandlerMinAdvance(120).Handle(new CreateReservation.Command(
+            _counter1, DateTime.UtcNow.AddHours(-1), "A", "1", 2, null, new[] { _tableA }),
+            CancellationToken.None);
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("Reservation.TooSoon");
+    }
+
+    [Fact]
+    public async Task TargetBeyondMinAdvance_Succeeds()
+    {
+        var res = await HandlerMinAdvance(120).Handle(new CreateReservation.Command(
+            _counter1, DateTime.UtcNow.AddHours(3), "A", "1", 2, null, new[] { _tableA }),
+            CancellationToken.None);
+        res.IsSuccess.Should().BeTrue();
+    }
+
     private CreateReservation.Handler Handler() => new(_ctx, Staff(), Clock(), Config(), Version());
+
+    private CreateReservation.Handler HandlerMinAdvance(int minutes)
+    {
+        var c = Substitute.For<IConfigValueService>();
+        c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        c.GetAsync(ConfigCodes.ReservationMinAdvanceMinutes, Arg.Any<CancellationToken>())
+            .Returns(minutes.ToString());
+        return new(_ctx, Staff(), Clock(), c, Version());
+    }
 
     private static IVersionService Version() => Substitute.For<IVersionService>();
 
@@ -193,6 +231,7 @@ public sealed class CreateReservationTests : IAsyncLifetime
     {
         var c = Substitute.For<IConfigValueService>();
         c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        c.GetAsync(ConfigCodes.ReservationMinAdvanceMinutes, Arg.Any<CancellationToken>()).Returns("0");
         return c;
     }
 

@@ -92,4 +92,8 @@ public static class TicketErrors
     public static readonly Error SplitSourcePaid = Error.Conflict(
         "Ticket.SplitSourcePaid",
         "Hoá đơn nguồn đã có thanh toán — không thể tách. Hãy tách trước khi thanh toán.");
+
+    public static readonly Error SplitItemsNotAllDone = Error.Conflict(
+        "Ticket.SplitItemsNotAllDone",
+        "Chỉ được tách hoá đơn khi tất cả món đã hoàn thành (DONE).");
 }

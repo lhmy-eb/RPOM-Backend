@@ -209,7 +209,136 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
         result.Value[0].Rank.Should().Be(1);
     }
 
+    [Fact]
+    public async Task TopSellerReport_ByQuantity_OrdersByQuantity()
+    {
+        var env = await SeedEnvAsync();
+        var now = _now;
+
+        var lines = new List<TicketInvoiceLine>
+        {
+            // High revenue, low quantity.
+            new() { ItemId = 1, ItemCode = "PHO", ItemName = "Pho", UomCode = "BAT", UomName = "Bat", Quantity = 2, UnitPrice = 100000, LineSubtotal = 200000, TotalAmount = 200000, DisplayOrder = 1, CreatedAt = now },
+            // Low revenue, high quantity — must rank first when sorting by quantity.
+            new() { ItemId = 2, ItemCode = "TRA", ItemName = "Tra", UomCode = "LY", UomName = "Ly", Quantity = 20, UnitPrice = 5000, LineSubtotal = 100000, TotalAmount = 100000, DisplayOrder = 2, CreatedAt = now }
+        };
+        await SeedTicketAndInvoiceAsync(env, "T-TOPQ-1", 300000, 300000, 2, now, lines: lines);
+
+        var handler = new TopSellerReport.Handler(_ctx);
+        var result = await handler.Handle(new TopSellerReport.Query(
+            new ReportFilter(null, null, null, null, null, null), 2, "quantity"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value[0].ItemCode.Should().Be("TRA");
+    }
+
+    [Fact]
+    public async Task DetailedRevenueReport_Summary_CoversAllPagesNotJustCurrentPage()
+    {
+        var env = await SeedEnvAsync();
+        var now = _now;
+
+        for (int i = 0; i < 3; i++)
+            await SeedTicketAndInvoiceAsync(env, $"T-PAGE-{i + 1}", 100000, 100000, 2, now.AddMinutes(-i));
+
+        var handler = new DetailedRevenueReport.Handler(_ctx);
+        var result = await handler.Handle(new DetailedRevenueReport.Query(
+            new ReportFilter(now.Date.AddDays(-1), now.Date.AddDays(1), null, null, null, null),
+            PageNumber: 2, PageSize: 1), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Bills.Should().HaveCount(1);            // page shows a single bill
+        result.Value.Summary.TotalBills.Should().Be(3);
+        result.Value.Summary.TotalRevenue.Should().Be(300000); // whole set, not the page
+    }
+
+    [Fact]
+    public async Task RevenueReport_RefundAmount_ComesFromInvoice()
+    {
+        var env = await SeedEnvAsync();
+        var now = _now;
+
+        var (_, invoice) = await SeedTicketAndInvoiceAsync(env, "T-REF-1", 200000, 206000, 2, now.AddMinutes(-10));
+        invoice.RefundAmount = 30000;
+        await _ctx.SaveChangesAsync();
+        _ctx.ChangeTracker.Clear();
+
+        var handler = new RevenueReport.Handler(_ctx);
+        var result = await handler.Handle(new RevenueReport.Query(
+            new ReportFilter(null, null, null, null, null, null), "day"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.RefundAmount.Should().Be(30000);
+    }
+
+    /// <summary>
+    ///     Reproduces production conditions: the request-scoped DbContext has never
+    ///     tracked a PaymentMethod, so EF relationship fix-up cannot populate the
+    ///     navigation. Any handler reading p.PaymentMethod without Include() throws.
+    /// </summary>
+    [Fact]
+    public async Task RevenueReport_ColdContext_ReadsPaymentMethodWithoutNre()
+    {
+        var env = await SeedEnvAsync();
+        var now = _now;
+
+        await SeedTicketAndInvoiceAsync(env, "T-COLD-1", 200000, 206000, 2, now.AddMinutes(-30));
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Code == "T-COLD-1");
+        _ctx.TicketPaymentDetails.Add(new TicketPaymentDetail
+        {
+            TicketId = ticket.Id, PaymentMethodId = env.PayCash.Id,
+            Amount = 206000, Status = TicketPaymentStatus.Success,
+            ProcessedByStaffId = 1, ProcessedAt = now, CreatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+        _ctx.ChangeTracker.Clear();
+
+        var handler = new RevenueReport.Handler(_ctx);
+        var result = await handler.Handle(new RevenueReport.Query(
+            new ReportFilter(null, null, null, null, null, null), "day"), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.CashAmount.Should().Be(206000);
+    }
+
     // ==================== Shift Report ====================
+
+    [Fact]
+    public async Task ShiftReport_ColdContext_ReadsPaymentMethodWithoutNre()
+    {
+        var env = await SeedEnvAsync();
+        var staff = await SeedStaffAsync("cashier_cold", "Cold Ctx");
+        var now = _now;
+
+        _ctx.CashDrawerSessions.Add(new CashDrawerSession
+        {
+            CounterId = env.Counter.Id, ShiftId = env.Shift.Id,
+            OpenedByStaffAccountId = staff.Id, OpenedAt = now.AddHours(-4),
+            OpeningCash = 1000000, Status = CashDrawerStatus.Closed,
+            ClosedByStaffAccountId = staff.Id, ClosedAt = now,
+            ActualClosingCash = 1500000, ExpectedClosingCash = 1550000,
+            Variance = -50000, CreatedAt = now, UpdatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+
+        await SeedTicketAndInvoiceAsync(env, "T-SFT-COLD", 500000, 540000, 3, now.AddHours(-1));
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Code == "T-SFT-COLD");
+        _ctx.TicketPaymentDetails.Add(new TicketPaymentDetail
+        {
+            TicketId = ticket.Id, PaymentMethodId = env.PayCash.Id,
+            Amount = 540000, Status = TicketPaymentStatus.Success,
+            ProcessedByStaffId = staff.Id, ProcessedAt = now, CreatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+        _ctx.ChangeTracker.Clear();
+
+        var handler = new ShiftReport.Handler(_ctx);
+        var result = await handler.Handle(new ShiftReport.Query(
+            new ReportFilter(now.Date.AddDays(-1), now.Date.AddDays(1), null, null, null, null)), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value[0].CashRevenue.Should().Be(540000);
+    }
 
     [Fact]
     public async Task ShiftReport_ReturnsVarianceAndRevenue()

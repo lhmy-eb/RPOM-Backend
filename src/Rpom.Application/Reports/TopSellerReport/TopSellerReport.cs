@@ -42,7 +42,9 @@ public static class TopSellerReport
 
             decimal grandTotal = items.Sum(x => x.TotalRev);
 
-            var ranked = (q.By == "qty"
+            // FE sends by="quantity"; accept both "quantity" and the legacy "qty".
+            bool byQuantity = q.By is "qty" or "quantity";
+            var ranked = (byQuantity
                     ? items.OrderByDescending(x => x.TotalQty)
                     : items.OrderByDescending(x => x.TotalRev))
                 .Take(q.TopN)

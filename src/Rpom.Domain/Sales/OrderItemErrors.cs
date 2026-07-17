@@ -28,6 +28,10 @@ public static class OrderItemErrors
         "OrderItem.NotActive",
         "Chỉ được thao tác với món đang chạy (PENDING/PROCESSING/READY).");
 
+    public static readonly Error NotLate = Error.Conflict(
+        "OrderItem.NotLate",
+        "Chỉ được hối những món đang trễ.");
+
     public static readonly Error WrongStation = Error.Conflict(
         "OrderItem.WrongStation",
         "Một hoặc nhiều món không thuộc khu bếp của bạn.");

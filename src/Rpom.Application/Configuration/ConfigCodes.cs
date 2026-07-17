@@ -19,6 +19,9 @@ public static class ConfigCodes
     public const string ReservationPreBufferMinutes = "reservation.pre_buffer_minutes";
     public const string ReservationGracePeriodMinutes = "reservation.grace_period_minutes";
 
+    /// <summary>Đặt bàn phải đặt trước tối thiểu bao nhiêu phút so với hiện tại. 0 = tắt (cho phép cả quá khứ).</summary>
+    public const string ReservationMinAdvanceMinutes = "reservation.min_advance_minutes";
+
     // ============ Kitchen ============
     public const string KitchenLateThresholdMinutes = "kitchen.late_threshold_minutes";
 
@@ -31,6 +34,9 @@ public static class ConfigCodes
     // ============ Printing ============
     public const string KdsPrintCopiesDefault = "printer.copies_default";
 
+    /// <summary>BOOL — true: auto-create KET_THUC print job + close ticket once fully paid; false: cashier must click "In kết thúc".</summary>
+    public const string PrintAutoCloseAfterPayment = "print.auto_close_after_payment";
+
     // ============ Table operation lock ============
     public const string TableLockTtlSeconds = "table.lock_ttl_seconds";
 
@@ -39,6 +45,20 @@ public static class ConfigCodes
 
     // ============ Transfer table ============
     public const string TransferUseTargetAreaServiceCharge = "transfer.use_target_area_service_charge";
+
+    // ============ E-Invoice (MInvoice) ============
+    public const string EInvoiceEnabled = "einvoice.enabled";
+    public const string EInvoiceMInvoiceBaseUrl = "einvoice.minvoice_base_url";
+    public const string EInvoiceUsername = "einvoice.username";
+    public const string EInvoicePassword = "einvoice.password";
+    public const string EInvoiceMaDvcs = "einvoice.ma_dvcs";
+    public const string EInvoiceSeries = "einvoice.invoice_series";
+    public const string EInvoicePaymentMethodName = "einvoice.payment_method_name";
+    public const string EInvoicePublishDelayMinutes = "einvoice.publish_delay_minutes";
+    public const string EInvoiceMaxRetry = "einvoice.max_retry";
+    public const string EInvoicePollIntervalSeconds = "einvoice.poll_interval_seconds";
+    public const string EInvoiceTaxLookupQuickMasterUrl = "einvoice.taxlookup_quickmaster_url";
+    public const string EInvoiceTaxLookupApiKey = "einvoice.taxlookup_api_key";
 
     // ============ Staff Scheduling ============
     public const string ScheduleMaxShiftsPerDay = "schedule.max_shifts_per_day";
