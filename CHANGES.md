@@ -581,3 +581,20 @@ Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice
 - **Live tests** (`LiveEInvoiceIntegrationTests`, gate `RPOM_LIVE_EINVOICE=1`, không chạy CI): tra MST
   (hợp lệ/sai) · publish → **PUBLISHED có MCQT thật** · idempotency `key_api`. Config đọc từ DB dev.
 - Script nạp config: `einvoice-config.local.sql` (git-ignored, UPSERT, không đụng seeder).
+
+## 29. Unlock set menu 1 khu/lần + isLocked cho modifier trong GetMenu (2026-07-10)
+- **UnlockItemArea**: set menu bỏ AllArea — ép đúng **1 khu/lần** (nếu `AllServingAreas` hoặc >1 khu → 400 `SetMenu.UnlockSingleArea`). Nhờ đó tín hiệu rõ ràng: mở được → 200, còn component khoá → 409 (`SetMenu.ComponentsLocked`), hết partial-báo-thành-công. Món thường vẫn cho AllArea/nhiều khu (không có partial).
+- **GetMenu** (`api/cashier/menu`): `ModifierSpec` thêm `IsLocked` — out-of-stock lock của item modifier tại area của bàn (mirror `MenuItem.IsLocked`, per (Item, Area)). Query `ItemAreaLocks` theo area cho tập modifier item ids trong `LoadSetMenuSpecsAsync`.
+
+## 30. Staff Scheduling P1 — Schedule Template foundation (2026-07-14)
+- Domain area mới `Scheduling`: `ScheduleTemplate` + `ScheduleTemplateLine` (1 dòng = headcount cho (weekday × shift × role)); unique `(templateId, dayOfWeek, shiftId, roleId)`; FK Restrict→shifts/roles, Cascade→template. Migration `AddScheduleTemplate` (2 bảng).
+- 5 use case + endpoint (Erp, tag `ScheduleTemplates`): `POST/PUT/GET/GET{id}/DELETE api/schedule-templates`. Create/Update/Delete quyền `schedule:template_manage`; List/Get quyền `schedule:view`. Guard: trùng dòng (`ScheduleTemplate.DuplicateLine`), shift/role không active (`InvalidShift`/`InvalidRole`), soft-delete + chặn xoá template đang gắn auto-generate (`IsAutoTemplate`, đọc config `schedule.auto_generate_template_id`).
+- Nền cho P2–P5: scope version `SCHEDULE`; 6 permission (`schedule:*`, `swap:*`) seed vào catalog (master_data/common); 10 config key `schedule.*` (C1–C4 constraint, auto template id, run/publish time, lead-time swap/edit) + default seed.
+- Test `ScheduleTemplateHandlerTests` (8) pass: create/duplicate, update/notfound, get, list, delete-soft, delete-auto-blocked.
+
+## 31. Staff Scheduling P2 — Generation & Lifecycle (2026-07-16)
+- Entity `Schedule` (WeekStartDate=Monday, Status DRAFT/PUBLISHED/DELETED, SourceTemplateId, GenerationType) + `ScheduleAssignment` (slot per (WorkDate, ShiftId, RoleId), `StaffAccountId` NULL = understaffed, `Version` optimistic token). Migration `AddScheduleAndAssignment`: filtered unique `ux_schedule_week_live` (`status <> 'DELETED'`) = 1 lịch sống/tuần; check constraint status; FK Restrict→shift/role/staff, Cascade→schedule.
+- **`ScheduleGenerator`** (pure, không DB, `Application/Scheduling/Generation/`): greedy most-constrained-first; chọn nhân viên **ít giờ nhất** (tie-break: ít ca → id nhỏ); hard constraint C1 ca/ngày, C2 giờ/tuần, C3 ngày liên tiếp, C4 nghỉ tối thiểu (tính overnight qua `IsNextDay`); không đủ điều kiện → để slot NULL. `ScheduleWeek` helper (MondayOf/NextMonday/IsMonday).
+- 7 use case + endpoint (tag `Schedules`): `POST api/schedules/generate` (tuần phải là Monday ≥ N+1, 1 lịch/tuần), `GET api/schedules/{id}`, `GET api/schedules`, `GET api/schedules/mine` (staff, chỉ PUBLISHED — quyền `schedule:view_own`), `POST api/schedules/{id}/publish` (raise `SchedulePublishedDomainEvent` cho P3), `DELETE api/schedules/{id}` (scrap draft → free tuần), `PUT api/schedules/assignments/{id}` (fill/clear; vi phạm constraint chỉ **warning** cho manager override; published chỉ sửa khi còn ≥ `published_edit_lead_time_hours`; `expectedVersion` → 409 `Schedule.ConcurrencyConflict`).
+- `IDbContext` thêm `Entry<TEntity>()` (cần set OriginalValue của concurrency token) + 2 DbSet.
+- Test: `ScheduleGeneratorTests` (6, pure) + `ScheduleLifecycleHandlerTests` (12) pass.

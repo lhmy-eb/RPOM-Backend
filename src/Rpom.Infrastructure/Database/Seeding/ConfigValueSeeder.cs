@@ -80,8 +80,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.EInvoiceMaxRetry, "5", ConfigValueType.Number, "Số lần worker retry khi phát hành lỗi"),
             (ConfigCodes.EInvoicePollIntervalSeconds, "15", ConfigValueType.Number, "Chu kỳ worker quét (giây)"),
             (ConfigCodes.EInvoiceTaxLookupQuickMasterUrl, "", ConfigValueType.Text, "Link QuickMasterAPI để tra cứu MST"),
-            (ConfigCodes.EInvoiceTaxLookupApiKey, "", ConfigValueType.Text, "Key auth sang QuickMasterAPI (nếu cần)")
-                "Khi chuyển bàn sang khu khác: true = dùng service charge của khu đích; false = giữ service charge của phiếu."),
+            (ConfigCodes.EInvoiceTaxLookupApiKey, "", ConfigValueType.Text, "Key auth sang QuickMasterAPI (nếu cần)"),
 
             // ----- Staff Scheduling -----
             (ConfigCodes.ScheduleMaxShiftsPerDay, "1", ConfigValueType.Number, "Số ca tối đa 1 nhân viên/ngày (C1)"),
@@ -89,6 +88,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.ScheduleMaxConsecutiveWorkDays, "6", ConfigValueType.Number, "Số ngày làm liên tiếp tối đa (C3)"),
             (ConfigCodes.ScheduleMinRestHoursBetweenShifts, "12", ConfigValueType.Number, "Số giờ nghỉ tối thiểu giữa 2 ca (C4)"),
             (ConfigCodes.ScheduleAutoGenerateTemplateId, "", ConfigValueType.Number, "Id template dùng auto-generate; rỗng = chưa cấu hình"),
+            (ConfigCodes.SchedulePublishedEditLeadTimeHours, "24", ConfigValueType.Number, "Chỉ sửa assignment đã published khi còn cách ≥ số giờ này"),
         };
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();
