@@ -41,5 +41,9 @@ public static class ConfigCodes
     public const string TransferUseTargetAreaServiceCharge = "transfer.use_target_area_service_charge";
 
     // ============ Staff Scheduling ============
+    public const string ScheduleMaxShiftsPerDay = "schedule.max_shifts_per_day";
+    public const string ScheduleMaxHoursPerWeek = "schedule.max_hours_per_week";
+    public const string ScheduleMaxConsecutiveWorkDays = "schedule.max_consecutive_work_days";
+    public const string ScheduleMinRestHoursBetweenShifts = "schedule.min_rest_hours_between_shifts";
     public const string ScheduleAutoGenerateTemplateId = "schedule.auto_generate_template_id";
 }

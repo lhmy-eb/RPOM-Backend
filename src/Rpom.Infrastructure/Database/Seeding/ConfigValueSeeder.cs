@@ -66,6 +66,10 @@ public sealed class ConfigValueSeeder(
                 "Khi chuyển bàn sang khu khác: true = dùng service charge của khu đích; false = giữ service charge của phiếu."),
 
             // ----- Staff Scheduling -----
+            (ConfigCodes.ScheduleMaxShiftsPerDay, "1", ConfigValueType.Number, "Số ca tối đa 1 nhân viên/ngày (C1)"),
+            (ConfigCodes.ScheduleMaxHoursPerWeek, "48", ConfigValueType.Number, "Trần giờ làm/tuần mỗi nhân viên — hard constraint (C2)"),
+            (ConfigCodes.ScheduleMaxConsecutiveWorkDays, "6", ConfigValueType.Number, "Số ngày làm liên tiếp tối đa (C3)"),
+            (ConfigCodes.ScheduleMinRestHoursBetweenShifts, "12", ConfigValueType.Number, "Số giờ nghỉ tối thiểu giữa 2 ca (C4)"),
             (ConfigCodes.ScheduleAutoGenerateTemplateId, "", ConfigValueType.Number, "Id template dùng auto-generate; rỗng = chưa cấu hình"),
         };
 
