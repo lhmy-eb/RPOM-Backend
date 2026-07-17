@@ -19,6 +19,12 @@ public static class ScheduleErrors
     public static readonly Error TemplateNotFound = Error.NotFound(
         "Schedule.TemplateNotFound", "Không tìm thấy mẫu lịch.");
 
+    public static readonly Error NotDraft = Error.Conflict(
+        "Schedule.NotDraft", "Chỉ thao tác được trên lịch nháp (draft).");
+
+    public static readonly Error AlreadyPublished = Error.Conflict(
+        "Schedule.AlreadyPublished", "Lịch đã được publish.");
+
     public static readonly Error AssignmentNotFound = Error.NotFound(
         "Schedule.AssignmentNotFound", "Không tìm thấy ô phân công.");
 
