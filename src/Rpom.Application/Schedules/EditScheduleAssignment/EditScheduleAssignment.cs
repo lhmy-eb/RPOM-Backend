@@ -1,0 +1,128 @@
+using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Abstraction.User;
+using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Configuration;
+using Rpom.Domain.Access;
+using Rpom.Domain.Audit;
+using Rpom.Domain.Common;
+using Rpom.Domain.Scheduling;
+
+namespace Rpom.Application.Schedules.EditScheduleAssignment;
+
+/// <summary>
+///     Manager fills/clears one slot (drag-drop). Hard constraints are re-checked but only **warn** —
+///     the Manager owns the decision and may override (§5). A published assignment is editable only
+///     while its shift is still ≥ <c>schedule.published_edit_lead_time_hours</c> away.
+/// </summary>
+public static class EditScheduleAssignment
+{
+    /// <summary><paramref name="StaffAccountId" /> null clears the slot. <paramref name="ExpectedVersion" /> for optimistic concurrency.</summary>
+    public sealed record Command(int AssignmentId, int? StaffAccountId, int ExpectedVersion) : ICommand<Response>;
+
+    public sealed record Response(int AssignmentId, int? StaffAccountId, int Version, IReadOnlyList<string> Warnings);
+
+    internal sealed class Handler(
+        IDbContext dbContext,
+        ICurrentStaff currentStaff,
+        IDateTimeProvider clock,
+        IVersionService versionService,
+        IConfigValueService config) : ICommandHandler<Command, Response>
+    {
+        public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
+        {
+            ScheduleAssignment? a = await dbContext.ScheduleAssignments
+                .FirstOrDefaultAsync(x => x.Id == request.AssignmentId, ct);
+            if (a is null)
+            {
+                return Result.Failure<Response>(ScheduleErrors.AssignmentNotFound);
+            }
+
+            Schedule schedule = await dbContext.Schedules.FirstAsync(s => s.Id == a.ScheduleId, ct);
+            if (schedule.Status == ScheduleStatus.Deleted)
+            {
+                return Result.Failure<Response>(ScheduleErrors.NotFound);
+            }
+
+            DateTime now = clock.UtcNow;
+
+            if (schedule.Status == ScheduleStatus.Published)
+            {
+                int leadHours = await config.GetIntAsync(ConfigCodes.SchedulePublishedEditLeadTimeHours, 24, ct);
+                var shift = await dbContext.Shifts.FirstAsync(s => s.Id == a.ShiftId, ct);
+                DateTime shiftStart = a.WorkDate.ToDateTime(shift.BeginTime);
+                if (shiftStart < now.AddHours(leadHours))
+                {
+                    return Result.Failure<Response>(ScheduleErrors.PublishedEditTooLate);
+                }
+            }
+
+            var warnings = new List<string>();
+            if (request.StaffAccountId is int staffToAssign)
+            {
+                warnings.AddRange(await ComputeWarningsAsync(a, staffToAssign, ct));
+            }
+
+            // Optimistic concurrency — check against client-supplied version.
+            dbContext.Entry(a).Property(x => x.Version).OriginalValue = request.ExpectedVersion;
+            a.StaffAccountId = request.StaffAccountId;
+            a.UpdatedAt = now;
+
+            int actorId = currentStaff.StaffAccountId;
+            StaffAccount actor = await dbContext.StaffAccounts.FirstAsync(x => x.Id == actorId, ct);
+            dbContext.AuditLogs.Add(new AuditLog
+            {
+                EntityType = nameof(ScheduleAssignment),
+                EntityId = a.Id,
+                Action = "UPDATE",
+                ActorStaffAccountId = actorId,
+                ActorFullName = actor.FullName,
+                Timestamp = now,
+                Summary = $"Assignment {a.Id} set to staff {(request.StaffAccountId?.ToString() ?? "none")}"
+            });
+
+            try
+            {
+                await dbContext.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Result.Failure<Response>(ScheduleErrors.ConcurrencyConflict);
+            }
+
+            await versionService.BumpAsync(VersionScopes.Schedule, $"ScheduleAssignment.Edit(id={a.Id})", ct);
+            return Result.Success(new Response(a.Id, a.StaffAccountId, a.Version, warnings));
+        }
+
+        private async Task<IReadOnlyList<string>> ComputeWarningsAsync(
+            ScheduleAssignment a, int staffId, CancellationToken ct)
+        {
+            var warnings = new List<string>();
+
+            StaffAccount? staff = await dbContext.StaffAccounts.FirstOrDefaultAsync(s => s.Id == staffId, ct);
+            if (staff is null || !staff.IsActive || staff.IsLocked)
+            {
+                warnings.Add("Nhân viên không hợp lệ (không tồn tại/không hoạt động/bị khoá).");
+                return warnings;
+            }
+
+            if (staff.RoleId != a.RoleId)
+            {
+                warnings.Add("Vi phạm role: nhân viên không đúng vị trí của ô này.");
+            }
+
+            bool sameDayConflict = await dbContext.ScheduleAssignments.AnyAsync(x =>
+                x.Id != a.Id && x.ScheduleId == a.ScheduleId && x.WorkDate == a.WorkDate
+                && x.StaffAccountId == staffId, ct);
+            if (sameDayConflict)
+            {
+                warnings.Add("Vi phạm: nhân viên đã có ca khác trong cùng ngày.");
+            }
+
+            return warnings;
+        }
+    }
+}
