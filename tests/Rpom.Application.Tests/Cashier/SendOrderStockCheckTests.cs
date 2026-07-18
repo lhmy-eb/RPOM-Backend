@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Cashier.AcquireTableLock;
@@ -90,7 +91,8 @@ public sealed class SendOrderStockCheckTests : IAsyncLifetime
     }
 
     private Task<Result<SendOrder.Response>> Send(long ticketId) =>
-        new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockAvail(), Version())
+        new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockAvail(), Version(),
+                Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
 
     private async Task<long> SeedAndOpenAsync(decimal materialStock, decimal? threshold)
