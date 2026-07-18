@@ -67,4 +67,14 @@ public static class ConfigCodes
     public const string ScheduleMinRestHoursBetweenShifts = "schedule.min_rest_hours_between_shifts";
     public const string ScheduleAutoGenerateTemplateId = "schedule.auto_generate_template_id";
     public const string SchedulePublishedEditLeadTimeHours = "schedule.published_edit_lead_time_hours";
+
+    // ============ Email (SMTP) ============
+    public const string EmailEnabled = "email.enabled";
+    public const string EmailSmtpHost = "email.smtp_host";
+    public const string EmailSmtpPort = "email.smtp_port";
+    public const string EmailSmtpUsername = "email.smtp_username";
+    public const string EmailSmtpPassword = "email.smtp_password";
+    public const string EmailEnableSsl = "email.enable_ssl";
+    public const string EmailFromAddress = "email.from_address";
+    public const string EmailFromName = "email.from_name";
 }

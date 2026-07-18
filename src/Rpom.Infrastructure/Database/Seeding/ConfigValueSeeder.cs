@@ -89,6 +89,16 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.ScheduleMinRestHoursBetweenShifts, "12", ConfigValueType.Number, "Số giờ nghỉ tối thiểu giữa 2 ca (C4)"),
             (ConfigCodes.ScheduleAutoGenerateTemplateId, "", ConfigValueType.Number, "Id template dùng auto-generate; rỗng = chưa cấu hình"),
             (ConfigCodes.SchedulePublishedEditLeadTimeHours, "24", ConfigValueType.Number, "Chỉ sửa assignment đã published khi còn cách ≥ số giờ này"),
+
+            // ----- Email (SMTP) -----
+            (ConfigCodes.EmailEnabled, "false", ConfigValueType.Bool, "Bật gửi email (SMTP)"),
+            (ConfigCodes.EmailSmtpHost, "", ConfigValueType.Text, "SMTP host"),
+            (ConfigCodes.EmailSmtpPort, "587", ConfigValueType.Number, "SMTP port"),
+            (ConfigCodes.EmailSmtpUsername, "", ConfigValueType.Text, "SMTP username"),
+            (ConfigCodes.EmailSmtpPassword, "", ConfigValueType.Text, "SMTP password"),
+            (ConfigCodes.EmailEnableSsl, "true", ConfigValueType.Bool, "Bật SSL/TLS cho SMTP"),
+            (ConfigCodes.EmailFromAddress, "no-reply@rpom.local", ConfigValueType.Text, "Địa chỉ gửi"),
+            (ConfigCodes.EmailFromName, "RPOM", ConfigValueType.Text, "Tên hiển thị người gửi")
         };
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();

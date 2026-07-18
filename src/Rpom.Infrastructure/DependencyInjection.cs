@@ -21,6 +21,8 @@ using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.Export;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Abstraction.Email;
+using Rpom.Application.Scheduling.EventHandlers;
 using Rpom.Domain.Common;
 using Rpom.Infrastructure.Authentication;
 using Rpom.Infrastructure.Authorization;
@@ -134,6 +136,9 @@ public static class DependencyInjection
         services.AddScoped<IStockAvailabilityService, StockAvailabilityService>();
         services.AddScoped<IUomConverter, UomConverter>();
         services.AddScoped<IReportExportService, SyncfusionReportExportService>();
+        services.AddScoped<IEmailSender, Email.SmtpEmailSender>();
+        services.AddScoped<SchedulePublishedEmailHandler>();
+        services.AddScoped<ScheduleAssignmentReassignedEmailHandler>();
 
         services.AddQuartz(configurator =>
         {
