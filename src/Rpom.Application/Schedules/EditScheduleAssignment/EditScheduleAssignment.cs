@@ -66,10 +66,20 @@ public static class EditScheduleAssignment
                 warnings.AddRange(await ComputeWarningsAsync(a, staffToAssign, ct));
             }
 
+            int? previousStaff = a.StaffAccountId;
+
             // Optimistic concurrency — check against client-supplied version.
             dbContext.Entry(a).Property(x => x.Version).OriginalValue = request.ExpectedVersion;
             a.StaffAccountId = request.StaffAccountId;
             a.UpdatedAt = now;
+
+            // Editing a PUBLISHED schedule that actually changes who works the slot → notify affected staff
+            // (P3 email). Raise on the tracked schedule; the outbox interceptor persists it on SaveChanges.
+            if (schedule.Status == ScheduleStatus.Published && previousStaff != request.StaffAccountId)
+            {
+                schedule.Raise(new ScheduleAssignmentReassignedDomainEvent(
+                    a.Id, previousStaff, request.StaffAccountId, schedule.WeekStartDate));
+            }
 
             int actorId = currentStaff.StaffAccountId;
             StaffAccount actor = await dbContext.StaffAccounts.FirstAsync(x => x.Id == actorId, ct);
