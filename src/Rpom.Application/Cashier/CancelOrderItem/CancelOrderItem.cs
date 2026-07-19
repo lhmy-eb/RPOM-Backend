@@ -25,7 +25,10 @@ public static class CancelOrderItem
 {
     public sealed record CancelLine(long OrderItemId, decimal? Quantity = null);
 
-    public sealed record Command(long TicketId, IReadOnlyList<CancelLine> Lines) : ICommand<Response>;
+    // One cancellation reason applies to the whole batch (FR-OS-07) — recorded on every
+    // cancelled row and on any partial-cancel shadow row.
+    public sealed record Command(
+        long TicketId, int CancellationReasonId, IReadOnlyList<CancelLine> Lines) : ICommand<Response>;
     public sealed record Response(int UpdatedCount, string NewStatus);
 
     internal sealed class Validator : AbstractValidator<Command>
@@ -33,6 +36,7 @@ public static class CancelOrderItem
         public Validator()
         {
             RuleFor(x => x.TicketId).GreaterThan(0);
+            RuleFor(x => x.CancellationReasonId).GreaterThan(0);
             RuleFor(x => x.Lines).NotEmpty();
         }
     }
@@ -54,8 +58,14 @@ public static class CancelOrderItem
             if (ticket is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (ticket.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
 
-            Result held = await guard.EnsureHeldAsync(ticket.TableId, currentStaff.StaffAccountId, ct);
+            int staffId = currentStaff.StaffAccountId;
+            Result held = await guard.EnsureHeldAsync(ticket.TableId, staffId, ct);
             if (held.IsFailure) return Result.Failure<Response>(held.Error);
+
+            // Reason must exist and still be active — a cancel must record why (FR-OS-07).
+            bool reasonOk = await db.CancellationReasons
+                .AnyAsync(r => r.Id == request.CancellationReasonId && r.IsActive, ct);
+            if (!reasonOk) return Result.Failure<Response>(OrderItemErrors.InvalidCancellationReason);
 
             var ids = request.Lines.Select(l => l.OrderItemId).Distinct().ToList();
             var items = await db.OrderItems
@@ -80,6 +90,9 @@ public static class CancelOrderItem
                 {
                     // Full-line cancel: mark the whole row CANCELLED.
                     oi.Status = OrderItemStatus.Cancelled;
+                    oi.CancelledAt = now;
+                    oi.CancellationReasonId = request.CancellationReasonId;
+                    oi.CancelledByStaffId = staffId;
                     oi.UpdatedAt = now;
                     fullyCancelledIds.Add(oi.Id);
                     updatedCount++;
@@ -107,6 +120,9 @@ public static class CancelOrderItem
                         ServiceChargeVatPercent = oi.ServiceChargeVatPercent,
                         KitchenStationId = oi.KitchenStationId,
                         Status = OrderItemStatus.Cancelled,
+                        CancelledAt = now,
+                        CancellationReasonId = request.CancellationReasonId,
+                        CancelledByStaffId = staffId,
                         OriginalOrderItemId = oi.Id,
                         SentAt = oi.SentAt,
                         Notes = oi.Notes,
