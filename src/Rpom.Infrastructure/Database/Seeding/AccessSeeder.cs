@@ -255,6 +255,7 @@ public sealed class AccessSeeder(
             // NextERP — Giá & Khuyến mãi
             (Pages.NextErpPricing, "Bảng giá bán", Modules.NextErp),
             (Pages.NextErpDiscountPolicies, "Chính sách giảm giá", Modules.NextErp),
+            (Pages.NextErpServiceCharge, "Phí phục vụ", Modules.NextErp),
 
             // NextERP — Hệ thống
             (Pages.NextErpStaffAccounts, "Quản lý tài khoản & phân quyền", Modules.NextErp),
@@ -263,7 +264,6 @@ public sealed class AccessSeeder(
 
             // NextERP — Future (uncomment khi window được build):
             // (Pages.NextErpFloorPlan, "Sơ đồ bàn", Modules.NextErp),
-            // (Pages.NextErpServiceCharge, "Phí phục vụ", Modules.NextErp),
             // (Pages.NextErpSchedule, "Lịch làm việc", Modules.NextErp),
             // (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
             (Pages.NextErpReports, "Báo cáo & Phân tích", Modules.NextErp),

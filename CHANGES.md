@@ -4,6 +4,32 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## 0c. Service charge per area — expose read + update (2026-07-19)
+
+- **Files**: `src/Rpom.Application/Areas/GetAreaServiceCharges/GetAreaServiceCharges.cs`, `src/Rpom.Application/Areas/UpdateAreaServiceCharge/UpdateAreaServiceCharge.cs`, endpoints under `src/Rpom.Api/Endpoints/Erp/Areas/`, `AccessSeeder.cs` (enable page `nexterp.service_charge`).
+- FR-OWN-02: `Area.ServiceChargePercent` / `ServiceChargeVatPercent` were seeder-only; now editable via a dedicated slice (kept separate from Area CRUD).
+  - `GET /api/areas/service-charges` (`MasterDataView`) → flat rows `{ areaId, areaName, counterId, counterName, displayOrder, isActive, serviceChargePercent, serviceChargeVatPercent }`, ordered by counter then displayOrder.
+  - `PUT /api/areas/{id}/service-charge` (`MasterDataManage`) → body `{ serviceChargePercent, serviceChargeVatPercent }`, each validated `0..100`. Writes `AuditLog` (`UPDATE_SERVICE_CHARGE`), bumps `FLOOR_PLAN`. No new table (columns already existed).
+- **Tests**: `tests/Rpom.Application.Tests/Areas/AreaServiceChargeTests.cs` — 8 cases (list ordered w/ counter name; update persists + audits; unknown area → `Area.NotFound`; validator range/boundary).
+
+---
+
+## 0b. Cancel order item records a reason (2026-07-18)
+
+- **Files**: `src/Rpom.Application/Cashier/CancelOrderItem/CancelOrderItem.cs`, `src/Rpom.Api/Endpoints/Cashier/Tickets/CancelOrderItemEndpoint.cs`, `src/Rpom.Domain/Sales/OrderItemErrors.cs`
+- FR-OS-07: `CancelOrderItem.Command` now takes a required `CancellationReasonId` (one reason per batch). Handler validates it exists + `IsActive` (`OrderItem.InvalidCancellationReason`, 400) and stamps `CancellationReasonId` + `CancelledByStaffId` + `CancelledAt` on every cancelled row **and** on partial-cancel shadow rows (columns already existed — no migration).
+- **Tests**: `PricingIntegrationTests` — 3 new (full-cancel records reason/actor/time, partial-cancel shadow carries reason, inactive reason → fail with no mutation); 5 existing cancel call-sites updated to pass a reason.
+
+---
+
+## 0. Stock adjustment requires a reason (2026-07-18)
+
+- **File**: `src/Rpom.Application/Inventory/CreateStockMovement/CreateStockMovement.cs:51-54`
+- FR-OWN-15: `Reason` is now **mandatory** for `ADJUST_IN` / `ADJUST_OUT` (conditional `.NotEmpty().When(...)`); still optional for `STOCK_IN`. Whitespace-only reason is rejected.
+- **Test**: `tests/Rpom.Application.Tests/Inventory/CreateStockMovementValidatorTests.cs` — 6 cases (StockIn no-reason passes; Adjust no-reason / whitespace fails; Adjust with reason passes).
+
+---
+
 ## 1. Print Backend (2026-07-01)
 
 ### 1.1 New Tables
