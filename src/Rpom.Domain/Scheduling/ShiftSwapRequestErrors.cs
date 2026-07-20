@@ -30,4 +30,10 @@ public static class ShiftSwapRequestErrors
 
     public static readonly Error AlreadyPending = Error.Conflict(
         "Swap.AlreadyPending", "Đã có yêu cầu đổi ca đang chờ cho ca này.");
+
+    public static readonly Error NotPending = Error.Conflict(
+        "Swap.NotPending", "Yêu cầu không còn ở trạng thái chờ.");
+
+    public static readonly Error NotRequester = Error.BadRequest(
+        "Swap.NotRequester", "Chỉ người tạo mới huỷ được.");
 }
