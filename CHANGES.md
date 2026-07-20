@@ -4,6 +4,16 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## 0d. Custom-role CRUD (2026-07-20)
+
+- **Files**: `src/Rpom.Application/Access/{CreateRole,UpdateRole,DeleteRole}/`, endpoints under `src/Rpom.Api/Endpoints/System/Access/`, `src/Rpom.Domain/Access/RoleErrors.cs`; `ListRoles` response gains `Description`.
+- FR-OWN-10: only `ListRoles` existed; add `POST/PUT/DELETE /api/access/roles` (`staff_account:manage`).
+  - Create: non-system only, `Code` unique + UPPER_SNAKE. Update: rename/re-describe, `Code` immutable. Delete: blocked for system roles or roles still referenced by an account.
+  - **System roles are fully immutable** — update/delete return `Role.SystemRoleImmutable` (409).
+- **Tests**: `tests/Rpom.Application.Tests/Access/RoleManagementTests.cs` — 10 cases (create/uppercase, duplicate code, validator, rename, system-role reject on update + delete, delete unreferenced, delete-in-use).
+
+---
+
 ## 0c. Service charge per area — expose read + update (2026-07-19)
 
 - **Files**: `src/Rpom.Application/Areas/GetAreaServiceCharges/GetAreaServiceCharges.cs`, `src/Rpom.Application/Areas/UpdateAreaServiceCharge/UpdateAreaServiceCharge.cs`, endpoints under `src/Rpom.Api/Endpoints/Erp/Areas/`, `AccessSeeder.cs` (enable page `nexterp.service_charge`).
