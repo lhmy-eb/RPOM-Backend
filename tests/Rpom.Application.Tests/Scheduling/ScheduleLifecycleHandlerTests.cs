@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.Scheduling;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
@@ -127,8 +128,11 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         return c;
     }
 
+    /// <summary>Real draft service (P4 refactor) so the greedy fill is exercised end-to-end.</summary>
+    private IScheduleDraftService Draft() => new ScheduleDraftService(_ctx, ConfigPolicy());
+
     private GenerateSchedule.Handler Gen() =>
-        new(_ctx, Staff(), Clock(), Version(), ConfigPolicy());
+        new(_ctx, Staff(), Clock(), Version(), Draft());
 
     private static DateOnly NextMon => ScheduleWeek.NextMonday(DateOnly.FromDateTime(DateTime.UtcNow));
 
