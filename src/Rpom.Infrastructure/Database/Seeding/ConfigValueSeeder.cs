@@ -91,6 +91,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.ScheduleAutoGenerateRunAt, "MON 00:00", ConfigValueType.Text, "Thời điểm job auto tạo draft tuần sau: 'DOW HH:mm'"),
             (ConfigCodes.ScheduleAutoPublishDeadline, "SAT 18:00", ConfigValueType.Text, "Deadline auto-publish draft tuần sau: 'DOW HH:mm'"),
             (ConfigCodes.SchedulePublishedEditLeadTimeHours, "24", ConfigValueType.Number, "Chỉ sửa assignment đã published khi còn cách ≥ số giờ này"),
+            (ConfigCodes.ScheduleSwapRequestLeadTimeHours, "24", ConfigValueType.Number, "Phải tạo swap trước ngày ca sớm nhất ≥ số giờ này"),
 
             // ----- Email (SMTP) -----
             (ConfigCodes.EmailEnabled, "false", ConfigValueType.Bool, "Bật gửi email (SMTP)"),

@@ -169,6 +169,7 @@ public sealed class AccessSeeder(
             (Permissions.ScheduleTemplateManage, "Manage schedule templates", PermissionGroups.MasterData),
             (Permissions.ScheduleManage, "Manage work schedules", PermissionGroups.MasterData),
             (Permissions.ScheduleView, "View work schedules", PermissionGroups.MasterData),
+            (Permissions.SwapRequest, "Create/cancel shift-swap requests", PermissionGroups.Common),
 };
 
         List<string> existingCodes = await db.Permissions.Select(x => x.Code).ToListAsync(ct);

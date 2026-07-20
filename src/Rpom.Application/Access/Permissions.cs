@@ -124,4 +124,5 @@ public static class Permissions
     public const string ScheduleTemplateManage = "schedule:template_manage";
     public const string ScheduleManage = "schedule:manage";
     public const string ScheduleView = "schedule:view";
+    public const string SwapRequest = "swap:request";
 }

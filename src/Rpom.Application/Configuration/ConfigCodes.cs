@@ -69,6 +69,7 @@ public static class ConfigCodes
     public const string ScheduleAutoGenerateRunAt = "schedule.auto_generate_run_at";
     public const string ScheduleAutoPublishDeadline = "schedule.auto_publish_deadline";
     public const string SchedulePublishedEditLeadTimeHours = "schedule.published_edit_lead_time_hours";
+    public const string ScheduleSwapRequestLeadTimeHours = "schedule.swap_request_lead_time_hours";
 
     // ============ Email (SMTP) ============
     public const string EmailEnabled = "email.enabled";
