@@ -311,7 +311,7 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
     // ---------- Email handlers ----------
 
     [Fact]
-    public async Task CreatedEmailHandler_EmailsManagers()
+    public async Task CreatedEmailHandler_EmailsManagerAndBothStaff()
     {
         int id = await CreatePendingAsync();
 
@@ -322,7 +322,8 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
         await new SwapRequestCreatedEmailHandler(_ctx, sender)
             .Handle(new SwapRequestCreatedDomainEvent(id), CancellationToken.None);
 
-        captured.Select(m => m.ToAddress).Should().BeEquivalentTo(["m@x.com"]);
+        // Requester (A) + target (B) + manager (M).
+        captured.Select(m => m.ToAddress).Should().BeEquivalentTo(["a@x.com", "b@x.com", "m@x.com"]);
     }
 
     [Fact]
