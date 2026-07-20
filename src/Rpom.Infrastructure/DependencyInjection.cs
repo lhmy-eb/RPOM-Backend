@@ -142,6 +142,7 @@ public static class DependencyInjection
         services.AddScoped<IEmailSender, Email.SmtpEmailSender>();
         services.AddScoped<SchedulePublishedEmailHandler>();
         services.AddScoped<ScheduleAssignmentReassignedEmailHandler>();
+        services.AddScoped<SwapRequestCreatedEmailHandler>();
 
         services.AddQuartz(configurator =>
         {
