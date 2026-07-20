@@ -10,6 +10,7 @@ using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
 using Rpom.Application.Schedules.EditScheduleAssignment;
+using Rpom.Application.Schedules.DuplicateSchedule;
 using Rpom.Application.Schedules.GenerateSchedule;
 using Rpom.Application.Schedules.GetMySchedule;
 using Rpom.Application.Schedules.GetSchedule;
@@ -134,7 +135,11 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
     private GenerateSchedule.Handler Gen() =>
         new(_ctx, Staff(), Clock(), Version(), Draft());
 
+    private DuplicateSchedule.Handler Dup() =>
+        new(_ctx, Staff(), Clock(), Version());
+
     private static DateOnly NextMon => ScheduleWeek.NextMonday(DateOnly.FromDateTime(DateTime.UtcNow));
+    private static DateOnly WeekAfterNext => NextMon.AddDays(7);
 
     [Fact]
     public async Task Generate_CreatesDraftWithMaterializedSlots()
@@ -144,6 +149,54 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         result.Value.Status.Should().Be("DRAFT");
         (await _ctx.ScheduleAssignments.CountAsync(a => a.ScheduleId == result.Value.Id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Duplicate_CopiesAssignmentsToTargetWeek_KeepingStaff()
+    {
+        var source = await Gen().Handle(new GenerateSchedule.Command(_templateId, NextMon), CancellationToken.None);
+        var srcSlots = await _ctx.ScheduleAssignments
+            .Where(a => a.ScheduleId == source.Value.Id).OrderBy(a => a.WorkDate).ToListAsync();
+
+        var result = await Dup().Handle(new DuplicateSchedule.Command(source.Value.Id, WeekAfterNext), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Status.Should().Be("DRAFT");
+        result.Value.WeekStartDate.Should().Be(WeekAfterNext);
+        result.Value.AssignmentCount.Should().Be(srcSlots.Count);
+
+        var newSlots = await _ctx.ScheduleAssignments
+            .Where(a => a.ScheduleId == result.Value.Id).OrderBy(a => a.WorkDate).ToListAsync();
+        newSlots.Should().HaveCount(srcSlots.Count);
+        for (int i = 0; i < srcSlots.Count; i++)
+        {
+            // Same weekday, staff, shift, role — but shifted a week forward.
+            newSlots[i].WorkDate.Should().Be(srcSlots[i].WorkDate.AddDays(7));
+            newSlots[i].StaffAccountId.Should().Be(srcSlots[i].StaffAccountId);
+            newSlots[i].ShiftId.Should().Be(srcSlots[i].ShiftId);
+            newSlots[i].RoleId.Should().Be(srcSlots[i].RoleId);
+        }
+    }
+
+    [Fact]
+    public async Task Duplicate_TargetWeekAlreadyHasSchedule_Fails()
+    {
+        var source = await Gen().Handle(new GenerateSchedule.Command(_templateId, NextMon), CancellationToken.None);
+
+        // Target week already occupied by the source itself.
+        var result = await Dup().Handle(new DuplicateSchedule.Command(source.Value.Id, NextMon), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Schedule.WeekAlreadyHasSchedule");
+    }
+
+    [Fact]
+    public async Task Duplicate_UnknownSource_NotFound()
+    {
+        var result = await Dup().Handle(new DuplicateSchedule.Command(999999, WeekAfterNext), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Schedule.NotFound");
     }
 
     [Fact]
