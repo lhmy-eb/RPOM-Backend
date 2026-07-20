@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Kitchen;
@@ -14,7 +15,7 @@ namespace Rpom.Infrastructure.Kitchen;
 ///     polls every few seconds and recomputing medians per request would be wasteful.
 /// </summary>
 internal sealed class CookTimeEstimator(
-    IDbContext db, IMemoryCache cache, IConfigValueService config) : ICookTimeEstimator
+    IDbContext db, IDateTimeProvider clock, IConfigValueService config, IMemoryCache cache) : ICookTimeEstimator
 {
     private const string CacheKey = "kitchen.cook_time_samples";
 
@@ -30,7 +31,9 @@ internal sealed class CookTimeEstimator(
         Dictionary<int, List<double>> samplesByItem =
             (await cache.GetOrCreateAsync(CacheKey, async entry =>
             {
-                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(refreshMin);
+                // Clamp: refreshMin is DB-editable and 0 is a natural "don't cache" value for an
+                // operator to enter, but TimeSpan.FromMinutes(0) throws for AbsoluteExpiration.
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(Math.Max(1, refreshMin));
                 return await BuildSamplesAsync(ct);
             }))!;
 
@@ -54,19 +57,21 @@ internal sealed class CookTimeEstimator(
     {
         int windowDays = await config.GetIntAsync(ConfigCodes.KitchenAtcEstimatorWindowDays, 30, ct);
         int cap = await config.GetIntAsync(ConfigCodes.KitchenAtcEstimatorOutlierCapMinutes, 240, ct);
-        DateTime since = DateTime.UtcNow.AddDays(-windowDays);
+        DateTime since = clock.UtcNow.AddDays(-windowDays);
         var map = new Dictionary<int, List<double>>();
 
         // Timestamps are projected raw and subtracted in memory: TimeSpan.TotalMinutes has no
         // SQL translation, so doing it in the query would fail at runtime.
         var lineRaw = await db.OrderItems
-            .Where(o => o.StartCookAt != null && o.ReadyAt != null && o.ReadyAt >= since)
+            .Where(o => o.StartCookAt != null && o.ReadyAt != null && o.ReadyAt >= since
+                        && o.ReadyAt > o.StartCookAt)
             .Select(o => new { o.ItemId, Start = o.StartCookAt!.Value, Ready = o.ReadyAt!.Value })
             .ToListAsync(ct);
         foreach (var r in lineRaw) Add(map, r.ItemId, (r.Ready - r.Start).TotalMinutes, cap);
 
         var compRaw = await db.OrderItemDetails
-            .Where(d => d.StartCookAt != null && d.ReadyAt != null && d.ReadyAt >= since)
+            .Where(d => d.StartCookAt != null && d.ReadyAt != null && d.ReadyAt >= since
+                        && d.ReadyAt > d.StartCookAt)
             .Select(d => new { d.ItemId, Start = d.StartCookAt!.Value, Ready = d.ReadyAt!.Value })
             .ToListAsync(ct);
         foreach (var r in compRaw) Add(map, r.ItemId, (r.Ready - r.Start).TotalMinutes, cap);
