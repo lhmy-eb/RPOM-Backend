@@ -13,11 +13,12 @@ public static class VersionScopes
     public const string Kitchen = "KITCHEN";
     public const string Access = "ACCESS";
     public const string Config = "CONFIG";
+    public const string Schedule = "SCHEDULE";
 
     /// <summary>All known scopes — used by the sync endpoint to default the response.</summary>
     public static readonly IReadOnlyList<string> All = new[]
     {
-        Menu, Pricing, FloorPlan, Kitchen, Access, Config
+        Menu, Pricing, FloorPlan, Kitchen, Access, Config, Schedule
     };
 
     public static bool IsKnown(string scope) => All.Contains(scope);

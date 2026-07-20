@@ -13,6 +13,7 @@ using Rpom.Domain.Reservation;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
+using Rpom.Domain.Scheduling;
 
 namespace Rpom.Infrastructure.Database;
 
@@ -124,6 +125,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     // --- Outbox infrastructure ---
     public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     public DbSet<OutboxMessageConsumer> OutboxMessageConsumers => Set<OutboxMessageConsumer>();
+
+    // --- Staff Scheduling ---
+    public DbSet<ScheduleTemplate> ScheduleTemplates => Set<ScheduleTemplate>();
+    public DbSet<ScheduleTemplateLine> ScheduleTemplateLines => Set<ScheduleTemplateLine>();
+    public DbSet<Schedule> Schedules => Set<Schedule>();
+    public DbSet<ScheduleAssignment> ScheduleAssignments => Set<ScheduleAssignment>();
+    public DbSet<ShiftSwapRequest> ShiftSwapRequests => Set<ShiftSwapRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
