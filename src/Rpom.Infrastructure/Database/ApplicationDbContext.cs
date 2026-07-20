@@ -131,6 +131,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ScheduleTemplateLine> ScheduleTemplateLines => Set<ScheduleTemplateLine>();
     public DbSet<Schedule> Schedules => Set<Schedule>();
     public DbSet<ScheduleAssignment> ScheduleAssignments => Set<ScheduleAssignment>();
+    public DbSet<ShiftSwapRequest> ShiftSwapRequests => Set<ShiftSwapRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

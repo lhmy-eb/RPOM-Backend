@@ -135,6 +135,7 @@ public interface IDbContext
     DbSet<ScheduleTemplateLine> ScheduleTemplateLines { get; }
     DbSet<Schedule> Schedules { get; }
     DbSet<ScheduleAssignment> ScheduleAssignments { get; }
+    DbSet<ShiftSwapRequest> ShiftSwapRequests { get; }
 
     DatabaseFacade Database { get; }
 

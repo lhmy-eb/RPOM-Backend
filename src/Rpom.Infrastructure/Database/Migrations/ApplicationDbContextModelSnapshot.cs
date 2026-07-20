@@ -6002,6 +6002,107 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.ToTable("schedule_template_lines", "public");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Scheduling.ShiftSwapRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime>("EarliestShiftStartAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("earliest_shift_start_at");
+
+                    b.Property<DateTime?>("EscalationEmailSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("escalation_email_sent_at");
+
+                    b.Property<int>("RequesterAssignmentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("requester_assignment_id");
+
+                    b.Property<int>("RequesterAssignmentVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("requester_assignment_version");
+
+                    b.Property<int>("RequesterStaffAccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("requester_staff_account_id");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("review_note");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<int?>("ReviewedByStaffAccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("reviewed_by_staff_account_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<int>("TargetAssignmentId")
+                        .HasColumnType("integer")
+                        .HasColumnName("target_assignment_id");
+
+                    b.Property<int>("TargetAssignmentVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("target_assignment_version");
+
+                    b.Property<int>("TargetStaffAccountId")
+                        .HasColumnType("integer")
+                        .HasColumnName("target_staff_account_id");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_shift_swap_requests");
+
+                    b.HasIndex("RequesterAssignmentId")
+                        .HasDatabaseName("ix_shift_swap_requests_requester_assignment_id");
+
+                    b.HasIndex("RequesterStaffAccountId")
+                        .HasDatabaseName("ix_shift_swap_requests_requester_staff_account_id");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_shift_swap_requests_status");
+
+                    b.HasIndex("TargetAssignmentId")
+                        .HasDatabaseName("ix_shift_swap_requests_target_assignment_id");
+
+                    b.HasIndex("TargetStaffAccountId")
+                        .HasDatabaseName("ix_shift_swap_requests_target_staff_account_id");
+
+                    b.HasIndex("Status", "EarliestShiftStartAt")
+                        .HasDatabaseName("ix_shift_swap_requests_status_earliest_shift_start_at");
+
+                    b.ToTable("shift_swap_requests", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_shift_swap_request_status", "status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED', 'EXPIRED')");
+                        });
+                });
+
             modelBuilder.Entity("Rpom.Domain.Access.Page", b =>
                 {
                     b.HasOne("Rpom.Domain.Access.Module", "Module")
@@ -7261,6 +7362,37 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_schedule_template_lines_shifts_shift_id");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Scheduling.ShiftSwapRequest", b =>
+                {
+                    b.HasOne("Rpom.Domain.Scheduling.ScheduleAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_shift_swap_requests_schedule_assignments_requester_assignme");
+
+                    b.HasOne("Rpom.Domain.Access.StaffAccount", null)
+                        .WithMany()
+                        .HasForeignKey("RequesterStaffAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_shift_swap_requests_staff_accounts_requester_staff_account_");
+
+                    b.HasOne("Rpom.Domain.Scheduling.ScheduleAssignment", null)
+                        .WithMany()
+                        .HasForeignKey("TargetAssignmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_shift_swap_requests_schedule_assignments_target_assignment_");
+
+                    b.HasOne("Rpom.Domain.Access.StaffAccount", null)
+                        .WithMany()
+                        .HasForeignKey("TargetStaffAccountId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_shift_swap_requests_staff_accounts_target_staff_account_id");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Access.Module", b =>
