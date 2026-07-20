@@ -118,6 +118,7 @@ public static class DependencyInjection
         services.ConfigureOptions<ConfigureProcessOutboxJob>();
         services.ConfigureOptions<ConfigureMarkLateOrderItemsJob>();
         services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();
+        services.ConfigureOptions<ConfigureAutoPublishScheduleJob>();
         services.ConfigureOptions<EInvoicing.ConfigureEInvoicePublishJob>();
 
         services.TryAddSingleton<IDateTimeProvider, DateTimeProvider>();

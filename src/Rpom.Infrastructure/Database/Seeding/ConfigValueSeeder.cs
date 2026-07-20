@@ -89,6 +89,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.ScheduleMinRestHoursBetweenShifts, "12", ConfigValueType.Number, "Số giờ nghỉ tối thiểu giữa 2 ca (C4)"),
             (ConfigCodes.ScheduleAutoGenerateTemplateId, "", ConfigValueType.Number, "Id template dùng auto-generate; rỗng = chưa cấu hình"),
             (ConfigCodes.ScheduleAutoGenerateRunAt, "MON 00:00", ConfigValueType.Text, "Thời điểm job auto tạo draft tuần sau: 'DOW HH:mm'"),
+            (ConfigCodes.ScheduleAutoPublishDeadline, "SAT 18:00", ConfigValueType.Text, "Deadline auto-publish draft tuần sau: 'DOW HH:mm'"),
             (ConfigCodes.SchedulePublishedEditLeadTimeHours, "24", ConfigValueType.Number, "Chỉ sửa assignment đã published khi còn cách ≥ số giờ này"),
 
             // ----- Email (SMTP) -----
