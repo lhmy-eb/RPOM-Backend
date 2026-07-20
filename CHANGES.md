@@ -612,3 +612,12 @@ Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice
 - **`AutoPublishSchedule`**: nếu đã qua `schedule.auto_publish_deadline` và lịch N+1 vẫn DRAFT → publish + raise `SchedulePublishedDomainEvent` (P3 gửi email). Skip khi chưa tới deadline / không có lịch / không còn là draft.
 - 2 Quartz job (`AutoGenerateScheduleJob`, `AutoPublishScheduleJob`) chạy **mỗi 15 phút**, chỉ `sender.Send(...)`; command tự quyết có tới giờ chưa → **idempotent**, re-fire an toàn. Theo pattern `MarkLateOrderItemsJob`. Không ghi AuditLog (system-initiated, không có staff actor — giống `MarkLateOrderItems`).
 - Test: `WeeklyMomentTests` (4, pure) + `ScheduleAutomationHandlerTests` (9) pass. Toàn bộ scheduling 41/41 pass.
+
+## 34. Staff Scheduling P5 — Shift Swap (2026-07-20)
+- Entity `ShiftSwapRequest` (+ `SwapStatus` PENDING/APPROVED/REJECTED/CANCELLED/EXPIRED, errors, 2 domain event). Migration `AddShiftSwapRequest`: check constraint status, index `(Status, EarliestShiftStartAt)` cho job quét, FK Restrict → assignment ×2 + staff ×2.
+- `EarliestShiftStartAt` denormalize (MIN giờ bắt đầu của 2 ca) → dùng chung cho lead-time, escalation, expiry. **`RequesterAssignmentVersion`/`TargetAssignmentVersion` chụp lúc tạo** → duyệt thất bại nếu ca bị sửa trong lúc chờ.
+- 6 use case + endpoint (tag `SwapRequests`): `POST api/swap-requests` (quyền `swap:request`; guard: đúng ca của mình, khác người, **cùng role**, lịch đã published, đủ lead-time, không trùng pending), `POST .../{id}/cancel` (chỉ người tạo, còn pending), `POST .../{id}/approve` (quyền `swap:approve`; **hoán đổi staff của 2 assignment**; 409 `Swap.AssignmentChanged`), `POST .../{id}/reject` (kèm note), `GET api/swap-requests?status=` (manager), `GET api/swap-requests/mine?status=` (staff, là requester hoặc target).
+- Email: `SwapRequestCreatedEmailHandler` → tất cả Manager; `SwapReviewedEmailHandler` → cả 2 nhân viên (kèm lý do khi từ chối). Cùng nằm ở **Rpom.Application** như P3.
+- `RunSwapMaintenance` + `SwapMaintenanceJob` (Quartz, **mỗi 60 phút**): (a) escalate — pending sắp tới hạn trong `schedule.swap_escalation_lead_time_hours` → email Manager + A + B **đúng 1 lần** (chốt bằng `EscalationEmailSentAt`); (b) expire — pending mà ca sớm nhất đã tới → `EXPIRED`.
+- `CreateSwapRequest` dùng **two-phase save** (save → raise event → save) vì `swap.Id` = 0 trước lần save đầu.
+- Test: `SwapRequestHandlerTests` (15) + `SwapMaintenanceTests` (5) pass. Toàn bộ scheduling **61/61**.
