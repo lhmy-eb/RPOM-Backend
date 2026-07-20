@@ -3,7 +3,7 @@ namespace Rpom.Application.Kitchen.CookSuggestions;
 /// <summary>A PENDING dish considered for suggestion, with its cook-time estimate already resolved.</summary>
 public sealed record CookCandidate(
     bool IsSetComponent, long Id, long? ParentOrderItemId, long OrderId,
-    long TicketId, string TicketCode, int? TableId, string? TableCode,
+    long TicketId, string TicketCode, int TableId, string TableCode,
     int ItemId, string ItemName, decimal Quantity,
     DateTime SentAt, int? PrepMinutes, double P,
     bool IsRushed, bool IsPinned, bool IsLate);

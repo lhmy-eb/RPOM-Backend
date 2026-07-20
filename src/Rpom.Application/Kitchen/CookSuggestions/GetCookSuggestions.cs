@@ -112,7 +112,7 @@ public static class GetCookSuggestions
 
             var suggestions = ranked.Select((s, i) => new Suggestion(
                 i + 1, s.Candidate.IsSetComponent, s.Candidate.Id, s.Candidate.ParentOrderItemId, s.Candidate.OrderId,
-                s.Candidate.TicketId, s.Candidate.TicketCode, s.Candidate.TableId!.Value, s.Candidate.TableCode!,
+                s.Candidate.TicketId, s.Candidate.TicketCode, s.Candidate.TableId, s.Candidate.TableCode,
                 s.Candidate.ItemId, s.Candidate.ItemName, s.Candidate.Quantity,
                 s.Candidate.SentAt, s.Candidate.P, s.DueInMinutes, s.Score,
                 s.Candidate.IsRushed, s.Candidate.IsLate,
