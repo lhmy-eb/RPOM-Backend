@@ -37,6 +37,7 @@ using Rpom.Infrastructure.Tables;
 using Rpom.Infrastructure.Versioning;
 using Rpom.Infrastructure.Inventory;
 using Rpom.Infrastructure.Kitchen;
+using Rpom.Infrastructure.Scheduling;
 using CurrentStaffImpl = Rpom.Infrastructure.User.CurrentStaff;
 
 namespace Rpom.Infrastructure;
@@ -116,6 +117,7 @@ public static class DependencyInjection
         services.Configure<OutboxOptions>(configuration.GetSection("Rpom:Outbox"));
         services.ConfigureOptions<ConfigureProcessOutboxJob>();
         services.ConfigureOptions<ConfigureMarkLateOrderItemsJob>();
+        services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();
         services.ConfigureOptions<EInvoicing.ConfigureEInvoicePublishJob>();
 
         services.TryAddSingleton<IDateTimeProvider, DateTimeProvider>();

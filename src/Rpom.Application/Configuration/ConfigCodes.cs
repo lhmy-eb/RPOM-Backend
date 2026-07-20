@@ -66,6 +66,7 @@ public static class ConfigCodes
     public const string ScheduleMaxConsecutiveWorkDays = "schedule.max_consecutive_work_days";
     public const string ScheduleMinRestHoursBetweenShifts = "schedule.min_rest_hours_between_shifts";
     public const string ScheduleAutoGenerateTemplateId = "schedule.auto_generate_template_id";
+    public const string ScheduleAutoGenerateRunAt = "schedule.auto_generate_run_at";
     public const string SchedulePublishedEditLeadTimeHours = "schedule.published_edit_lead_time_hours";
 
     // ============ Email (SMTP) ============
