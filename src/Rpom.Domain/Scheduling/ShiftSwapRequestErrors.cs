@@ -36,4 +36,7 @@ public static class ShiftSwapRequestErrors
 
     public static readonly Error NotRequester = Error.BadRequest(
         "Swap.NotRequester", "Chỉ người tạo mới huỷ được.");
+
+    public static readonly Error AssignmentChanged = Error.Conflict(
+        "Swap.AssignmentChanged", "Ca đã thay đổi từ khi tạo yêu cầu, vui lòng tải lại.");
 }
