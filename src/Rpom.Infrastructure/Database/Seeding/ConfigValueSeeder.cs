@@ -92,6 +92,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.ScheduleAutoPublishDeadline, "SAT 18:00", ConfigValueType.Text, "Deadline auto-publish draft tuần sau: 'DOW HH:mm'"),
             (ConfigCodes.SchedulePublishedEditLeadTimeHours, "24", ConfigValueType.Number, "Chỉ sửa assignment đã published khi còn cách ≥ số giờ này"),
             (ConfigCodes.ScheduleSwapRequestLeadTimeHours, "24", ConfigValueType.Number, "Phải tạo swap trước ngày ca sớm nhất ≥ số giờ này"),
+            (ConfigCodes.ScheduleSwapEscalationLeadTimeHours, "24", ConfigValueType.Number, "Cửa sổ (giờ) quét escalation trước ngày ca sớm nhất"),
 
             // ----- Email (SMTP) -----
             (ConfigCodes.EmailEnabled, "false", ConfigValueType.Bool, "Bật gửi email (SMTP)"),
@@ -102,7 +103,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.EmailEnableSsl, "true", ConfigValueType.Bool, "Bật SSL/TLS cho SMTP"),
             (ConfigCodes.EmailFromAddress, "no-reply@rpom.local", ConfigValueType.Text, "Địa chỉ gửi"),
             (ConfigCodes.EmailFromName, "RPOM", ConfigValueType.Text, "Tên hiển thị người gửi")
-        };
+};
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();
         int added = 0;
