@@ -8,14 +8,13 @@ using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Operations;
-using Rpom.Domain.Restaurant;
 
 namespace Rpom.Application.PosTerminals.UpdatePosTerminal;
 public static class UpdatePosTerminal
 {
-    public sealed record Command(int Id, string Name, int CounterId) : ICommand<Response>;
+    public sealed record Command(int Id, string Name) : ICommand<Response>;
 
-    public sealed record Response(int Id, string Name, int CounterId);
+    public sealed record Response(int Id, string Name);
 
     internal sealed class Validator : AbstractValidator<Command>
     {
@@ -23,7 +22,6 @@ public static class UpdatePosTerminal
         {
             RuleFor(x => x.Id).GreaterThan(0);
             RuleFor(x => x.Name).NotEmpty().MaximumLength(100);
-            RuleFor(x => x.CounterId).GreaterThan(0);
         }
     }
 
@@ -35,16 +33,8 @@ public static class UpdatePosTerminal
             PosTerminal? terminal = await db.PosTerminals.FirstOrDefaultAsync(t => t.Id == request.Id, ct);
             if (terminal is null) return Result.Failure<Response>(PosTerminalErrors.NotFound);
 
-            if (request.CounterId != terminal.CounterId)
-            {
-                bool counterOk = await db.Counters.AnyAsync(c => c.Id == request.CounterId && c.IsActive, ct);
-                if (!counterOk) return Result.Failure<Response>(CounterErrors.NotFound);
-            }
-
             DateTime now = clock.UtcNow;
-            int oldCounterId = terminal.CounterId;
             terminal.Name = request.Name.Trim();
-            terminal.CounterId = request.CounterId;
             terminal.UpdatedAt = now;
 
             int staffId = currentStaff.StaffAccountId;
@@ -57,12 +47,11 @@ public static class UpdatePosTerminal
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Cập nhật máy POS '{terminal.Name}'"
-                          + (request.CounterId != oldCounterId ? $" | chuyển quầy {oldCounterId}→{request.CounterId}" : ""),
+                Summary = $"Cập nhật máy POS '{terminal.Name}'",
             });
 
             await db.SaveChangesAsync(ct);
-            return Result.Success(new Response(terminal.Id, terminal.Name, terminal.CounterId));
+            return Result.Success(new Response(terminal.Id, terminal.Name));
         }
     }
 }

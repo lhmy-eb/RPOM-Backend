@@ -7,12 +7,10 @@ using Rpom.Domain.Operations;
 namespace Rpom.Application.PosTerminals.ListPosTerminals;
 public static class ListPosTerminals
 {
-    public sealed record Query(int? CounterId, string? Search, bool? IsActive) : IQuery<IReadOnlyList<Response>>;
+    public sealed record Query(string? Search, bool? IsActive) : IQuery<IReadOnlyList<Response>>;
 
     public sealed record Response(
         int Id,
-        int CounterId,
-        string CounterName,
         string Name,
         bool HasDisplay,
         DateTime? LastSeenAt,
@@ -26,8 +24,6 @@ public static class ListPosTerminals
         {
             IQueryable<PosTerminal> q = db.PosTerminals.AsQueryable();
 
-            if (request.CounterId.HasValue)
-                q = q.Where(t => t.CounterId == request.CounterId.Value);
             if (request.IsActive.HasValue)
                 q = q.Where(t => t.IsActive == request.IsActive.Value);
             if (!string.IsNullOrWhiteSpace(request.Search))
@@ -37,9 +33,9 @@ public static class ListPosTerminals
             }
 
             List<Response> rows = await q
-                .OrderBy(t => t.CounterId).ThenBy(t => t.Name)
+                .OrderBy(t => t.Name)
                 .Select(t => new Response(
-                    t.Id, t.CounterId, t.Counter.Name, t.Name,
+                    t.Id, t.Name,
                     db.CustomerDisplays.Any(d => d.PosTerminalId == t.Id && d.IsActive),
                     t.LastSeenAt, t.IsActive, t.CreatedAt, t.UpdatedAt))
                 .ToListAsync(ct);

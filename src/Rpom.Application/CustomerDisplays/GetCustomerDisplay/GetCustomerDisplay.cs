@@ -13,8 +13,6 @@ public static class GetCustomerDisplay
         int Id,
         int PosTerminalId,
         string PosTerminalName,
-        int CounterId,
-        string CounterName,
         string Name,
         bool IsActivated,
         DateTime? ActivatedAt,
@@ -31,8 +29,7 @@ public static class GetCustomerDisplay
             Response? row = await db.CustomerDisplays
                 .Where(d => d.Id == request.Id)
                 .Select(d => new Response(
-                    d.Id, d.PosTerminalId, d.PosTerminal.Name,
-                    d.PosTerminal.CounterId, d.PosTerminal.Counter.Name, d.Name,
+                    d.Id, d.PosTerminalId, d.PosTerminal.Name, d.Name,
                     d.ActivatedClientId != null, d.ActivatedAt,
                     d.IdleMediaUrl, d.LastSeenAt, d.IsActive, d.CreatedAt, d.UpdatedAt))
                 .FirstOrDefaultAsync(ct);

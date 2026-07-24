@@ -14,7 +14,7 @@ internal sealed class UpdatePosTerminalEndpoint : IEndpoint
                 async (int id, [FromBody] Request request, ISender sender, CancellationToken ct) =>
                 {
                     var result = await sender.Send(
-                        new UpdatePosTerminal.Command(id, request.Name, request.CounterId), ct);
+                        new UpdatePosTerminal.Command(id, request.Name), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.MasterDataManage)
@@ -23,8 +23,8 @@ internal sealed class UpdatePosTerminalEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithTags("PosTerminals")
             .WithName("UpdatePosTerminal")
-            .WithSummary("Rename and move the POS machine counter (including moving the customer's connected monitor).");
+            .WithSummary("Rename the POS machine.");
     }
 
-    internal sealed record Request(string Name, int CounterId);
+    internal sealed record Request(string Name);
 }

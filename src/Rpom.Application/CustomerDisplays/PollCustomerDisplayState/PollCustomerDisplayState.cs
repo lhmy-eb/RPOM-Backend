@@ -76,8 +76,9 @@ public static class PollCustomerDisplayState
             display.LastSeenAt = now;
             display.UpdatedAt = now;
 
-            string counterName = await db.PosTerminals
-                .Where(t => t.Id == display.PosTerminalId).Select(t => t.Counter.Name).FirstAsync(ct);
+            // Counter is no longer bound to the terminal — derive it from the ticket currently on this
+            // display (pending QR / just-paid). Empty when idle (no active ticket to attribute to).
+            string counterName = "";
 
             async Task<Result<Response>> IdleAsync(bool bump)
             {
@@ -128,14 +129,18 @@ public static class PollCustomerDisplayState
                                     && p.PaymentMethod.Code == PaymentMethodCodes.Qr
                                     && p.ProcessedAt != null)
                         .OrderByDescending(p => p.ProcessedAt)
-                        .Select(p => new { p.Id, p.Amount, p.ProcessedAt, TicketCode = p.Ticket.Code })
+                        .Select(p => new
+                        {
+                            p.Id, p.Amount, p.ProcessedAt, TicketCode = p.Ticket.Code,
+                            CounterName = p.Ticket.Counter.Name
+                        })
                         .FirstOrDefaultAsync(ct);
 
                     if (paid?.ProcessedAt is { } paidAt && (now - paidAt).TotalSeconds <= splashSeconds)
                     {
                         await db.SaveChangesAsync(ct);
                         return Result.Success(new Response(
-                            Modes.Paid, display.Id, display.Name, display.PosTerminalId, counterName,
+                            Modes.Paid, display.Id, display.Name, display.PosTerminalId, paid.CounterName,
                             null, null,
                             new PaidInfo(paid.Id, (long)paid.Amount, paid.TicketCode, paidAt)));
                     }
@@ -144,8 +149,11 @@ public static class PollCustomerDisplayState
                 return await IdleAsync(false);
             }
 
-            string ticketCode = await db.Tickets
-                .Where(t => t.Id == pending.TicketId).Select(t => t.Code).FirstAsync(ct);
+            var ticket = await db.Tickets
+                .Where(t => t.Id == pending.TicketId)
+                .Select(t => new { t.Code, CounterName = t.Counter.Name })
+                .FirstAsync(ct);
+            counterName = ticket.CounterName;
 
             string reference = gateway.BuildReferenceCode(pending.Id);
             QrCodeDescriptor qr = gateway.BuildQrCode(reference, pending.Amount);
@@ -156,7 +164,7 @@ public static class PollCustomerDisplayState
                 Modes.Qr, display.Id, display.Name, display.PosTerminalId, counterName, null,
                 new QrInfo(
                     pending.Id, (long)pending.Amount, qr.ReferenceCode, qr.QrImageUrl,
-                    qr.AccountNumber, qr.BankCode, qr.AccountName, ticketCode, pending.ExpiresAt),
+                    qr.AccountNumber, qr.BankCode, qr.AccountName, ticket.Code, pending.ExpiresAt),
                 null));
         }
     }
