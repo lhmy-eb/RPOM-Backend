@@ -21,7 +21,7 @@ internal sealed class CreateItemEndpoint : IEndpoint
                         request.Code, request.Name, request.Description, request.ImageUrl,
                         request.BaseUomId, request.VatPercent,
                         request.IsStockable, request.HasRecipe, request.LowStockThreshold,
-                        request.KitchenStationId, request.IsActive, cats), ct);
+                        request.KitchenStationId, request.PrepMinutes, request.IsActive, cats), ct);
                     return result.MatchCreated(i => $"/api/items/{i.Id}");
                 })
             .RequireAuthorization(Permissions.MasterDataManage)
@@ -34,7 +34,7 @@ internal sealed class CreateItemEndpoint : IEndpoint
             .WithDescription("""
     Request: JSON body { code:string, name:string, description?:string, imageUrl?:string, baseUomId:int,
     vatPercent:decimal, isStockable:bool, hasRecipe:bool, lowStockThreshold?:decimal,
-    kitchenStationId?:int, isActive:bool, categories:[{ categoryId:int, isMain:bool }] }. Response: 201
+    kitchenStationId?:int, prepMinutes:int, isActive:bool, categories:[{ categoryId:int, isMain:bool }] }. Response: 201
     Created — Location header; JSON body with new item id.
 """);
     }
@@ -50,6 +50,7 @@ internal sealed class CreateItemEndpoint : IEndpoint
         bool HasRecipe,
         decimal? LowStockThreshold,
         int? KitchenStationId,
+        int PrepMinutes,
         bool IsActive,
         IReadOnlyList<CategoryInput> Categories);
 

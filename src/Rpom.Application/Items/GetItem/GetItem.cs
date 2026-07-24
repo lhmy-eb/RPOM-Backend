@@ -27,6 +27,7 @@ public static class GetItem
         decimal? LowStockThreshold,
         int? KitchenStationId,
         string? KitchenStationName,
+        int? PrepMinutes,
         bool IsActive,
         IReadOnlyList<CategoryAssignment> Categories,
         DateTime CreatedAt,
@@ -54,6 +55,7 @@ public static class GetItem
                     x.LowStockThreshold,
                     x.KitchenStationId,
                     KitchenStationName = x.KitchenStation != null ? x.KitchenStation.Name : null,
+                    x.PrepMinutes,
                     x.IsActive,
                     Categories = x.ItemCategories
                         .Select(ic => new CategoryAssignment(ic.CategoryId, ic.Category.Name, ic.IsMain))
@@ -72,7 +74,7 @@ public static class GetItem
                 row.Id, row.Code, row.Name, row.Description, row.ImageUrl,
                 row.BaseUomId, row.BaseUomCode, row.BaseUomName,
                 row.VatPercent, row.IsStockable, row.HasRecipe, row.LowStockThreshold,
-                row.KitchenStationId, row.KitchenStationName,
+                row.KitchenStationId, row.KitchenStationName, row.PrepMinutes,
                 row.IsActive, row.Categories, row.CreatedAt, row.UpdatedAt));
         }
     }
