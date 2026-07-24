@@ -17,6 +17,7 @@ internal sealed class GetCookSuggestionsEndpoint : IEndpoint
                 })
             .RequireAuthorization(Permissions.KdsView)
             .Produces<ApiResult<GetCookSuggestions.Response>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .WithTags("Kitchen")
             .WithName("GetCookSuggestions")

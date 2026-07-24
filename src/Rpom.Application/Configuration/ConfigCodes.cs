@@ -29,7 +29,6 @@ public static class ConfigCodes
     public const string KitchenAtcEnabled = "kitchen.atc.enabled";
     public const string KitchenAtcK = "kitchen.atc.k";
     public const string KitchenAtcTopN = "kitchen.atc.top_n";
-    public const string KitchenAtcDefaultPrepMinutes = "kitchen.atc.default_prep_minutes";
     public const string KitchenAtcEstimatorMinSamples = "kitchen.atc.estimator.min_samples";
     public const string KitchenAtcEstimatorWindowDays = "kitchen.atc.estimator.window_days";
     public const string KitchenAtcEstimatorOutlierCapMinutes = "kitchen.atc.estimator.outlier_cap_minutes";

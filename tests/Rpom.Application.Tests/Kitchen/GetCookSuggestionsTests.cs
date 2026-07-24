@@ -5,6 +5,7 @@ using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Kitchen;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Kitchen.CookSuggestions;
+using Rpom.Domain.Sales;
 
 namespace Rpom.Application.Tests.Kitchen;
 
@@ -101,5 +102,68 @@ public sealed class GetCookSuggestionsTests(LateTestSeed seed) : IClassFixture<L
             .Handle(new GetCookSuggestions.Query(), CancellationToken.None);
 
         res.IsSuccess.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SetMenuComponent_AppearsAsSuggestion()
+    {
+        // SET_MENU container has KitchenStationId=null; its kitchen-routed component
+        // must still surface as a candidate (mirrors LateOrderItems' component handling).
+        var slowItem = await seed.Ctx.Items.FindAsync(seed.ItemSlowId);
+        var fastItem = await seed.Ctx.Items.FindAsync(seed.ItemFastId);
+
+        var parent = new OrderItem
+        {
+            OrderId = seed.OrderId, TicketId = seed.TicketId, ItemId = seed.ItemSlowId,
+            ItemCode = slowItem!.Code, ItemName = slowItem.Name, UomId = slowItem.BaseUomId,
+            UomCode = "PLATE", UomName = "Đĩa", Quantity = 1, KitchenStationId = null,
+            Status = OrderItemStatus.Pending, SentAt = Now.AddMinutes(-5),
+            CreatedAt = Now.AddMinutes(-5), UpdatedAt = Now.AddMinutes(-5)
+        };
+        seed.Ctx.OrderItems.Add(parent);
+        await seed.Ctx.SaveChangesAsync();
+
+        var comp = new OrderItemDetail
+        {
+            OrderItemId = parent.Id, ItemId = seed.ItemFastId, ItemName = fastItem!.Name,
+            ComponentType = "MAIN_COMPONENT", Quantity = 1,
+            KitchenStationId = seed.StationId, Status = OrderItemStatus.Pending,
+            UpdatedAt = Now.AddMinutes(-5)
+        };
+        seed.Ctx.OrderItemDetails.Add(comp);
+        await seed.Ctx.SaveChangesAsync();
+
+        var res = await Handler().Handle(new GetCookSuggestions.Query(), CancellationToken.None);
+
+        res.IsSuccess.Should().BeTrue();
+        var suggestion = res.Value.Suggestions.FirstOrDefault(s => s.IsSetComponent && s.Id == comp.Id);
+        suggestion.Should().NotBeNull();
+        suggestion!.ParentOrderItemId.Should().Be(parent.Id);
+    }
+
+    [Fact]
+    public async Task RefundLine_IsExcluded()
+    {
+        // Damaged-dish refund pattern: negative-Quantity row with OriginalOrderItemId set.
+        // The candidate query filters these out — must never surface as a suggestion.
+        long normalId = await seed.AddPendingLineAsync(seed.ItemFastId, Now, minutesAgo: 5);
+
+        var fastItem = await seed.Ctx.Items.FindAsync(seed.ItemFastId);
+        var refund = new OrderItem
+        {
+            OrderId = seed.OrderId, TicketId = seed.TicketId, ItemId = seed.ItemFastId,
+            ItemCode = fastItem!.Code, ItemName = fastItem.Name, UomId = fastItem.BaseUomId,
+            UomCode = "PLATE", UomName = "Đĩa", Quantity = -1, KitchenStationId = seed.StationId,
+            Status = OrderItemStatus.Pending, SentAt = Now.AddMinutes(-5),
+            CreatedAt = Now.AddMinutes(-5), UpdatedAt = Now.AddMinutes(-5),
+            OriginalOrderItemId = normalId
+        };
+        seed.Ctx.OrderItems.Add(refund);
+        await seed.Ctx.SaveChangesAsync();
+
+        var res = await Handler().Handle(new GetCookSuggestions.Query(), CancellationToken.None);
+
+        res.IsSuccess.Should().BeTrue();
+        res.Value.Suggestions.Select(s => s.Id).Should().NotContain(refund.Id);
     }
 }

@@ -28,7 +28,7 @@ public static class GetCookSuggestions
         long TicketId, string TicketCode, int TableId, string TableCode,
         int ItemId, string ItemName, decimal Quantity,
         DateTime SentAt, double EstCookMinutes, double DueInMinutes, double Score,
-        bool IsRushed, bool IsLate, IReadOnlyList<string> Reasons);
+        bool IsRushed, bool IsLate, bool IsPinned, IReadOnlyList<string> Reasons);
 
     private sealed record Row(
         bool IsSetComponent, long Id, long? ParentOrderItemId, long OrderId,
@@ -97,7 +97,7 @@ public static class GetCookSuggestions
 
             double k = (double)await config.GetDecimalAsync(ConfigCodes.KitchenAtcK, 2.0m, ct);
             int topN = await config.GetIntAsync(ConfigCodes.KitchenAtcTopN, 5, ct);
-            int defaultPrep = await config.GetIntAsync(ConfigCodes.KitchenAtcDefaultPrepMinutes, 15, ct);
+            int defaultPrep = await config.GetIntAsync(ConfigCodes.KitchenLateThresholdMinutes, 15, ct);
             int nearDue = await config.GetIntAsync(ConfigCodes.KitchenAtcNearDueMinutes, 5, ct);
             int quick = await config.GetIntAsync(ConfigCodes.KitchenAtcQuickMinutes, 4, ct);
 
@@ -105,7 +105,7 @@ public static class GetCookSuggestions
                 r.IsSetComponent, r.Id, r.ParentOrderItemId, r.OrderId,
                 r.TicketId, r.TicketCode, r.TableId, r.TableCode,
                 r.ItemId, r.ItemName, r.Quantity, r.SentAt, r.PrepMinutes,
-                pById.TryGetValue(r.ItemId, out double p) ? p : defaultPrep,
+                pById.TryGetValue(r.ItemId, out double p) ? p : Math.Max(1, defaultPrep),
                 r.IsRushed, pinnedOrderIds.Contains(r.OrderId), r.IsLate)).ToList();
 
             var ranked = CookSuggestionScorer.Rank(candidates, clock.UtcNow, k, defaultPrep, topN);
@@ -115,7 +115,7 @@ public static class GetCookSuggestions
                 s.Candidate.TicketId, s.Candidate.TicketCode, s.Candidate.TableId, s.Candidate.TableCode,
                 s.Candidate.ItemId, s.Candidate.ItemName, s.Candidate.Quantity,
                 s.Candidate.SentAt, s.Candidate.P, s.DueInMinutes, s.Score,
-                s.Candidate.IsRushed, s.Candidate.IsLate,
+                s.Candidate.IsRushed, s.Candidate.IsLate, s.Candidate.IsPinned,
                 Reasons(s, nearDue, quick))).ToList();
 
             return Result.Success(new Response(station.Id, station.Name, suggestions));
@@ -126,6 +126,7 @@ public static class GetCookSuggestions
         {
             var r = new List<string>();
             if (s.Candidate.IsRushed) r.Add("RUSHED");
+            if (s.Candidate.IsPinned) r.Add("PINNED");
             if (s.Candidate.IsLate || s.DueInMinutes < 0) r.Add("LATE");
             else if (s.Slack <= nearDue) r.Add("NEAR_DUE");
             if (s.Candidate.P <= quick) r.Add("QUICK");

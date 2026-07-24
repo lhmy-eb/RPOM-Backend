@@ -25,7 +25,7 @@ internal sealed class CookTimeEstimator(
         if (itemIds.Count == 0) return new Dictionary<int, double>();
 
         int minSamples = await config.GetIntAsync(ConfigCodes.KitchenAtcEstimatorMinSamples, 5, ct);
-        int defaultPrep = await config.GetIntAsync(ConfigCodes.KitchenAtcDefaultPrepMinutes, 15, ct);
+        int defaultPrep = await config.GetIntAsync(ConfigCodes.KitchenLateThresholdMinutes, 15, ct);
         int refreshMin = await config.GetIntAsync(ConfigCodes.KitchenAtcEstimatorRefreshMinutes, 10, ct);
 
         Dictionary<int, List<double>> samplesByItem =
@@ -55,7 +55,7 @@ internal sealed class CookTimeEstimator(
 
     private async Task<Dictionary<int, List<double>>> BuildSamplesAsync(CancellationToken ct)
     {
-        int windowDays = await config.GetIntAsync(ConfigCodes.KitchenAtcEstimatorWindowDays, 30, ct);
+        int windowDays = Math.Clamp(await config.GetIntAsync(ConfigCodes.KitchenAtcEstimatorWindowDays, 30, ct), 1, 90);
         int cap = await config.GetIntAsync(ConfigCodes.KitchenAtcEstimatorOutlierCapMinutes, 240, ct);
         DateTime since = clock.UtcNow.AddDays(-windowDays);
         var map = new Dictionary<int, List<double>>();
@@ -64,14 +64,14 @@ internal sealed class CookTimeEstimator(
         // SQL translation, so doing it in the query would fail at runtime.
         var lineRaw = await db.OrderItems
             .Where(o => o.StartCookAt != null && o.ReadyAt != null && o.ReadyAt >= since
-                        && o.ReadyAt > o.StartCookAt)
+                        && o.ReadyAt > o.StartCookAt && o.OriginalOrderItemId == null)
             .Select(o => new { o.ItemId, Start = o.StartCookAt!.Value, Ready = o.ReadyAt!.Value })
             .ToListAsync(ct);
         foreach (var r in lineRaw) Add(map, r.ItemId, (r.Ready - r.Start).TotalMinutes, cap);
 
         var compRaw = await db.OrderItemDetails
             .Where(d => d.StartCookAt != null && d.ReadyAt != null && d.ReadyAt >= since
-                        && d.ReadyAt > d.StartCookAt)
+                        && d.ReadyAt > d.StartCookAt && d.OrderItem.OriginalOrderItemId == null)
             .Select(d => new { d.ItemId, Start = d.StartCookAt!.Value, Ready = d.ReadyAt!.Value })
             .ToListAsync(ct);
         foreach (var r in compRaw) Add(map, r.ItemId, (r.Ready - r.Start).TotalMinutes, cap);
