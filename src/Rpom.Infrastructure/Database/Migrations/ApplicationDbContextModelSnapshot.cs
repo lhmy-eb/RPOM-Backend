@@ -2699,10 +2699,6 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<int>("CounterId")
-                        .HasColumnType("integer")
-                        .HasColumnName("counter_id");
-
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -2739,9 +2735,6 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_pos_terminals");
-
-                    b.HasIndex("CounterId")
-                        .HasDatabaseName("ix_pos_terminal_counter");
 
                     b.HasIndex("DeviceToken")
                         .IsUnique()
@@ -6680,18 +6673,6 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Counter");
 
                     b.Navigation("StaffAccount");
-                });
-
-            modelBuilder.Entity("Rpom.Domain.Operations.PosTerminal", b =>
-                {
-                    b.HasOne("Rpom.Domain.Restaurant.Counter", "Counter")
-                        .WithMany()
-                        .HasForeignKey("CounterId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_pos_terminals_counters_counter_id");
-
-                    b.Navigation("Counter");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Operations.PrintConfig", b =>

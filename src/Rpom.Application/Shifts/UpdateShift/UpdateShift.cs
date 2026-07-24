@@ -75,6 +75,21 @@ public static class UpdateShift
                 return Result.Failure<Response>(ShiftErrors.CodeDuplicate);
             }
 
+            // New time window must not overlap any OTHER shift (active OR inactive). Full-precision (to the
+            // second), honouring midnight wrap-around. Compared in memory — the shift table is tiny.
+            var others = await dbContext.Shifts
+                .Where(x => x.Id != request.Id)
+                .Select(x => new { x.BeginTime, x.EndTime, x.IsNextDay })
+                .ToListAsync(ct);
+
+            bool overlaps = others.Any(x => ShiftSchedule.Overlaps(
+                request.BeginTime, request.EndTime, request.IsNextDay,
+                x.BeginTime, x.EndTime, x.IsNextDay));
+            if (overlaps)
+            {
+                return Result.Failure<Response>(ShiftErrors.TimeOverlap);
+            }
+
             int staffId = currentStaff.StaffAccountId;
             DateTime now = clock.UtcNow;
             string summary = BuildSummary(entity, request, code);

@@ -621,3 +621,21 @@ Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice
 - `RunSwapMaintenance` + `SwapMaintenanceJob` (Quartz, **mỗi 60 phút**): (a) escalate — pending sắp tới hạn trong `schedule.swap_escalation_lead_time_hours` → email Manager + A + B **đúng 1 lần** (chốt bằng `EscalationEmailSentAt`); (b) expire — pending mà ca sớm nhất đã tới → `EXPIRED`.
 - `CreateSwapRequest` dùng **two-phase save** (save → raise event → save) vì `swap.Id` = 0 trước lần save đầu.
 - Test: `SwapRequestHandlerTests` (15) + `SwapMaintenanceTests` (5) pass. Toàn bộ scheduling **61/61**.
+
+## 35. Staff Scheduling — Duplicate schedule (2026-07-20)
+- Use case `DuplicateSchedule` + endpoint `POST api/schedules/duplicate` (quyền `schedule:manage`), body `{ sourceScheduleId, weekStartDate }`. Copy toàn bộ assignment của 1 schedule nguồn (status != DELETED) sang tuần đích, **giữ nguyên staff/shift/role**, dịch `WorkDate` sang cùng thứ của tuần mới (offset theo Monday). Kết quả DRAFT, `GenerationType=MANUAL`, giữ `SourceTemplateId` lineage; độc lập với nguồn sau khi tạo.
+- Cùng luật tuần như manual generate: Monday ≥ N+1 (`WeekNotMonday`/`WeekNotFutureEnough`), 1 lịch sống/tuần (`WeekAlreadyHasSchedule`); nguồn không tồn tại/đã xoá → `Schedule.NotFound`. AuditLog `DUPLICATE`, bump SCHEDULE.
+- Test: `ScheduleLifecycleHandlerTests` +3 (copy giữ staff + dịch ngày; tuần đích đã có lịch; nguồn không tồn tại) — pass 15/15.
+
+## 36. POS terminal — bỏ ràng buộc counter cố định (2026-07-21)
+- **Vấn đề**: `PosTerminal` gắn cứng `CounterId` (FK → counter) → 1 máy POS chỉ phục vụ 1 quầy. Thực tế quầy vận hành đã được suy runtime từ `CashDrawerSession` của cashier + ticket, nên cột này chỉ mang tính tổ chức, gây cứng nhắc.
+- **Thay đổi**: bỏ hẳn `CounterId` + nav `Counter` khỏi entity `PosTerminal`. Máy POS giờ là máy thuần (name + `DeviceToken`); quầy do runtime quyết. EF config bỏ FK `fk_pos_terminals_counters_counter_id` + index `ix_pos_terminal_counter`. Migration `DropPosTerminalCounter` drop cột `counter_id` (+ FK + index).
+- Use case + endpoint cập nhật: `RegisterPosTerminal` (`Command(Name)`, bỏ validate/kiểm tra counter tồn tại + audit "tại quầy X"), `UpdatePosTerminal` (`Command(Id, Name)`, bỏ logic chuyển quầy + audit), `ListPosTerminals`/`GetPosTerminal` (bỏ `CounterId`/`CounterName` khỏi Response, sort theo Name), bỏ query param `counterId`.
+- Consumer đọc quầy qua terminal cũng gỡ chiều counter: `GetCustomerDisplay`, `ListCustomerDisplays`, `GetDeviceStatus` (bỏ filter/sort/projection theo counter, bỏ param `counterId`).
+- `PollCustomerDisplayState`: `CounterName` không lấy từ terminal nữa mà **suy động từ ticket đang hiển thị** (`Ticket.Counter.Name`) — QR: ticket đang chờ thanh toán; PAID: ticket vừa trả; IDLE: rỗng.
+- Build toàn solution 0 error. Không có test cũ chạm PosTerminal/CustomerDisplay/Device.
+
+## 37. Shift — chặn chồng thời gian giữa các ca (2026-07-21)
+- `CreateShift` + `UpdateShift` thêm check: khoảng `[BeginTime, EndTime)` không được chồng lên bất kỳ ca nào khác (**cả active lẫn inactive**) → lỗi `Shift.TimeOverlap` (409). Update loại trừ chính nó theo `Id`. So sánh full-precision `TimeOnly` nên bắt trùng đến cả **phút/giây** (không chỉ giờ).
+- Logic tách ra helper domain `ShiftSchedule.Overlaps` (dùng chung 2 handler). Ca qua đêm (`IsNextDay`, hoặc `End ≤ Begin`) tách thành 2 cung trong ngày `[Begin, 24:00)` + `[00:00, End)` rồi so cắt từng cặp cung — bắt đúng ca đêm chồng đuôi sang ca sáng. Chạm nhau ở đúng mốc (vd 14:00–22:00 và 22:00–06:00) **không** tính là chồng (half-open interval).
+- Compare in-memory (bảng shift nhỏ, logic vòng khó viết bằng SQL).

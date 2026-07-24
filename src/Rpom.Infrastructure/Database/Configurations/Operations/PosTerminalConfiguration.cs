@@ -17,11 +17,5 @@ internal sealed class PosTerminalConfiguration : IEntityTypeConfiguration<PosTer
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 
         builder.HasIndex(x => x.DeviceToken).IsUnique();
-        builder.HasIndex(x => x.CounterId).HasDatabaseName("ix_pos_terminal_counter");
-
-        builder.HasOne(x => x.Counter)
-            .WithMany()
-            .HasForeignKey(x => x.CounterId)
-            .OnDelete(DeleteBehavior.Cascade);
     }
 }

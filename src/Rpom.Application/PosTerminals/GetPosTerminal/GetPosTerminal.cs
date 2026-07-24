@@ -11,8 +11,6 @@ public static class GetPosTerminal
 
     public sealed record Response(
         int Id,
-        int CounterId,
-        string CounterName,
         string Name,
         bool HasDisplay,
         DateTime? LastSeenAt,
@@ -27,7 +25,7 @@ public static class GetPosTerminal
             Response? row = await db.PosTerminals
                 .Where(t => t.Id == request.Id)
                 .Select(t => new Response(
-                    t.Id, t.CounterId, t.Counter.Name, t.Name,
+                    t.Id, t.Name,
                     db.CustomerDisplays.Any(d => d.PosTerminalId == t.Id && d.IsActive),
                     t.LastSeenAt, t.IsActive, t.CreatedAt, t.UpdatedAt))
                 .FirstOrDefaultAsync(ct);
