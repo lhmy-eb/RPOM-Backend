@@ -67,15 +67,13 @@ public static class CreateShift
                 return Result.Failure<Response>(ShiftErrors.CodeDuplicate);
             }
 
-            // No two working shifts may cover the same time-of-day (down to the second — TimeOnly compares
-            // at full precision). Wrap-around (IsNextDay) is handled by splitting into daily arcs. Compared
-            // in memory since the shift table is tiny and the circular overlap is awkward in SQL.
+            // No two shifts (active OR inactive) may cover the same time-of-day. Compared in memory since the
+            // shift table is tiny and the circular (midnight-wrap) overlap is awkward in SQL.
             var existing = await dbContext.Shifts
-                .Where(x => x.IsActive)
                 .Select(x => new { x.BeginTime, x.EndTime, x.IsNextDay })
                 .ToListAsync(ct);
 
-            bool overlaps = existing.Any(x => ShiftsOverlap(
+            bool overlaps = existing.Any(x => ShiftSchedule.Overlaps(
                 request.BeginTime, request.EndTime, request.IsNextDay,
                 x.BeginTime, x.EndTime, x.IsNextDay));
             if (overlaps)
@@ -129,50 +127,6 @@ public static class CreateShift
                 entity.Id, entity.Code, entity.Name,
                 entity.BeginTime, entity.EndTime, entity.IsNextDay, entity.Note,
                 entity.IsActive, entity.CreatedAt, entity.UpdatedAt));
-        }
-
-        private static readonly TimeSpan Day = TimeSpan.FromHours(24);
-
-        /// <summary>True if the two daily shift windows share any instant, honouring midnight wrap-around.</summary>
-        private static bool ShiftsOverlap(
-            TimeOnly aBegin, TimeOnly aEnd, bool aNextDay,
-            TimeOnly bBegin, TimeOnly bEnd, bool bNextDay)
-        {
-            foreach ((TimeSpan s1, TimeSpan e1) in ToArcs(aBegin, aEnd, aNextDay))
-            {
-                foreach ((TimeSpan s2, TimeSpan e2) in ToArcs(bBegin, bEnd, bNextDay))
-                {
-                    // Half-open [start, end) overlap: touching at an endpoint is NOT an overlap.
-                    if (s1 < e2 && s2 < e1)
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
-
-        /// <summary>
-        ///     Decompose a shift window into 1..2 linear arcs within a single [00:00, 24:00) day.
-        ///     A window that crosses midnight (IsNextDay, or End ≤ Begin) splits into [Begin, 24:00) and [00:00, End).
-        /// </summary>
-        private static List<(TimeSpan Start, TimeSpan End)> ToArcs(TimeOnly begin, TimeOnly end, bool isNextDay)
-        {
-            TimeSpan s = begin.ToTimeSpan();
-            TimeSpan e = end.ToTimeSpan();
-
-            if (!isNextDay && e > s)
-            {
-                return [(s, e)];
-            }
-
-            // Crosses midnight → tail on the current day + head on the next day.
-            var arcs = new List<(TimeSpan, TimeSpan)> { (s, Day) };
-            if (e > TimeSpan.Zero)
-            {
-                arcs.Add((TimeSpan.Zero, e));
-            }
-            return arcs;
         }
     }
 }
