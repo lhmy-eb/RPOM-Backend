@@ -5,6 +5,7 @@ using NSubstitute;
 using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.User;
@@ -22,6 +23,7 @@ using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
+using Rpom.Infrastructure.Inventory;
 using Rpom.Infrastructure.Pricing;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
@@ -199,6 +201,9 @@ public sealed class TransferTableTests : IAsyncLifetime
     private TableOperationGuard Guard() => new(_ctx, Clock(), Config(null));
     private CartRecomputeService Cart() => new(_ctx, Rc(), Clock());
     private TicketRecomputeService TicketRecompute() => new(_ctx, Rc(), Clock());
+    private IStockAvailabilityService StockAvail() =>
+        new StockAvailabilityService(
+            _ctx, new UomConverter(_ctx));
     private static IVersionService Version() => Substitute.For<IVersionService>();
 
     private static IConfigValueService Config(bool? useTargetSc)

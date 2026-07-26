@@ -11,10 +11,10 @@ internal sealed class ListPosTerminalsEndpoint : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("api/pos-terminals",
-                async ([FromQuery] int? counterId, [FromQuery] string? search, [FromQuery] bool? isActive,
+                async ([FromQuery] string? search, [FromQuery] bool? isActive,
                     ISender sender, CancellationToken ct) =>
                 {
-                    var result = await sender.Send(new ListPosTerminals.Query(counterId, search, isActive), ct);
+                    var result = await sender.Send(new ListPosTerminals.Query(search, isActive), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.MasterDataView)

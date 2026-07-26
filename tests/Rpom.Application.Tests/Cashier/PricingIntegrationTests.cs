@@ -29,6 +29,7 @@ using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
+using Rpom.Infrastructure.Inventory;
 using Rpom.Infrastructure.Pricing;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
@@ -599,6 +600,9 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
     private ITableOperationGuard Guard() => new TableOperationGuard(_ctx, Clock(), Config());
     private IVersionService Version() => Substitute.For<IVersionService>();
     private IStockMovementService Stock() => Substitute.For<IStockMovementService>();
+    private IStockAvailabilityService StockAvail() =>
+        new StockAvailabilityService(
+            _ctx, new UomConverter(_ctx));
 
     private static IStockAvailabilityService StockGate()
     {

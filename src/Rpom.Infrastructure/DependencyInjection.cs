@@ -22,6 +22,8 @@ using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.Export;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Abstraction.Email;
+using Rpom.Application.Scheduling.EventHandlers;
 using Rpom.Domain.Common;
 using Rpom.Infrastructure.Authentication;
 using Rpom.Infrastructure.Authorization;
@@ -36,6 +38,7 @@ using Rpom.Infrastructure.Tables;
 using Rpom.Infrastructure.Versioning;
 using Rpom.Infrastructure.Inventory;
 using Rpom.Infrastructure.Kitchen;
+using Rpom.Infrastructure.Scheduling;
 using CurrentStaffImpl = Rpom.Infrastructure.User.CurrentStaff;
 
 namespace Rpom.Infrastructure;
@@ -115,6 +118,9 @@ public static class DependencyInjection
         services.Configure<OutboxOptions>(configuration.GetSection("Rpom:Outbox"));
         services.ConfigureOptions<ConfigureProcessOutboxJob>();
         services.ConfigureOptions<ConfigureMarkLateOrderItemsJob>();
+        services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();
+        services.ConfigureOptions<ConfigureAutoPublishScheduleJob>();
+        services.ConfigureOptions<ConfigureSwapMaintenanceJob>();
         services.ConfigureOptions<EInvoicing.ConfigureEInvoicePublishJob>();
 
         services.TryAddSingleton<IDateTimeProvider, DateTimeProvider>();
@@ -136,6 +142,11 @@ public static class DependencyInjection
         services.AddScoped<ICookTimeEstimator, CookTimeEstimator>();
         services.AddScoped<IUomConverter, UomConverter>();
         services.AddScoped<IReportExportService, SyncfusionReportExportService>();
+        services.AddScoped<IEmailSender, Email.SmtpEmailSender>();
+        services.AddScoped<SchedulePublishedEmailHandler>();
+        services.AddScoped<ScheduleAssignmentReassignedEmailHandler>();
+        services.AddScoped<SwapRequestCreatedEmailHandler>();
+        services.AddScoped<SwapReviewedEmailHandler>();
 
         services.AddQuartz(configurator =>
         {

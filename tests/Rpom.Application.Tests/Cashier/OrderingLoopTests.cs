@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -21,6 +22,7 @@ using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
+using Rpom.Infrastructure.Inventory;
 using Rpom.Infrastructure.Pricing;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
@@ -234,6 +236,9 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     private TableOperationGuard Guard() => new(_ctx, Clock(), Config());
     private CartRecomputeService Cart() => new(_ctx, Rc(), Clock());
     private TicketRecomputeService TicketRecompute() => new(_ctx, Rc(), Clock());
+    private IStockAvailabilityService StockAvail() =>
+        new StockAvailabilityService(
+            _ctx, new UomConverter(_ctx));
     private static IVersionService Version() => Substitute.For<IVersionService>();
 
     // Null config → typed accessors fall back to defaults (TTL = 60s).

@@ -582,9 +582,65 @@ Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice
   (hợp lệ/sai) · publish → **PUBLISHED có MCQT thật** · idempotency `key_api`. Config đọc từ DB dev.
 - Script nạp config: `einvoice-config.local.sql` (git-ignored, UPSERT, không đụng seeder).
 
----
+## 29. Unlock set menu 1 khu/lần + isLocked cho modifier trong GetMenu (2026-07-10)
+- **UnlockItemArea**: set menu bỏ AllArea — ép đúng **1 khu/lần** (nếu `AllServingAreas` hoặc >1 khu → 400 `SetMenu.UnlockSingleArea`). Nhờ đó tín hiệu rõ ràng: mở được → 200, còn component khoá → 409 (`SetMenu.ComponentsLocked`), hết partial-báo-thành-công. Món thường vẫn cho AllArea/nhiều khu (không có partial).
+- **GetMenu** (`api/cashier/menu`): `ModifierSpec` thêm `IsLocked` — out-of-stock lock của item modifier tại area của bàn (mirror `MenuItem.IsLocked`, per (Item, Area)). Query `ItemAreaLocks` theo area cho tập modifier item ids trong `LoadSetMenuSpecsAsync`.
 
-## 30. KDS Cook Suggestion — advisory "cook next" ranked by ATC (2026-07-20)
+## 30. Staff Scheduling P1 — Schedule Template foundation (2026-07-14)
+- Domain area mới `Scheduling`: `ScheduleTemplate` + `ScheduleTemplateLine` (1 dòng = headcount cho (weekday × shift × role)); unique `(templateId, dayOfWeek, shiftId, roleId)`; FK Restrict→shifts/roles, Cascade→template. Migration `AddScheduleTemplate` (2 bảng).
+- 5 use case + endpoint (Erp, tag `ScheduleTemplates`): `POST/PUT/GET/GET{id}/DELETE api/schedule-templates`. Create/Update/Delete quyền `schedule:template_manage`; List/Get quyền `schedule:view`. Guard: trùng dòng (`ScheduleTemplate.DuplicateLine`), shift/role không active (`InvalidShift`/`InvalidRole`), soft-delete + chặn xoá template đang gắn auto-generate (`IsAutoTemplate`, đọc config `schedule.auto_generate_template_id`).
+- Nền cho P2–P5: scope version `SCHEDULE`; 6 permission (`schedule:*`, `swap:*`) seed vào catalog (master_data/common); 10 config key `schedule.*` (C1–C4 constraint, auto template id, run/publish time, lead-time swap/edit) + default seed.
+- Test `ScheduleTemplateHandlerTests` (8) pass: create/duplicate, update/notfound, get, list, delete-soft, delete-auto-blocked.
+
+## 31. Staff Scheduling P2 — Generation & Lifecycle (2026-07-16)
+- Entity `Schedule` (WeekStartDate=Monday, Status DRAFT/PUBLISHED/DELETED, SourceTemplateId, GenerationType) + `ScheduleAssignment` (slot per (WorkDate, ShiftId, RoleId), `StaffAccountId` NULL = understaffed, `Version` optimistic token). Migration `AddScheduleAndAssignment`: filtered unique `ux_schedule_week_live` (`status <> 'DELETED'`) = 1 lịch sống/tuần; check constraint status; FK Restrict→shift/role/staff, Cascade→schedule.
+- **`ScheduleGenerator`** (pure, không DB, `Application/Scheduling/Generation/`): greedy most-constrained-first; chọn nhân viên **ít giờ nhất** (tie-break: ít ca → id nhỏ); hard constraint C1 ca/ngày, C2 giờ/tuần, C3 ngày liên tiếp, C4 nghỉ tối thiểu (tính overnight qua `IsNextDay`); không đủ điều kiện → để slot NULL. `ScheduleWeek` helper (MondayOf/NextMonday/IsMonday).
+- 7 use case + endpoint (tag `Schedules`): `POST api/schedules/generate` (tuần phải là Monday ≥ N+1, 1 lịch/tuần), `GET api/schedules/{id}`, `GET api/schedules`, `GET api/schedules/mine` (staff, chỉ PUBLISHED — quyền `schedule:view_own`), `POST api/schedules/{id}/publish` (raise `SchedulePublishedDomainEvent` cho P3), `DELETE api/schedules/{id}` (scrap draft → free tuần), `PUT api/schedules/assignments/{id}` (fill/clear; vi phạm constraint chỉ **warning** cho manager override; published chỉ sửa khi còn ≥ `published_edit_lead_time_hours`; `expectedVersion` → 409 `Schedule.ConcurrencyConflict`).
+- `IDbContext` thêm `Entry<TEntity>()` (cần set OriginalValue của concurrency token) + 2 DbSet.
+- Test: `ScheduleGeneratorTests` (6, pure) + `ScheduleLifecycleHandlerTests` (12) pass.
+
+## 32. Staff Scheduling P3 — Email (SMTP) + first domain-event handler (2026-07-16)
+- `IEmailSender` (Application/Abstraction/Email) + `SmtpEmailSender` (Infrastructure, built-in `System.Net.Mail`, config-driven, best-effort — never throws; no-op khi `email.enabled=false` hoặc host rỗng). 8 config key `email.*` (enabled/host/port/user/pass/ssl/from_address/from_name) + seed default (disabled).
+- **Handler domain-event đầu tiên của repo.** `SchedulePublishedEmailHandler` → email mọi nhân viên được phân công (distinct, có email) khi lịch publish. `ScheduleAssignmentReassignedEmailHandler` → email nhân viên bị gỡ + nhân viên mới khi sửa assignment của lịch ĐÃ published. Cả hai gửi qua Outbox (raise trong PublishSchedule/EditScheduleAssignment → `ProcessOutboxJob` dispatch).
+- **QUAN TRỌNG — khác plan & CLAUDE.md §7:** `DomainEventHandlersFactory` scan `AssemblyReference.Assembly` = **Rpom.Application** rồi resolve **concrete type**. Nên handler PHẢI ở `Rpom.Application` (đặt ở Infrastructure sẽ không bao giờ được phát hiện), và `IdempotentDomainEventHandler<T>` (Infrastructure, internal) **không compose** được — bỏ. Không cần idempotency riêng: `ProcessOutboxJob` `[DisallowConcurrentExecution]` + mark `ProcessedOnUtc` đúng 1 lần/message. Event là **class** (không record) vì `DomainEvent` là abstract class.
+- Test `SchedulePublishedEmailHandlerTests` (2) pass: publish → email đúng 2 người có email (bỏ qua slot NULL + người không email); reassign → email cả người cũ + mới.
+
+## 33. Staff Scheduling P4 — Automation (Quartz) (2026-07-16)
+- **`WeeklyMoment`** parse `"DOW HH:mm"` (`MON 00:00`, `SAT 18:00`) + `MomentInWeekOf(monday)` → thời điểm cụ thể trong tuần. Timing nằm ở **DB config**, không phải cron lúc startup (Quartz dùng in-memory store).
+- **`IScheduleDraftService`/`ScheduleDraftService`** — tách logic "template + tuần → chạy greedy → assignments" ra khỏi `GenerateSchedule` (P2) để manual + auto dùng chung (DRY). `GenerateSchedule.Handler` giờ inject service này thay `IConfigValueService`.
+- **`AutoGenerateSchedule`**: nếu đã qua `schedule.auto_generate_run_at` và tuần N+1 chưa có lịch sống → tạo DRAFT `GenerationType=AUTO` từ `schedule.auto_generate_template_id`. Skip khi: chưa tới giờ / chưa cấu hình template / template inactive / tuần đã có lịch / đụng race (bắt `DbUpdateException` từ unique index).
+- **`AutoPublishSchedule`**: nếu đã qua `schedule.auto_publish_deadline` và lịch N+1 vẫn DRAFT → publish + raise `SchedulePublishedDomainEvent` (P3 gửi email). Skip khi chưa tới deadline / không có lịch / không còn là draft.
+- 2 Quartz job (`AutoGenerateScheduleJob`, `AutoPublishScheduleJob`) chạy **mỗi 15 phút**, chỉ `sender.Send(...)`; command tự quyết có tới giờ chưa → **idempotent**, re-fire an toàn. Theo pattern `MarkLateOrderItemsJob`. Không ghi AuditLog (system-initiated, không có staff actor — giống `MarkLateOrderItems`).
+- Test: `WeeklyMomentTests` (4, pure) + `ScheduleAutomationHandlerTests` (9) pass. Toàn bộ scheduling 41/41 pass.
+
+## 34. Staff Scheduling P5 — Shift Swap (2026-07-20)
+- Entity `ShiftSwapRequest` (+ `SwapStatus` PENDING/APPROVED/REJECTED/CANCELLED/EXPIRED, errors, 2 domain event). Migration `AddShiftSwapRequest`: check constraint status, index `(Status, EarliestShiftStartAt)` cho job quét, FK Restrict → assignment ×2 + staff ×2.
+- `EarliestShiftStartAt` denormalize (MIN giờ bắt đầu của 2 ca) → dùng chung cho lead-time, escalation, expiry. **`RequesterAssignmentVersion`/`TargetAssignmentVersion` chụp lúc tạo** → duyệt thất bại nếu ca bị sửa trong lúc chờ.
+- 6 use case + endpoint (tag `SwapRequests`): `POST api/swap-requests` (quyền `swap:request`; guard: đúng ca của mình, khác người, **cùng role**, lịch đã published, đủ lead-time, không trùng pending), `POST .../{id}/cancel` (chỉ người tạo, còn pending), `POST .../{id}/approve` (quyền `swap:approve`; **hoán đổi staff của 2 assignment**; 409 `Swap.AssignmentChanged`), `POST .../{id}/reject` (kèm note), `GET api/swap-requests?status=` (manager), `GET api/swap-requests/mine?status=` (staff, là requester hoặc target).
+- Email: `SwapRequestCreatedEmailHandler` → tất cả Manager; `SwapReviewedEmailHandler` → cả 2 nhân viên (kèm lý do khi từ chối). Cùng nằm ở **Rpom.Application** như P3.
+- `RunSwapMaintenance` + `SwapMaintenanceJob` (Quartz, **mỗi 60 phút**): (a) escalate — pending sắp tới hạn trong `schedule.swap_escalation_lead_time_hours` → email Manager + A + B **đúng 1 lần** (chốt bằng `EscalationEmailSentAt`); (b) expire — pending mà ca sớm nhất đã tới → `EXPIRED`.
+- `CreateSwapRequest` dùng **two-phase save** (save → raise event → save) vì `swap.Id` = 0 trước lần save đầu.
+- Test: `SwapRequestHandlerTests` (15) + `SwapMaintenanceTests` (5) pass. Toàn bộ scheduling **61/61**.
+
+## 35. Staff Scheduling — Duplicate schedule (2026-07-20)
+- Use case `DuplicateSchedule` + endpoint `POST api/schedules/duplicate` (quyền `schedule:manage`), body `{ sourceScheduleId, weekStartDate }`. Copy toàn bộ assignment của 1 schedule nguồn (status != DELETED) sang tuần đích, **giữ nguyên staff/shift/role**, dịch `WorkDate` sang cùng thứ của tuần mới (offset theo Monday). Kết quả DRAFT, `GenerationType=MANUAL`, giữ `SourceTemplateId` lineage; độc lập với nguồn sau khi tạo.
+- Cùng luật tuần như manual generate: Monday ≥ N+1 (`WeekNotMonday`/`WeekNotFutureEnough`), 1 lịch sống/tuần (`WeekAlreadyHasSchedule`); nguồn không tồn tại/đã xoá → `Schedule.NotFound`. AuditLog `DUPLICATE`, bump SCHEDULE.
+- Test: `ScheduleLifecycleHandlerTests` +3 (copy giữ staff + dịch ngày; tuần đích đã có lịch; nguồn không tồn tại) — pass 15/15.
+
+## 36. POS terminal — bỏ ràng buộc counter cố định (2026-07-21)
+- **Vấn đề**: `PosTerminal` gắn cứng `CounterId` (FK → counter) → 1 máy POS chỉ phục vụ 1 quầy. Thực tế quầy vận hành đã được suy runtime từ `CashDrawerSession` của cashier + ticket, nên cột này chỉ mang tính tổ chức, gây cứng nhắc.
+- **Thay đổi**: bỏ hẳn `CounterId` + nav `Counter` khỏi entity `PosTerminal`. Máy POS giờ là máy thuần (name + `DeviceToken`); quầy do runtime quyết. EF config bỏ FK `fk_pos_terminals_counters_counter_id` + index `ix_pos_terminal_counter`. Migration `DropPosTerminalCounter` drop cột `counter_id` (+ FK + index).
+- Use case + endpoint cập nhật: `RegisterPosTerminal` (`Command(Name)`, bỏ validate/kiểm tra counter tồn tại + audit "tại quầy X"), `UpdatePosTerminal` (`Command(Id, Name)`, bỏ logic chuyển quầy + audit), `ListPosTerminals`/`GetPosTerminal` (bỏ `CounterId`/`CounterName` khỏi Response, sort theo Name), bỏ query param `counterId`.
+- Consumer đọc quầy qua terminal cũng gỡ chiều counter: `GetCustomerDisplay`, `ListCustomerDisplays`, `GetDeviceStatus` (bỏ filter/sort/projection theo counter, bỏ param `counterId`).
+- `PollCustomerDisplayState`: `CounterName` không lấy từ terminal nữa mà **suy động từ ticket đang hiển thị** (`Ticket.Counter.Name`) — QR: ticket đang chờ thanh toán; PAID: ticket vừa trả; IDLE: rỗng.
+- Build toàn solution 0 error. Không có test cũ chạm PosTerminal/CustomerDisplay/Device.
+
+## 37. Shift — chặn chồng thời gian giữa các ca (2026-07-21)
+- `CreateShift` + `UpdateShift` thêm check: khoảng `[BeginTime, EndTime)` không được chồng lên bất kỳ ca nào khác (**cả active lẫn inactive**) → lỗi `Shift.TimeOverlap` (409). Update loại trừ chính nó theo `Id`. So sánh full-precision `TimeOnly` nên bắt trùng đến cả **phút/giây** (không chỉ giờ).
+- Logic tách ra helper domain `ShiftSchedule.Overlaps` (dùng chung 2 handler). Ca qua đêm (`IsNextDay`, hoặc `End ≤ Begin`) tách thành 2 cung trong ngày `[Begin, 24:00)` + `[00:00, End)` rồi so cắt từng cặp cung — bắt đúng ca đêm chồng đuôi sang ca sáng. Chạm nhau ở đúng mốc (vd 14:00–22:00 và 22:00–06:00) **không** tính là chồng (half-open interval).
+- Compare in-memory (bảng shift nhỏ, logic vòng khó viết bằng SQL).
+
+## 38. KDS Cook Suggestion — advisory "cook next" ranked by ATC (2026-07-20)
 
 Gợi ý món nên nấu tiếp cho từng trạm bếp, xếp hạng bằng thuật toán **ATC (Apparent Tardiness Cost)** tính từ dữ liệu vận hành lịch sử. **Additive hoàn toàn** — board KDS, 2 tầng sort và toàn bộ lifecycle giữ nguyên; đầu bếp vẫn là người bấm Start Cook.
 

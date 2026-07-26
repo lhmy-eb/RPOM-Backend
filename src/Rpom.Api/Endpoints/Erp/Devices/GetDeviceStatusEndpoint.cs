@@ -11,9 +11,9 @@ internal sealed class GetDeviceStatusEndpoint : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("api/devices/status",
-                async ([FromQuery] int? counterId, ISender sender, CancellationToken ct) =>
+                async (ISender sender, CancellationToken ct) =>
                 {
-                    var result = await sender.Send(new GetDeviceStatus.Query(counterId), ct);
+                    var result = await sender.Send(new GetDeviceStatus.Query(), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.MasterDataView)

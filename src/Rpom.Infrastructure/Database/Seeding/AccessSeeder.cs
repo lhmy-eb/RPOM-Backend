@@ -163,7 +163,15 @@ public sealed class AccessSeeder(
             (Permissions.EInvoiceView, "View e-invoice", PermissionGroups.Cashier),
             (Permissions.EInvoiceUpdateBuyer, "Update buyer info on e-invoice", PermissionGroups.Cashier),
             (Permissions.EInvoicePublish, "Manually publish e-invoice", PermissionGroups.Cashier),
-            (Permissions.EInvoiceCancel, "Cancel e-invoice", PermissionGroups.Cashier)
+            (Permissions.EInvoiceCancel, "Cancel e-invoice", PermissionGroups.Cashier),
+            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access),
+
+            (Permissions.ScheduleTemplateManage, "Manage schedule templates", PermissionGroups.MasterData),
+            (Permissions.ScheduleManage, "Manage work schedules", PermissionGroups.MasterData),
+            (Permissions.ScheduleView, "View work schedules", PermissionGroups.MasterData),
+            (Permissions.ScheduleViewOwn, "View own work schedule", PermissionGroups.Common),
+            (Permissions.SwapRequest, "Create/cancel shift-swap requests", PermissionGroups.Common),
+            (Permissions.SwapApprove, "Approve shift-swap requests", PermissionGroups.MasterData)
         };
 
         List<string> existingCodes = await db.Permissions.Select(x => x.Code).ToListAsync(ct);

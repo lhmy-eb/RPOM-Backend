@@ -7,14 +7,12 @@ using Rpom.Domain.Operations;
 namespace Rpom.Application.CustomerDisplays.ListCustomerDisplays;
 public static class ListCustomerDisplays
 {
-    public sealed record Query(int? CounterId, string? Search, bool? IsActive) : IQuery<IReadOnlyList<Response>>;
+    public sealed record Query(string? Search, bool? IsActive) : IQuery<IReadOnlyList<Response>>;
 
     public sealed record Response(
         int Id,
         int PosTerminalId,
         string PosTerminalName,
-        int CounterId,
-        string CounterName,
         string Name,
         bool IsActivated,
         DateTime? ActivatedAt,
@@ -30,8 +28,6 @@ public static class ListCustomerDisplays
         {
             IQueryable<CustomerDisplay> q = db.CustomerDisplays.AsQueryable();
 
-            if (request.CounterId.HasValue)
-                q = q.Where(d => d.PosTerminal.CounterId == request.CounterId.Value);
             if (request.IsActive.HasValue)
                 q = q.Where(d => d.IsActive == request.IsActive.Value);
             if (!string.IsNullOrWhiteSpace(request.Search))
@@ -41,10 +37,9 @@ public static class ListCustomerDisplays
             }
 
             List<Response> rows = await q
-                .OrderBy(d => d.PosTerminal.CounterId).ThenBy(d => d.Name)
+                .OrderBy(d => d.PosTerminal.Name).ThenBy(d => d.Name)
                 .Select(d => new Response(
-                    d.Id, d.PosTerminalId, d.PosTerminal.Name,
-                    d.PosTerminal.CounterId, d.PosTerminal.Counter.Name, d.Name,
+                    d.Id, d.PosTerminalId, d.PosTerminal.Name, d.Name,
                     d.ActivatedClientId != null, d.ActivatedAt,
                     d.IdleMediaUrl, d.LastSeenAt, d.IsActive, d.CreatedAt, d.UpdatedAt))
                 .ToListAsync(ct);

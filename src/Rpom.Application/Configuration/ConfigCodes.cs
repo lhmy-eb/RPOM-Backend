@@ -70,4 +70,26 @@ public static class ConfigCodes
     public const string EInvoicePollIntervalSeconds = "einvoice.poll_interval_seconds";
     public const string EInvoiceTaxLookupQuickMasterUrl = "einvoice.taxlookup_quickmaster_url";
     public const string EInvoiceTaxLookupApiKey = "einvoice.taxlookup_api_key";
+
+    // ============ Staff Scheduling ============
+    public const string ScheduleMaxShiftsPerDay = "schedule.max_shifts_per_day";
+    public const string ScheduleMaxHoursPerWeek = "schedule.max_hours_per_week";
+    public const string ScheduleMaxConsecutiveWorkDays = "schedule.max_consecutive_work_days";
+    public const string ScheduleMinRestHoursBetweenShifts = "schedule.min_rest_hours_between_shifts";
+    public const string ScheduleAutoGenerateTemplateId = "schedule.auto_generate_template_id";
+    public const string ScheduleAutoGenerateRunAt = "schedule.auto_generate_run_at";
+    public const string ScheduleAutoPublishDeadline = "schedule.auto_publish_deadline";
+    public const string SchedulePublishedEditLeadTimeHours = "schedule.published_edit_lead_time_hours";
+    public const string ScheduleSwapRequestLeadTimeHours = "schedule.swap_request_lead_time_hours";
+    public const string ScheduleSwapEscalationLeadTimeHours = "schedule.swap_escalation_lead_time_hours";
+
+    // ============ Email (SMTP) ============
+    public const string EmailEnabled = "email.enabled";
+    public const string EmailSmtpHost = "email.smtp_host";
+    public const string EmailSmtpPort = "email.smtp_port";
+    public const string EmailSmtpUsername = "email.smtp_username";
+    public const string EmailSmtpPassword = "email.smtp_password";
+    public const string EmailEnableSsl = "email.enable_ssl";
+    public const string EmailFromAddress = "email.from_address";
+    public const string EmailFromName = "email.from_name";
 }

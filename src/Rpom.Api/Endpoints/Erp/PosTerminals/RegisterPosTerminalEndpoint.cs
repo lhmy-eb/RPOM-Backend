@@ -14,17 +14,17 @@ internal sealed class RegisterPosTerminalEndpoint : IEndpoint
                 async ([FromBody] Request request, ISender sender, CancellationToken ct) =>
                 {
                     var result = await sender.Send(
-                        new RegisterPosTerminal.Command(request.CounterId, request.Name), ct);
+                        new RegisterPosTerminal.Command(request.Name), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.MasterDataManage)
             .Produces<ApiResult<RegisterPosTerminal.Response>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
-            .ProducesProblem(StatusCodes.Status404NotFound)
             .WithTags("PosTerminals")
             .WithName("RegisterPosTerminal")
-            .WithSummary("Register the POS machine for the counter → return the DeviceToken (load it into the POS machine).");
+            .WithSummary("Register a POS machine → return the DeviceToken (load it into the POS machine). "
+                + "The machine is not bound to a counter; its counter is decided at runtime by the cashier's open drawer.");
     }
 
-    internal sealed record Request(int CounterId, string Name);
+    internal sealed record Request(string Name);
 }

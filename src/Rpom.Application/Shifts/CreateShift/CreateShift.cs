@@ -67,6 +67,20 @@ public static class CreateShift
                 return Result.Failure<Response>(ShiftErrors.CodeDuplicate);
             }
 
+            // No two shifts (active OR inactive) may cover the same time-of-day. Compared in memory since the
+            // shift table is tiny and the circular (midnight-wrap) overlap is awkward in SQL.
+            var existing = await dbContext.Shifts
+                .Select(x => new { x.BeginTime, x.EndTime, x.IsNextDay })
+                .ToListAsync(ct);
+
+            bool overlaps = existing.Any(x => ShiftSchedule.Overlaps(
+                request.BeginTime, request.EndTime, request.IsNextDay,
+                x.BeginTime, x.EndTime, x.IsNextDay));
+            if (overlaps)
+            {
+                return Result.Failure<Response>(ShiftErrors.TimeOverlap);
+            }
+
             int staffId = currentStaff.StaffAccountId;
             DateTime now = clock.UtcNow;
 
