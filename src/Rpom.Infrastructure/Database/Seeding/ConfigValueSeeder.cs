@@ -41,6 +41,16 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.KitchenLateThresholdMinutes, "15", ConfigValueType.Number,
                 "Ngưỡng (phút) mà PROCESSING dish được hiển thị LATE trên KDS"),
 
+            (ConfigCodes.KitchenAtcEnabled, "true", ConfigValueType.Bool, "Bật dải Gợi ý nấu tiếp (ATC) trên KDS"),
+            (ConfigCodes.KitchenAtcK, "2.0", ConfigValueType.Number, "ATC lookahead K — nhỏ→thiên EDD, lớn→thiên SPT"),
+            (ConfigCodes.KitchenAtcTopN, "5", ConfigValueType.Number, "Số món gợi ý tối đa"),
+            (ConfigCodes.KitchenAtcEstimatorMinSamples, "5", ConfigValueType.Number, "Số mẫu tối thiểu để dùng median cook-time"),
+            (ConfigCodes.KitchenAtcEstimatorWindowDays, "30", ConfigValueType.Number, "Cửa sổ lịch sử tính cook-time (ngày)"),
+            (ConfigCodes.KitchenAtcEstimatorOutlierCapMinutes, "240", ConfigValueType.Number, "Bỏ mẫu cook-time vượt ngưỡng (phút)"),
+            (ConfigCodes.KitchenAtcEstimatorRefreshMinutes, "10", ConfigValueType.Number, "TTL cache estimator cook-time (phút)"),
+            (ConfigCodes.KitchenAtcNearDueMinutes, "5", ConfigValueType.Number, "Ngưỡng slack (phút) gắn badge NEAR_DUE"),
+            (ConfigCodes.KitchenAtcQuickMinutes, "4", ConfigValueType.Number, "Ngưỡng p (phút) gắn badge QUICK"),
+
             // ----- Customer display + QR -----
             (ConfigCodes.CustomerDisplayIdleMediaUrl, "", ConfigValueType.Text,
                 "URL ảnh/video idle global cho màn hình khách (fallback khi display chưa set riêng)."),

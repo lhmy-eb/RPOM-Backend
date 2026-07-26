@@ -16,6 +16,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Inventory;
+using Rpom.Application.Abstraction.Kitchen;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.Export;
@@ -138,6 +139,7 @@ public static class DependencyInjection
         services.AddScoped<ITableOperationGuard, TableOperationGuard>();
         services.AddScoped<IStockMovementService, StockMovementService>();
         services.AddScoped<IStockAvailabilityService, StockAvailabilityService>();
+        services.AddScoped<ICookTimeEstimator, CookTimeEstimator>();
         services.AddScoped<IUomConverter, UomConverter>();
         services.AddScoped<IReportExportService, SyncfusionReportExportService>();
         services.AddScoped<IEmailSender, Email.SmtpEmailSender>();

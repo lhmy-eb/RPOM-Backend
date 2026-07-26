@@ -639,3 +639,17 @@ Tự động phát hành HĐĐT cho mỗi ticket đã đóng, qua VAN **MInvoice
 - `CreateShift` + `UpdateShift` thêm check: khoảng `[BeginTime, EndTime)` không được chồng lên bất kỳ ca nào khác (**cả active lẫn inactive**) → lỗi `Shift.TimeOverlap` (409). Update loại trừ chính nó theo `Id`. So sánh full-precision `TimeOnly` nên bắt trùng đến cả **phút/giây** (không chỉ giờ).
 - Logic tách ra helper domain `ShiftSchedule.Overlaps` (dùng chung 2 handler). Ca qua đêm (`IsNextDay`, hoặc `End ≤ Begin`) tách thành 2 cung trong ngày `[Begin, 24:00)` + `[00:00, End)` rồi so cắt từng cặp cung — bắt đúng ca đêm chồng đuôi sang ca sáng. Chạm nhau ở đúng mốc (vd 14:00–22:00 và 22:00–06:00) **không** tính là chồng (half-open interval).
 - Compare in-memory (bảng shift nhỏ, logic vòng khó viết bằng SQL).
+
+## 38. KDS Cook Suggestion — advisory "cook next" ranked by ATC (2026-07-20)
+
+Gợi ý món nên nấu tiếp cho từng trạm bếp, xếp hạng bằng thuật toán **ATC (Apparent Tardiness Cost)** tính từ dữ liệu vận hành lịch sử. **Additive hoàn toàn** — board KDS, 2 tầng sort và toàn bộ lifecycle giữ nguyên; đầu bếp vẫn là người bấm Start Cook.
+
+- **Thuật toán**: `Index = (w/p)·exp(−max(d−p−t,0)/(K·p̄))` với `p` = median lịch sử `ReadyAt−StartCookAt` theo `ItemId`, `d = SentAt + Item.PrepMinutes`, `w = 1` (rush/pin là override thứ tự, không phải trọng số). Tự chuyển giữa hành vi SPT (còn dư địa) và EDD (gần/quá hạn).
+- **Endpoint mới**: `GET /api/kitchen/cook-suggestions` (`kds:view`) — read-only, không ghi AuditLog, **không bump version scope**; trạm lấy từ JWT.
+- **Ứng viên**: PENDING + đúng trạm + order SENT/PROCESSING + ticket OPEN, **loại refund line**; component set-menu dùng `SentAt`/`IsRushed` của cha nhưng `IsLate`/`PrepMinutes` của chính nó.
+- **Config mới** (`kitchen.atc.*`, 9 key, seed idempotent — không cần migration): `enabled` (feature flag), `k`, `top_n`, `estimator.{min_samples,window_days,outlier_cap_minutes,refresh_minutes}`, `near_due_minutes`, `quick_minutes`. Fallback prep dùng chung `kitchen.late_threshold_minutes` với job đánh dấu trễ (không tạo config riêng).
+- **PrepMinutes bắt buộc** trên `CreateItem`/`UpdateItem` (validator `InclusiveBetween(1,600)`; cột giữ `int?` cho dòng cũ, không migration) — nuôi cả `d` (hạn) lẫn `p` (khi chưa đủ lịch sử). Kèm field trên ERP `WinItem`.
+- **Override strip**: `rush → pin → score` (rush trên pin — ngược board `pin → rush`, có chủ đích); response trả `IsPinned` + badge `PINNED`. Estimator loại refund khỏi pool mẫu; `window_days` clamp `[1,90]`.
+- **Deferred (v2)**: reorder tích hợp board, batching theo `ItemId`, `p` theo trạm/khung giờ; estimator chưa xử lý cache stampede.
+
+Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/specs/2026-07-20-kds-atc-cook-suggestion-spec.md`.

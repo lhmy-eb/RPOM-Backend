@@ -25,6 +25,17 @@ public static class ConfigCodes
     // ============ Kitchen ============
     public const string KitchenLateThresholdMinutes = "kitchen.late_threshold_minutes";
 
+    // ---- Kitchen ATC cook-suggestion ----
+    public const string KitchenAtcEnabled = "kitchen.atc.enabled";
+    public const string KitchenAtcK = "kitchen.atc.k";
+    public const string KitchenAtcTopN = "kitchen.atc.top_n";
+    public const string KitchenAtcEstimatorMinSamples = "kitchen.atc.estimator.min_samples";
+    public const string KitchenAtcEstimatorWindowDays = "kitchen.atc.estimator.window_days";
+    public const string KitchenAtcEstimatorOutlierCapMinutes = "kitchen.atc.estimator.outlier_cap_minutes";
+    public const string KitchenAtcEstimatorRefreshMinutes = "kitchen.atc.estimator.refresh_minutes";
+    public const string KitchenAtcNearDueMinutes = "kitchen.atc.near_due_minutes";
+    public const string KitchenAtcQuickMinutes = "kitchen.atc.quick_minutes";
+
     // ============ Customer display + QR ============
     public const string CustomerDisplayIdleMediaUrl = "customer_display.idle_media_url";
     public const string PaymentQrTtlSeconds = "payment.qr_ttl_seconds";

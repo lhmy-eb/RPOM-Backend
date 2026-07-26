@@ -27,6 +27,7 @@ public static class CreateItem
         bool HasRecipe,
         decimal? LowStockThreshold,
         int? KitchenStationId,
+        int PrepMinutes,
         bool IsActive,
         IReadOnlyList<CategoryInput> Categories) : ICommand<Response>;
 
@@ -47,6 +48,7 @@ public static class CreateItem
         decimal? LowStockThreshold,
         int? KitchenStationId,
         string? KitchenStationName,
+        int PrepMinutes,
         bool IsActive,
         IReadOnlyList<CategoryAssignment> Categories,
         DateTime CreatedAt,
@@ -63,6 +65,7 @@ public static class CreateItem
             RuleFor(x => x.BaseUomId).GreaterThan(0);
             RuleFor(x => x.VatPercent).InclusiveBetween(0m, 100m);
             RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0m).When(x => x.LowStockThreshold.HasValue);
+            RuleFor(x => x.PrepMinutes).InclusiveBetween(1, 600).WithMessage("Thời gian nấu (phút) phải từ 1 đến 600.");
             RuleFor(x => x.Categories).NotEmpty().WithMessage("Hàng hoá phải thuộc ít nhất 1 nhóm.");
             RuleFor(x => x.Categories).Must(cs => cs.Count(c => c.IsMain) == 1)
                 .WithMessage("Phải chỉ định đúng 1 nhóm chính (IsMain).");
@@ -135,6 +138,7 @@ public static class CreateItem
                 HasRecipe = request.HasRecipe,
                 LowStockThreshold = request.LowStockThreshold,
                 KitchenStationId = request.KitchenStationId,
+                PrepMinutes = request.PrepMinutes,
                 IsActive = request.IsActive,
                 CreatedAt = now,
                 UpdatedAt = now
@@ -185,7 +189,7 @@ public static class CreateItem
                 entity.Id, entity.Code, entity.Name, entity.Description, entity.ImageUrl,
                 entity.BaseUomId, uom.Code, uom.Name,
                 entity.VatPercent, entity.IsStockable, entity.HasRecipe, entity.LowStockThreshold,
-                entity.KitchenStationId, stationName, entity.IsActive,
+                entity.KitchenStationId, stationName, entity.PrepMinutes!.Value, entity.IsActive,
                 assignments, entity.CreatedAt, entity.UpdatedAt));
         }
     }
