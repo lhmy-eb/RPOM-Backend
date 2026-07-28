@@ -13,6 +13,7 @@ using Rpom.Application.SwapRequests.ApproveSwapRequest;
 using Rpom.Application.SwapRequests.CancelSwapRequest;
 using Rpom.Application.SwapRequests.CreateSwapRequest;
 using Rpom.Application.SwapRequests.ListMySwapRequests;
+using Rpom.Application.SwapRequests.ListSwapCandidates;
 using Rpom.Application.SwapRequests.ListSwapRequests;
 using Rpom.Application.SwapRequests.RejectSwapRequest;
 using Rpom.Domain.Access;
@@ -323,6 +324,31 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
             .Handle(new ListMySwapRequests.Query(null), CancellationToken.None);
         forB.Value.Created.Should().BeEmpty();
         forB.Value.Incoming.Should().ContainSingle(x => x.TargetStaffAccountId == _staffB);
+    }
+
+    [Fact]
+    public async Task Candidates_SameRoleOtherStaff_ExcludesSelfDifferentRoleAndPending()
+    {
+        var handler = new ListSwapCandidates.Handler(_ctx, StaffAs(_staffA), ClockAt(Now), Config());
+
+        var before = await handler.Handle(new ListSwapCandidates.Query(_assignA), CancellationToken.None);
+        before.IsSuccess.Should().BeTrue();
+        // Only B's cashier shift qualifies: not self (A), not the cook (different role).
+        before.Value.Should().ContainSingle(x => x.AssignmentId == _assignB && x.StaffName == "Nhân viên B");
+
+        // Once A↔B is pending, both are locked → no candidates left for A.
+        await CreatePendingAsync();
+        var after = await handler.Handle(new ListSwapCandidates.Query(_assignA), CancellationToken.None);
+        after.Value.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Candidates_RejectsNotOwnAssignment()
+    {
+        var result = await new ListSwapCandidates.Handler(_ctx, StaffAs(_staffA), ClockAt(Now), Config())
+            .Handle(new ListSwapCandidates.Query(_assignB), CancellationToken.None); // B's slot, not A's
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(ShiftSwapRequestErrors.NotOwnAssignment);
     }
 
     // ---------- Email handlers ----------

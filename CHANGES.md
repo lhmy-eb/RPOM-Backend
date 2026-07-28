@@ -692,4 +692,6 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 
 ## 39. swap "mine" — tách 2 list swap (2026-07-21)
 - `GET api/swap-requests/mine` chuyển sang use case mới `ListMySwapRequests` (Response `{ Created, Incoming }`): `Created` = đơn user hiện tại tạo (requester), `Incoming` = đơn user là target account. `ListSwapRequests` (manager view, param `Mine`) giữ nguyên.
-- Test: thêm `ListMine_SplitsCreatedAndIncoming`.
+- `GetMySchedule` thêm `RoleId` + `RoleName` (role của current user) vào mỗi row để hiển thị trên UI lịch làm việc.
+- Use case + endpoint mới `ListSwapCandidates` (`GET api/swap-requests/candidates?requesterAssignmentId=`, quyền `swap:request`): trả danh sách assignment (kèm tên staff) mà ca nguồn có thể swap — mirror guard của `CreateSwapRequest` (cùng role, khác staff đã gán, lịch published, đủ lead-time, không đang pending). Ca nguồn không thuộc user → `Swap.NotOwnAssignment`; ca nguồn quá sát giờ / đã pending → list rỗng.
+- Test: thêm `ListMine_SplitsCreatedAndIncoming`, `Candidates_SameRoleOtherStaff_ExcludesSelfDifferentRoleAndPending`, `Candidates_RejectsNotOwnAssignment`; cập nhật assert role ở `GetMySchedule_ReturnsOnlyOwnPublishedAssignments`.
