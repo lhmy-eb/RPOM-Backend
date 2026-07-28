@@ -265,6 +265,7 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().NotBeEmpty();
         result.Value.Should().OnlyContain(a => a.StaffAccountId == _cashierStaffId);
+        result.Value.Should().OnlyContain(a => a.RoleId == _cashierRoleId && a.RoleName != "");
     }
 
     [Fact]

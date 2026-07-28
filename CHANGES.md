@@ -689,3 +689,7 @@ Gợi ý món nên nấu tiếp cho từng trạm bếp, xếp hạng bằng thu
 - **Deferred (v2)**: reorder tích hợp board, batching theo `ItemId`, `p` theo trạm/khung giờ; estimator chưa xử lý cache stampede.
 
 Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/specs/2026-07-20-kds-atc-cook-suggestion-spec.md`.
+
+## 39. swap "mine" — tách 2 list swap (2026-07-21)
+- `GET api/swap-requests/mine` chuyển sang use case mới `ListMySwapRequests` (Response `{ Created, Incoming }`): `Created` = đơn user hiện tại tạo (requester), `Incoming` = đơn user là target account. `ListSwapRequests` (manager view, param `Mine`) giữ nguyên.
+- Test: thêm `ListMine_SplitsCreatedAndIncoming`.

@@ -12,6 +12,7 @@ using Rpom.Application.Scheduling.EventHandlers;
 using Rpom.Application.SwapRequests.ApproveSwapRequest;
 using Rpom.Application.SwapRequests.CancelSwapRequest;
 using Rpom.Application.SwapRequests.CreateSwapRequest;
+using Rpom.Application.SwapRequests.ListMySwapRequests;
 using Rpom.Application.SwapRequests.ListSwapRequests;
 using Rpom.Application.SwapRequests.RejectSwapRequest;
 using Rpom.Domain.Access;
@@ -306,6 +307,22 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
         var mineB = await new ListSwapRequests.Handler(_ctx, StaffAs(_staffB))
             .Handle(new ListSwapRequests.Query(null, Mine: true), CancellationToken.None);
         mineB.Value.Should().ContainSingle(); // B is the target
+    }
+
+    [Fact]
+    public async Task ListMine_SplitsCreatedAndIncoming()
+    {
+        await CreatePendingAsync(); // requester = A, target = B
+
+        var forA = await new ListMySwapRequests.Handler(_ctx, StaffAs(_staffA))
+            .Handle(new ListMySwapRequests.Query(null), CancellationToken.None);
+        forA.Value.Created.Should().ContainSingle(x => x.RequesterStaffAccountId == _staffA);
+        forA.Value.Incoming.Should().BeEmpty();
+
+        var forB = await new ListMySwapRequests.Handler(_ctx, StaffAs(_staffB))
+            .Handle(new ListMySwapRequests.Query(null), CancellationToken.None);
+        forB.Value.Created.Should().BeEmpty();
+        forB.Value.Incoming.Should().ContainSingle(x => x.TargetStaffAccountId == _staffB);
     }
 
     // ---------- Email handlers ----------

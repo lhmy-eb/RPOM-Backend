@@ -16,7 +16,8 @@ public static class GetMySchedule
     public sealed record Query(DateOnly? WeekStartDate) : IQuery<IReadOnlyList<Response>>;
 
     public sealed record Response(
-        int AssignmentId, DateOnly WorkDate, int ShiftId, string ShiftName, int? StaffAccountId);
+        int AssignmentId, DateOnly WorkDate, int ShiftId, string ShiftName, int? StaffAccountId,
+        int RoleId, string RoleName);
 
     internal sealed class Handler(IDbContext dbContext, ICurrentStaff currentStaff)
         : IQueryHandler<Query, IReadOnlyList<Response>>
@@ -24,6 +25,14 @@ public static class GetMySchedule
         public async Task<Result<IReadOnlyList<Response>>> Handle(Query request, CancellationToken ct)
         {
             int me = currentStaff.StaffAccountId;
+
+            // Current user's role (same for every row) — shown on the schedule UI.
+            var myRole = await dbContext.StaffAccounts
+                .Where(sa => sa.Id == me)
+                .Select(sa => new { sa.RoleId, RoleName = sa.Role.Name })
+                .FirstOrDefaultAsync(ct);
+            int roleId = myRole?.RoleId ?? 0;
+            string roleName = myRole?.RoleName ?? "";
 
             var q =
                 from a in dbContext.ScheduleAssignments
@@ -39,7 +48,8 @@ public static class GetMySchedule
 
             List<Response> rows = await q
                 .OrderBy(x => x.a.WorkDate).ThenBy(x => x.sh.BeginTime)
-                .Select(x => new Response(x.a.Id, x.a.WorkDate, x.a.ShiftId, x.sh.Name, x.a.StaffAccountId))
+                .Select(x => new Response(
+                    x.a.Id, x.a.WorkDate, x.a.ShiftId, x.sh.Name, x.a.StaffAccountId, roleId, roleName))
                 .ToListAsync(ct);
 
             return Result.Success<IReadOnlyList<Response>>(rows);
