@@ -18,7 +18,8 @@ internal sealed class CancelOrderItemEndpoint : IEndpoint
                         .Select(l => new CancelOrderItem.CancelLine(l.OrderItemId, l.Quantity))
                         .ToList();
                     Result<CancelOrderItem.Response> result =
-                        await sender.Send(new CancelOrderItem.Command(ticketId, lines), ct);
+                        await sender.Send(
+                            new CancelOrderItem.Command(ticketId, request.CancellationReasonId, lines), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.OrderItemCancelPending)
@@ -29,7 +30,9 @@ internal sealed class CancelOrderItemEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Cancel one or more pending order items (PENDING → CANCELLED).")
             .WithDescription(
-                "Request: route ticketId + JSON body { lines: [{ orderItemId, quantity? }, ...] }. "
+                "Request: route ticketId + JSON body { cancellationReasonId, lines: [{ orderItemId, quantity? }, ...] }. "
+                + "cancellationReasonId is required and must reference an active reason; it is recorded "
+                + "on every cancelled row (and on partial-cancel shadow rows). "
                 + "Only from PENDING. Omit quantity (or set to 0) to cancel the entire line; "
                 + "a quantity less than the line's qty performs a partial cancel (reduces the "
                 + "original line and creates a CANCELLED shadow row for the cancelled portion). "
@@ -38,5 +41,5 @@ internal sealed class CancelOrderItemEndpoint : IEndpoint
 
     internal sealed record LineRequest(long OrderItemId, decimal? Quantity = null);
 
-    internal sealed record Request(IReadOnlyList<LineRequest> Lines);
+    internal sealed record Request(int CancellationReasonId, IReadOnlyList<LineRequest> Lines);
 }

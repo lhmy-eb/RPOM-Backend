@@ -11,7 +11,8 @@ public static class ListRoles
 
     public sealed record Response(IReadOnlyList<RoleRow> Roles);
 
-    public sealed record RoleRow(int Id, string Code, string Name, bool IsSystemRole, int AccountCount);
+    public sealed record RoleRow(
+        int Id, string Code, string Name, string? Description, bool IsSystemRole, int AccountCount);
 
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
     {
@@ -24,6 +25,7 @@ public static class ListRoles
                     r.Id,
                     r.Code,
                     r.Name,
+                    r.Description,
                     r.IsSystemRole,
                     db.StaffAccounts.Count(s => s.RoleId == r.Id)))
                 .ToListAsync(ct);

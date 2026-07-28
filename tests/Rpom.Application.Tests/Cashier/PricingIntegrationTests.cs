@@ -143,7 +143,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
         var item = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket && o.Status == OrderItemStatus.Pending);
         await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
-            .Handle(new CancelOrderItem.Command(ticket, [new CancelOrderItem.CancelLine(item.Id)]), CancellationToken.None);
+            .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(item.Id)]), CancellationToken.None);
 
         var t = await _ctx.Tickets.AsNoTracking().FirstAsync(x => x.Id == ticket);
         t.DiscountAmount.Should().Be(0m);
@@ -172,12 +172,78 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
         // Cancel 1 item.
         var cancel = await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
-            .Handle(new CancelOrderItem.Command(ticket, [new CancelOrderItem.CancelLine(items[0].Id)]), CancellationToken.None);
+            .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(items[0].Id)]), CancellationToken.None);
         cancel.IsSuccess.Should().BeTrue();
 
         // Remaining 2 items: 100000 + 8% VAT = 108000
         var final = await _ctx.Tickets.AsNoTracking().FirstAsync(t => t.Id == ticket);
         final.TotalAmount.Should().Be(108_000m);
+    }
+
+    [Fact]
+    public async Task CancelOrderItem_FullCancel_RecordsReasonActorAndTime()
+    {
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 1);
+        await Send(ticket);
+        var item = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket && o.Status == OrderItemStatus.Pending);
+
+        var c = await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(item.Id)]), CancellationToken.None);
+        c.IsSuccess.Should().BeTrue();
+
+        var cancelled = await _ctx.OrderItems.AsNoTracking().FirstAsync(o => o.Id == item.Id);
+        cancelled.Status.Should().Be(OrderItemStatus.Cancelled);
+        cancelled.CancellationReasonId.Should().Be(_reasonActiveId);
+        cancelled.CancelledByStaffId.Should().Be(_staffId);
+        cancelled.CancelledAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task CancelOrderItem_PartialCancel_ShadowRowCarriesReason()
+    {
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 3);
+        await Send(ticket);
+        var item = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket && o.Status == OrderItemStatus.Pending);
+
+        var c = await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(item.Id, 2m)]), CancellationToken.None);
+        c.IsSuccess.Should().BeTrue();
+
+        // Shadow CANCELLED row records the cancelled portion + reason/actor.
+        var shadow = await _ctx.OrderItems.AsNoTracking()
+            .FirstAsync(o => o.OriginalOrderItemId == item.Id && o.Status == OrderItemStatus.Cancelled);
+        shadow.Quantity.Should().Be(2m);
+        shadow.CancellationReasonId.Should().Be(_reasonActiveId);
+        shadow.CancelledByStaffId.Should().Be(_staffId);
+        shadow.CancelledAt.Should().NotBeNull();
+
+        // Original line reduced and still running.
+        var original = await _ctx.OrderItems.AsNoTracking().FirstAsync(o => o.Id == item.Id);
+        original.Quantity.Should().Be(1m);
+        original.Status.Should().Be(OrderItemStatus.Pending);
+    }
+
+    [Fact]
+    public async Task CancelOrderItem_InactiveReason_Fails()
+    {
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 1);
+        await Send(ticket);
+        var item = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket && o.Status == OrderItemStatus.Pending);
+
+        var c = await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new CancelOrderItem.Command(ticket, _reasonInactiveId, [new CancelOrderItem.CancelLine(item.Id)]), CancellationToken.None);
+        c.IsSuccess.Should().BeFalse();
+        c.Error.Code.Should().Be("OrderItem.InvalidCancellationReason");
+
+        // Validation failure must not mutate the item.
+        var still = await _ctx.OrderItems.AsNoTracking().FirstAsync(o => o.Id == item.Id);
+        still.Status.Should().Be(OrderItemStatus.Pending);
     }
 
     [Fact]
@@ -200,7 +266,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         foreach (var it in items)
         {
             var c = await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
-                .Handle(new CancelOrderItem.Command(ticket, [new CancelOrderItem.CancelLine(it.Id)]), CancellationToken.None);
+                .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(it.Id)]), CancellationToken.None);
             c.IsSuccess.Should().BeTrue();
         }
 
@@ -234,7 +300,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
         // One batch: cancel all of A + only the first item of B.
         var c = await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
-            .Handle(new CancelOrderItem.Command(ticket, [new CancelOrderItem.CancelLine(itemA.Id), new CancelOrderItem.CancelLine(itemsB[0].Id)]), CancellationToken.None);
+            .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(itemA.Id), new CancelOrderItem.CancelLine(itemsB[0].Id)]), CancellationToken.None);
         c.IsSuccess.Should().BeTrue();
 
         var a = await _ctx.Orders.AsNoTracking().FirstAsync(o => o.Id == orderA);
@@ -340,7 +406,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         await Send(ticket);
         var item = await _ctx.OrderItems.FirstAsync(oi => oi.TicketId == ticket);
         await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
-            .Handle(new CancelOrderItem.Command(ticket, [new CancelOrderItem.CancelLine(item.Id)]), CancellationToken.None);
+            .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(item.Id)]), CancellationToken.None);
 
         var r = await CancelTicketCall(ticket, _managerId, _reasonActiveId, null);
         r.IsSuccess.Should().BeTrue();

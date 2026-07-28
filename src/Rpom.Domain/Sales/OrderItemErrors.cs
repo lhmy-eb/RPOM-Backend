@@ -24,6 +24,10 @@ public static class OrderItemErrors
         "OrderItem.WrongTicket",
         "Một hoặc nhiều món không thuộc phiếu này.");
 
+    public static readonly Error InvalidCancellationReason = Error.BadRequest(
+        "OrderItem.InvalidCancellationReason",
+        "Lý do huỷ món không hợp lệ hoặc đã ngừng sử dụng.");
+
     public static readonly Error NotActive = Error.Conflict(
         "OrderItem.NotActive",
         "Chỉ được thao tác với món đang chạy (PENDING/PROCESSING/READY).");

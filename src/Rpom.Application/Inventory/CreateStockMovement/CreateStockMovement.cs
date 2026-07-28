@@ -46,6 +46,12 @@ public static class CreateStockMovement
                 .WithMessage("MovementType phai la STOCK_IN, ADJUST_IN, hoac ADJUST_OUT.");
             RuleFor(x => x.Quantity).GreaterThan(0m);
             RuleFor(x => x.UomId).GreaterThan(0);
+            // FR-OWN-15: reason is mandatory for an adjustment so the ledger records WHY
+            // stock changed; a fresh STOCK_IN needs no explanation.
+            RuleFor(x => x.Reason)
+                .NotEmpty()
+                .When(x => x.MovementType is StockMovementType.AdjustIn or StockMovementType.AdjustOut)
+                .WithMessage("Ly do bat buoc khi dieu chinh tang/giam (ADJUST_IN/ADJUST_OUT).");
             RuleFor(x => x.Reason).MaximumLength(500);
         }
     }
