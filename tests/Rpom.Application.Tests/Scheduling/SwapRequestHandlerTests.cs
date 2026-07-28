@@ -12,7 +12,9 @@ using Rpom.Application.Scheduling.EventHandlers;
 using Rpom.Application.SwapRequests.ApproveSwapRequest;
 using Rpom.Application.SwapRequests.CancelSwapRequest;
 using Rpom.Application.SwapRequests.CreateSwapRequest;
+using Rpom.Application.SwapRequests.ExpireSwapsOnWorkDate;
 using Rpom.Application.SwapRequests.ListMySwapRequests;
+using Rpom.Application.SwapRequests.ListSwapCandidates;
 using Rpom.Application.SwapRequests.ListSwapRequests;
 using Rpom.Application.SwapRequests.RejectSwapRequest;
 using Rpom.Domain.Access;
@@ -323,6 +325,52 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
             .Handle(new ListMySwapRequests.Query(null), CancellationToken.None);
         forB.Value.Created.Should().BeEmpty();
         forB.Value.Incoming.Should().ContainSingle(x => x.TargetStaffAccountId == _staffB);
+    }
+
+    [Fact]
+    public async Task Candidates_SameRoleOtherStaff_ExcludesSelfDifferentRoleAndPending()
+    {
+        var handler = new ListSwapCandidates.Handler(_ctx, StaffAs(_staffA), ClockAt(Now), Config());
+
+        var before = await handler.Handle(new ListSwapCandidates.Query(_assignA), CancellationToken.None);
+        before.IsSuccess.Should().BeTrue();
+        // Only B's cashier shift qualifies: not self (A), not the cook (different role).
+        before.Value.Should().ContainSingle(x => x.AssignmentId == _assignB && x.StaffName == "Nhân viên B");
+
+        // Once A↔B is pending, both are locked → no candidates left for A.
+        await CreatePendingAsync();
+        var after = await handler.Handle(new ListSwapCandidates.Query(_assignA), CancellationToken.None);
+        after.Value.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Candidates_RejectsNotOwnAssignment()
+    {
+        var result = await new ListSwapCandidates.Handler(_ctx, StaffAs(_staffA), ClockAt(Now), Config())
+            .Handle(new ListSwapCandidates.Query(_assignB), CancellationToken.None); // B's slot, not A's
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(ShiftSwapRequestErrors.NotOwnAssignment);
+    }
+
+    // ---------- Work-date expiry ----------
+
+    [Fact]
+    public async Task ExpireOnWorkDate_ExpiresPendingWhoseAssignmentIsToday()
+    {
+        await CreatePendingAsync(); // A(Mon Week) ↔ B(Tue Week+1), pending
+
+        // Days before either work date → nothing expires.
+        var early = await new ExpireSwapsOnWorkDate.Handler(_ctx, ClockAt(Now))
+            .Handle(new ExpireSwapsOnWorkDate.Command(), CancellationToken.None);
+        early.Value.Expired.Should().Be(0);
+        (await _ctx.ShiftSwapRequests.SingleAsync()).Status.Should().Be(SwapStatus.Pending);
+
+        // On the requester's work day (Week) → expired even though its shift (06:00) hasn't started yet.
+        var onDay = await new ExpireSwapsOnWorkDate.Handler(
+                _ctx, ClockAt(Week.ToDateTime(new TimeOnly(0, 0), DateTimeKind.Utc)))
+            .Handle(new ExpireSwapsOnWorkDate.Command(), CancellationToken.None);
+        onDay.Value.Expired.Should().Be(1);
+        (await _ctx.ShiftSwapRequests.SingleAsync()).Status.Should().Be(SwapStatus.Expired);
     }
 
     // ---------- Email handlers ----------
