@@ -12,6 +12,7 @@ using Rpom.Application.Scheduling.EventHandlers;
 using Rpom.Application.SwapRequests.ApproveSwapRequest;
 using Rpom.Application.SwapRequests.CancelSwapRequest;
 using Rpom.Application.SwapRequests.CreateSwapRequest;
+using Rpom.Application.SwapRequests.ExpireSwapsOnWorkDate;
 using Rpom.Application.SwapRequests.ListMySwapRequests;
 using Rpom.Application.SwapRequests.ListSwapCandidates;
 using Rpom.Application.SwapRequests.ListSwapRequests;
@@ -349,6 +350,27 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
             .Handle(new ListSwapCandidates.Query(_assignB), CancellationToken.None); // B's slot, not A's
         result.IsFailure.Should().BeTrue();
         result.Error.Should().Be(ShiftSwapRequestErrors.NotOwnAssignment);
+    }
+
+    // ---------- Work-date expiry ----------
+
+    [Fact]
+    public async Task ExpireOnWorkDate_ExpiresPendingWhoseAssignmentIsToday()
+    {
+        await CreatePendingAsync(); // A(Mon Week) ↔ B(Tue Week+1), pending
+
+        // Days before either work date → nothing expires.
+        var early = await new ExpireSwapsOnWorkDate.Handler(_ctx, ClockAt(Now))
+            .Handle(new ExpireSwapsOnWorkDate.Command(), CancellationToken.None);
+        early.Value.Expired.Should().Be(0);
+        (await _ctx.ShiftSwapRequests.SingleAsync()).Status.Should().Be(SwapStatus.Pending);
+
+        // On the requester's work day (Week) → expired even though its shift (06:00) hasn't started yet.
+        var onDay = await new ExpireSwapsOnWorkDate.Handler(
+                _ctx, ClockAt(Week.ToDateTime(new TimeOnly(0, 0), DateTimeKind.Utc)))
+            .Handle(new ExpireSwapsOnWorkDate.Command(), CancellationToken.None);
+        onDay.Value.Expired.Should().Be(1);
+        (await _ctx.ShiftSwapRequests.SingleAsync()).Status.Should().Be(SwapStatus.Expired);
     }
 
     // ---------- Email handlers ----------
