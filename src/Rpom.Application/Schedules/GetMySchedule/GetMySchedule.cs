@@ -70,13 +70,13 @@ public static class GetMySchedule
                 where s.Status == ScheduleStatus.Published && a.StaffAccountId == me
                 select new
                 {
-                    a.Id, a.WorkDate, a.ShiftId, ShiftName = sh.Name, a.StaffAccountId,
+                    a.Id, s.WeekStartDate, a.WorkDate, a.ShiftId, ShiftName = sh.Name, a.StaffAccountId,
                     sh.BeginTime, sh.EndTime, sh.IsNextDay
                 };
 
             if (request.WeekStartDate is DateOnly w)
             {
-                q = q.Where(x => x.WorkDate == w);
+                q = q.Where(x => x.WeekStartDate == w);
             }
 
             var rows = await q

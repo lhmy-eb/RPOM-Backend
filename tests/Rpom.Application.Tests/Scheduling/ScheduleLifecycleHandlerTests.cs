@@ -280,6 +280,39 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         result.Value.Should().OnlyContain(a => a.Status.StartsWith("UPCOMING"));
     }
 
+    [Fact]
+    public async Task GetMySchedule_WeekFilter_ReturnsAllDaysOfWeek()
+    {
+        var now = DateTime.UtcNow;
+        var published = new Schedule
+        {
+            WeekStartDate = NextMon, Status = ScheduleStatus.Published, GenerationType = ScheduleGenerationType.Manual,
+            PublishedAt = now, CreatedAt = now, UpdatedAt = now,
+            Assignments =
+            {
+                new ScheduleAssignment
+                {
+                    WorkDate = NextMon, ShiftId = _shiftMorningId, RoleId = _cashierRoleId,
+                    StaffAccountId = _cashierStaffId, CreatedAt = now, UpdatedAt = now
+                },
+                new ScheduleAssignment
+                {
+                    WorkDate = NextMon.AddDays(3), ShiftId = _shiftMorningId, RoleId = _cashierRoleId,
+                    StaffAccountId = _cashierStaffId, CreatedAt = now, UpdatedAt = now
+                }
+            }
+        };
+        _ctx.Schedules.Add(published);
+        await _ctx.SaveChangesAsync();
+
+        var handler = new GetMySchedule.Handler(_ctx, StaffAs(_cashierStaffId), Clock(), ConfigPolicy());
+        var result = await handler.Handle(new GetMySchedule.Query(NextMon), CancellationToken.None);
+
+        // Week filter is on WeekStartDate, not WorkDate → both the Mon and Thu shifts come back.
+        result.Value.Should().HaveCount(2);
+        result.Value.Select(x => x.WorkDate).Should().BeEquivalentTo([NextMon, NextMon.AddDays(3)]);
+    }
+
     [Theory]
     [InlineData(15, 0, GetMySchedule.Statuses.OffShift)]        // after 14:00 end
     [InlineData(10, 0, GetMySchedule.Statuses.InShift)]         // inside 06:00–14:00
