@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Rpom.Application.Access;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Menu;
@@ -228,11 +229,16 @@ public sealed class ReportDemoSeeder(
     {
         var map = new Dictionary<string, StaffAccount>();
         var roleIds = await db.Roles.ToDictionaryAsync(r => r.Code, r => r.Id, ct);
-        int managerRoleId = roleIds.GetValueOrDefault("MANAGER", roleIds.Values.First());
+        int fallbackRoleId = roleIds.GetValueOrDefault(Roles.Manager, roleIds.Values.First());
 
-        foreach (var (username, fullName) in new[] {
-            ("manager", "Nguyễn Quản Lý"), ("thungan1", "Trần Thu Ngân"),
-            ("phucvu1", "Lê Phục Vụ"), ("phucvu2", "Phạm Văn Bếp") })
+        // Each demo account carries the role its name implies. Role is a label, but it still drives
+        // role-based UI (e.g. the manager picker on ticket cancel) and the managers lookup, so a
+        // waiter seeded as MANAGER would surface as an approving manager.
+        foreach (var (username, fullName, roleCode) in new[] {
+            ("manager", "Nguyễn Quản Lý", Roles.Manager),
+            ("thungan1", "Trần Thu Ngân", Roles.Cashier),
+            ("phucvu1", "Lê Phục Vụ", Roles.OrderStaff),
+            ("phucvu2", "Phạm Văn Bếp", Roles.KitchenStaff) })
         {
             var staff = await db.StaffAccounts.FirstOrDefaultAsync(x => x.Username == username, ct);
             if (staff == null)
@@ -241,7 +247,7 @@ public sealed class ReportDemoSeeder(
                 {
                     Username = username, FullName = fullName,
                     PasswordHash = "$2a$11$dummyhashfordemoseederonly", // "123"
-                    RoleId = managerRoleId, IsActive = true,
+                    RoleId = roleIds.GetValueOrDefault(roleCode, fallbackRoleId), IsActive = true,
                     CreatedAt = now, UpdatedAt = now
                 };
                 db.StaffAccounts.Add(staff);

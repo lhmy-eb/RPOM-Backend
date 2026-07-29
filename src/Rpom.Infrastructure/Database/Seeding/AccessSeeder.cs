@@ -164,7 +164,6 @@ public sealed class AccessSeeder(
             (Permissions.EInvoiceUpdateBuyer, "Update buyer info on e-invoice", PermissionGroups.Cashier),
             (Permissions.EInvoicePublish, "Manually publish e-invoice", PermissionGroups.Cashier),
             (Permissions.EInvoiceCancel, "Cancel e-invoice", PermissionGroups.Cashier),
-            (Permissions.UpdateRoundingConfig, "Update rounding precision config", PermissionGroups.Access),
 
             (Permissions.ScheduleTemplateManage, "Manage schedule templates", PermissionGroups.MasterData),
             (Permissions.ScheduleManage, "Manage work schedules", PermissionGroups.MasterData),
