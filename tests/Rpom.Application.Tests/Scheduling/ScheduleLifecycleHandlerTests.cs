@@ -493,7 +493,7 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
             slot.Id, _cookStaffId, slot.Version), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Warnings.Should().Contain(w => w.Contains("role", StringComparison.OrdinalIgnoreCase));
+        result.Value.Warnings.Should().Contain(w => w.Code == "ROLE_MISMATCH" && w.Severity == "ERROR");
         (await _ctx.ScheduleAssignments.FirstAsync(a => a.Id == slot.Id)).StaffAccountId.Should().Be(_cookStaffId);
     }
 
