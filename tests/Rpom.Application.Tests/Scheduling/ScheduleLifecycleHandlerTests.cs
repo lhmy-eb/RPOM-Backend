@@ -109,6 +109,13 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         return c;
     }
 
+    private static IDateTimeProvider ClockAt(DateTime at)
+    {
+        var c = Substitute.For<IDateTimeProvider>();
+        c.UtcNow.Returns(at);
+        return c;
+    }
+
     private static IVersionService Version()
     {
         var v = Substitute.For<IVersionService>();
@@ -259,13 +266,83 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         _ctx.Schedules.Add(published);
         await _ctx.SaveChangesAsync();
 
-        var handler = new GetMySchedule.Handler(_ctx, StaffAs(_cashierStaffId));
+        var handler = new GetMySchedule.Handler(_ctx, StaffAs(_cashierStaffId), Clock(), ConfigPolicy());
         var result = await handler.Handle(new GetMySchedule.Query(null), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().NotBeEmpty();
         result.Value.Should().OnlyContain(a => a.StaffAccountId == _cashierStaffId);
         result.Value.Should().OnlyContain(a => a.RoleId == _cashierRoleId && a.RoleName != "");
+        // NextMon is in the future → an upcoming status.
+        result.Value.Should().OnlyContain(a => a.Status.StartsWith("UPCOMING"));
+    }
+
+    [Theory]
+    [InlineData(15, 0, GetMySchedule.Statuses.OffShift)]        // after 14:00 end
+    [InlineData(10, 0, GetMySchedule.Statuses.InShift)]         // inside 06:00–14:00
+    [InlineData(5, 0, GetMySchedule.Statuses.UpcomingLocked)]   // 1h before start (< 24h lead)
+    public async Task GetMySchedule_ComputesStatusFromShiftTime(int hour, int minute, string expected)
+    {
+        var now = DateTime.UtcNow;
+        var published = new Schedule
+        {
+            WeekStartDate = NextMon, Status = ScheduleStatus.Published, GenerationType = ScheduleGenerationType.Manual,
+            PublishedAt = now, CreatedAt = now, UpdatedAt = now,
+            Assignments =
+            {
+                new ScheduleAssignment
+                {
+                    WorkDate = NextMon, ShiftId = _shiftMorningId, RoleId = _cashierRoleId,
+                    StaffAccountId = _cashierStaffId, CreatedAt = now, UpdatedAt = now
+                }
+            }
+        };
+        _ctx.Schedules.Add(published);
+        await _ctx.SaveChangesAsync();
+
+        var at = NextMon.ToDateTime(new TimeOnly(hour, minute), DateTimeKind.Utc);
+        var handler = new GetMySchedule.Handler(_ctx, StaffAs(_cashierStaffId), ClockAt(at), ConfigPolicy());
+        var result = await handler.Handle(new GetMySchedule.Query(null), CancellationToken.None);
+
+        result.Value.Should().ContainSingle().Which.Status.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task GetMySchedule_PendingSwapBeatsSwappable()
+    {
+        var now = DateTime.UtcNow;
+        var schedule = new Schedule
+        {
+            WeekStartDate = NextMon, Status = ScheduleStatus.Published, GenerationType = ScheduleGenerationType.Manual,
+            PublishedAt = now, CreatedAt = now, UpdatedAt = now,
+            Assignments =
+            {
+                new ScheduleAssignment
+                {
+                    WorkDate = NextMon, ShiftId = _shiftMorningId, RoleId = _cashierRoleId,
+                    StaffAccountId = _cashierStaffId, CreatedAt = now, UpdatedAt = now
+                }
+            }
+        };
+        _ctx.Schedules.Add(schedule);
+        await _ctx.SaveChangesAsync();
+        int assignId = schedule.Assignments.First().Id;
+
+        _ctx.ShiftSwapRequests.Add(new ShiftSwapRequest
+        {
+            RequesterStaffAccountId = _cashierStaffId, RequesterAssignmentId = assignId, RequesterAssignmentVersion = 0,
+            TargetStaffAccountId = _cookStaffId, TargetAssignmentId = assignId, TargetAssignmentVersion = 0,
+            EarliestShiftStartAt = NextMon.ToDateTime(new TimeOnly(6, 0), DateTimeKind.Utc),
+            Status = SwapStatus.Pending, CreatedAt = now, UpdatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+
+        // A week before the shift → would be swappable, but a pending swap wins.
+        var at = NextMon.ToDateTime(new TimeOnly(6, 0), DateTimeKind.Utc).AddDays(-7);
+        var handler = new GetMySchedule.Handler(_ctx, StaffAs(_cashierStaffId), ClockAt(at), ConfigPolicy());
+        var result = await handler.Handle(new GetMySchedule.Query(null), CancellationToken.None);
+
+        result.Value.Should().ContainSingle().Which.Status.Should().Be(GetMySchedule.Statuses.UpcomingPendingSwap);
     }
 
     [Fact]
