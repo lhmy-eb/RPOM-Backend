@@ -4,6 +4,16 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## 0f. Report demo seed fixes (2026-07-28)
+
+- **File**: `src/Rpom.Infrastructure/Database/Seeding/ReportDemoSeeder.cs`
+- **Malformed category Path** — categories were written as `"1"`, `"2"`… instead of the `"<parentPath><id>;"` convention, and had no parent. Because `GetMenu` resolves an area's menu by Path prefix, `"1;3;".StartsWith("1")` matched, so any area mapped to them resolved to the ENTIRE catalog. They are now proper children of the `HANG_BAN` root with well-formed paths.
+- **Areas had no menu** — this seeder never wrote `AreaMenuCategory`, so its 4 areas returned 0 items and those tables could not be ordered from (CashierDemoSeeder maps only its own areas; it runs first, before these exist). Areas now map to the sellable root explicitly, so the subtree resolves by design rather than by accidental prefix match.
+- **Misleading comment** — the placeholder password hash was annotated `// "123"`, implying these accounts could log in; they cannot. Comment now states they are report-data fixtures and points to CashierDemoSeeder for real demo logins.
+- Verified by dropping and reseeding: all 6 areas resolve 288 items, report data intact (74 tickets/invoices), 104 related tests pass.
+
+---
+
 ## 0e. Managers lookup for accountability picker (2026-07-28)
 
 - **Files**: `src/Rpom.Application/Lookups/GetManagers/GetManagers.cs`, `src/Rpom.Api/Endpoints/System/Lookups/GetManagersEndpoint.cs`

@@ -42,6 +42,7 @@ public sealed class ReportDemoSeeder(
         var uoms = await SeedUomsAsync(db, now, ct);
         var categories = await SeedCategoriesAsync(db, now, ct);
         var items = await SeedItemsAsync(db, uoms, categories, now, ct);
+        await SeedAreaMenuCategoriesAsync(db, areas, categories, now, ct);
         var payMethods = await SeedPaymentMethodsAsync(db, now, ct);
         var staff = await SeedStaffAccountsAsync(db, now, ct);
 
@@ -153,20 +154,38 @@ public sealed class ReportDemoSeeder(
     {
         var map = new Dictionary<string, Category>();
         var specs = new[] { ("MON_CHINH", "Món chính"), ("DO_UONG", "Đồ uống"), ("TRANG_MIENG", "Tráng miệng"), ("KHAI_VI", "Khai vị") };
+
+        // Hang ban is the sellable root; these belong under it. Path MUST follow
+        // CategoryTreeHelpers ("<parentPath><id>;") — a bare "1" would prefix-match every
+        // category under root "1;" and make area menus resolve to the entire catalog.
+        Category? root = await db.Categories.FirstOrDefaultAsync(x => x.Code == "HANG_BAN", ct);
+
         int order = 0;
+        var created = new List<Category>();
         foreach (var (code, name) in specs)
         {
             order++;
-            var cat = await db.Categories.FirstOrDefaultAsync(x => x.Code == code, ct)
-                      ?? db.Categories.Add(new Category
-                      {
-                          Code = code, Name = name,
-                          Path = order.ToString(),
-                          Level = 1,
-                          DisplayOrder = (short)order,
-                          CreatedAt = now, UpdatedAt = now
-                      }).Entity;
+            var existing = await db.Categories.FirstOrDefaultAsync(x => x.Code == code, ct);
+            if (existing is not null) { map[code] = existing; continue; }
+
+            var cat = db.Categories.Add(new Category
+            {
+                Code = code, Name = name,
+                ParentId = root?.Id,
+                Path = "", // needs the generated Id — set right after save
+                Level = (short)(root is null ? 0 : root.Level + 1),
+                DisplayOrder = (short)order,
+                CreatedAt = now, UpdatedAt = now
+            }).Entity;
             map[code] = cat;
+            created.Add(cat);
+        }
+        await db.SaveChangesAsync(ct);
+
+        foreach (Category cat in created)
+        {
+            // Mirrors CategoryTreeHelpers.ComputePath (internal to Application): "<parentPath><id>;".
+            cat.Path = root is null ? $"{cat.Id};" : $"{root.Path}{cat.Id};";
         }
         await db.SaveChangesAsync(ct);
         return map;
@@ -224,6 +243,38 @@ public sealed class ReportDemoSeeder(
         return map;
     }
 
+    /// <summary>
+    ///     Makes this seeder's areas orderable. GetMenu filters items by AreaMenuCategory, so without
+    ///     a mapping these tables show an empty menu. CashierDemoSeeder maps only its own areas — it
+    ///     runs before this seeder, when these areas do not exist yet.
+    ///     Maps to the sellable ROOT so the whole catalog resolves via the Path subtree; falls back to
+    ///     this seeder's own categories when the root is absent.
+    /// </summary>
+    private static async Task SeedAreaMenuCategoriesAsync(
+        ApplicationDbContext db, Dictionary<string, Area> areas,
+        Dictionary<string, Category> categories, DateTime now, CancellationToken ct)
+    {
+        Category? root = await db.Categories.FirstOrDefaultAsync(x => x.Code == "HANG_BAN", ct);
+        List<Category> targets = root is not null ? [root] : [.. categories.Values];
+
+        foreach (Area area in areas.Values)
+        {
+            foreach (Category cat in targets)
+            {
+                bool exists = await db.AreaMenuCategories
+                    .AnyAsync(x => x.AreaId == area.Id && x.CategoryId == cat.Id, ct);
+                if (!exists)
+                {
+                    db.AreaMenuCategories.Add(new AreaMenuCategory
+                    {
+                        AreaId = area.Id, CategoryId = cat.Id, CreatedAt = now,
+                    });
+                }
+            }
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
     private static async Task<Dictionary<string, StaffAccount>> SeedStaffAccountsAsync(
         ApplicationDbContext db, DateTime now, CancellationToken ct)
     {
@@ -246,7 +297,11 @@ public sealed class ReportDemoSeeder(
                 staff = new StaffAccount
                 {
                     Username = username, FullName = fullName,
-                    PasswordHash = "$2a$11$dummyhashfordemoseederonly", // "123"
+                    // Placeholder hash — these are report-data fixtures (attached to cash-drawer
+                    // sessions), NOT login accounts; they cannot authenticate. Demo accounts you can
+                    // actually log in with (owner01/manager01/cashier01/order01/kitchen01, pw "123")
+                    // are created by CashierDemoSeeder.
+                    PasswordHash = "$2a$11$dummyhashfordemoseederonly",
                     RoleId = roleIds.GetValueOrDefault(roleCode, fallbackRoleId), IsActive = true,
                     CreatedAt = now, UpdatedAt = now
                 };
