@@ -4,6 +4,15 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## 0e. Managers lookup for accountability picker (2026-07-28)
+
+- **Files**: `src/Rpom.Application/Lookups/GetManagers/GetManagers.cs`, `src/Rpom.Api/Endpoints/System/Lookups/GetManagersEndpoint.cs`
+- `GET /api/lookups/managers` (any authenticated) → active + unlocked Owner/Manager accounts as `{ id, fullName, roleCode }`. Deliberately minimal — no username/contact, since every logged-in cashier can read it.
+- Purpose: let the cashier NAME the manager accountable for a sensitive action (`CancelTicket.managerStaffId`). It is **not** an authorization check; `ListStaffAccounts` stays behind `staff_account:manage`.
+- Same predicate as `CancelTicket`'s manager validation, so every option offered is one the handler accepts.
+
+---
+
 ## 0d. Custom-role CRUD (2026-07-20)
 
 - **Files**: `src/Rpom.Application/Access/{CreateRole,UpdateRole,DeleteRole}/`, endpoints under `src/Rpom.Api/Endpoints/System/Access/`, `src/Rpom.Domain/Access/RoleErrors.cs`; `ListRoles` response gains `Description`.
