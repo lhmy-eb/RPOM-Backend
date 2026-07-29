@@ -15,6 +15,7 @@ using Rpom.Application.Schedules.GenerateSchedule;
 using Rpom.Application.Schedules.GetMySchedule;
 using Rpom.Application.Schedules.GetSchedule;
 using Rpom.Application.Schedules.ListSchedules;
+using Rpom.Application.Schedules.PreviewScheduleAssignment;
 using Rpom.Application.Schedules.PublishSchedule;
 using Rpom.Application.Schedules.ScrapSchedule;
 using Rpom.Domain.Access;
@@ -125,11 +126,13 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
     }
 
     /// <summary>C1–C4 defaults, resolved through the GetIntAsync extension over GetAsync.</summary>
-    private static IConfigValueService ConfigPolicy()
+    private static IConfigValueService ConfigPolicy() => ConfigPolicy(48);
+
+    private static IConfigValueService ConfigPolicy(int maxHoursPerWeek)
     {
         var c = Substitute.For<IConfigValueService>();
         c.GetAsync(ConfigCodes.ScheduleMaxShiftsPerDay, Arg.Any<CancellationToken>()).Returns("1");
-        c.GetAsync(ConfigCodes.ScheduleMaxHoursPerWeek, Arg.Any<CancellationToken>()).Returns("48");
+        c.GetAsync(ConfigCodes.ScheduleMaxHoursPerWeek, Arg.Any<CancellationToken>()).Returns(maxHoursPerWeek.ToString());
         c.GetAsync(ConfigCodes.ScheduleMaxConsecutiveWorkDays, Arg.Any<CancellationToken>()).Returns("6");
         c.GetAsync(ConfigCodes.ScheduleMinRestHoursBetweenShifts, Arg.Any<CancellationToken>()).Returns("12");
         c.GetAsync(ConfigCodes.SchedulePublishedEditLeadTimeHours, Arg.Any<CancellationToken>()).Returns("24");
@@ -343,6 +346,87 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         var result = await handler.Handle(new GetMySchedule.Query(null), CancellationToken.None);
 
         result.Value.Should().ContainSingle().Which.Status.Should().Be(GetMySchedule.Statuses.UpcomingPendingSwap);
+    }
+
+    // ---------- Preview assignment (dry-run warnings) ----------
+
+    /// <summary>Draft with a Mon slot already worked by cashier + an empty Wed slot to preview onto.</summary>
+    private async Task<(int TargetAssignmentId, int MonAssignmentId)> SeedPreviewScheduleAsync()
+    {
+        var now = DateTime.UtcNow;
+        var schedule = new Schedule
+        {
+            WeekStartDate = NextMon, Status = ScheduleStatus.Draft, GenerationType = ScheduleGenerationType.Manual,
+            CreatedAt = now, UpdatedAt = now,
+            Assignments =
+            {
+                new ScheduleAssignment
+                {
+                    WorkDate = NextMon, ShiftId = _shiftMorningId, RoleId = _cashierRoleId,
+                    StaffAccountId = _cashierStaffId, CreatedAt = now, UpdatedAt = now
+                },
+                new ScheduleAssignment
+                {
+                    WorkDate = NextMon.AddDays(2), ShiftId = _shiftMorningId, RoleId = _cashierRoleId,
+                    StaffAccountId = null, CreatedAt = now, UpdatedAt = now
+                }
+            }
+        };
+        _ctx.Schedules.Add(schedule);
+        await _ctx.SaveChangesAsync();
+        var slots = schedule.Assignments.OrderBy(x => x.WorkDate).ToList();
+        return (slots[1].Id, slots[0].Id);
+    }
+
+    [Fact]
+    public async Task Preview_WarnsWhenExceedingWeeklyHours()
+    {
+        var (targetId, _) = await SeedPreviewScheduleAsync(); // cashier already works 8h Mon; target is 8h Wed
+
+        var handler = new PreviewScheduleAssignment.Handler(_ctx, ConfigPolicy(maxHoursPerWeek: 10));
+        var result = await handler.Handle(
+            new PreviewScheduleAssignment.Query(targetId, _cashierStaffId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.HasWarnings.Should().BeTrue();
+        result.Value.Warnings.Should().Contain(w => w.Code == "MAX_HOURS_PER_WEEK" && w.Severity == "WARNING");
+    }
+
+    [Fact]
+    public async Task Preview_NoWarningsForValidFit()
+    {
+        var (targetId, _) = await SeedPreviewScheduleAsync(); // 8h + 8h = 16h ≤ 48h default
+
+        var handler = new PreviewScheduleAssignment.Handler(_ctx, ConfigPolicy());
+        var result = await handler.Handle(
+            new PreviewScheduleAssignment.Query(targetId, _cashierStaffId), CancellationToken.None);
+
+        result.Value.HasWarnings.Should().BeFalse();
+        result.Value.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Preview_RoleMismatchIsFlagged()
+    {
+        var (targetId, _) = await SeedPreviewScheduleAsync(); // slot needs cashier role
+
+        var handler = new PreviewScheduleAssignment.Handler(_ctx, ConfigPolicy());
+        var result = await handler.Handle(
+            new PreviewScheduleAssignment.Query(targetId, _cookStaffId), CancellationToken.None); // cook ≠ cashier
+
+        result.Value.Warnings.Should().Contain(w => w.Code == "ROLE_MISMATCH" && w.Severity == "ERROR");
+    }
+
+    [Fact]
+    public async Task Preview_ClearingSlotHasNoWarnings()
+    {
+        var (targetId, _) = await SeedPreviewScheduleAsync();
+
+        var handler = new PreviewScheduleAssignment.Handler(_ctx, ConfigPolicy());
+        var result = await handler.Handle(
+            new PreviewScheduleAssignment.Query(targetId, null), CancellationToken.None);
+
+        result.Value.HasWarnings.Should().BeFalse();
     }
 
     [Fact]
