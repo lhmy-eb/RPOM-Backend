@@ -14,6 +14,7 @@ internal sealed class ItemAreaLockConfiguration : IEntityTypeConfiguration<ItemA
         builder.Property(x => x.Note).HasMaxLength(200);
         builder.Property(x => x.LockedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.IsIngredientLock).HasDefaultValue(false);
+        builder.Property(x => x.AppliesToSetMenu).HasDefaultValue(false);
 
         // GetMenu / kitchen view query by area: WHERE AreaId = X.
         builder.HasIndex(x => x.AreaId).HasDatabaseName("ix_item_area_lock_area");

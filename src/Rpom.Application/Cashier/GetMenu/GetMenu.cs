@@ -67,7 +67,8 @@ public static class GetMenu
         decimal Quantity,
         bool IsFixed,
         string UomCode,
-        string UomName);
+        string UomName,
+        bool IsLocked);   // component hết hàng ở khu (khoá áp set menu) → set menu không đặt được
 
     public sealed record ChoiceCategorySpec(
         int ChoiceCategoryId,
@@ -333,11 +334,17 @@ public static class GetMenu
             var modifiersByCc = modifiers.GroupBy(m => m.ChoiceCategoryId)
                 .ToDictionary(g => g.Key, g => g.ToList());
 
+            // Chỉ khoá áp SET MENU (AppliesToSetMenu) mới ẩn option / chặn component trong set menu.
+            // Khoá bán lẻ (à-la-carte-only) không ảnh hưởng cách dùng món bên trong set menu.
+            var componentItemIds = details
+                .Where(x => x.DetailType == SetMenuDetailType.Component && x.ComponentItemId != null)
+                .Select(x => x.ComponentItemId!.Value).Distinct().ToList();
             var modifierItemIds = modifiers.Select(m => m.ItemId).Distinct().ToList();
-            var lockedModifierItemIds = modifierItemIds.Count == 0
+            var setMenuScopedIds = componentItemIds.Concat(modifierItemIds).Distinct().ToList();
+            var lockedInSetMenu = setMenuScopedIds.Count == 0
                 ? new HashSet<int>()
                 : (await db.ItemAreaLocks
-                        .Where(l => l.AreaId == areaId && modifierItemIds.Contains(l.ItemId))
+                        .Where(l => l.AreaId == areaId && l.AppliesToSetMenu && setMenuScopedIds.Contains(l.ItemId))
                         .Select(l => l.ItemId)
                         .ToListAsync(ct)).ToHashSet();
 
@@ -351,7 +358,8 @@ public static class GetMenu
                                 && x.ComponentItemId != null && x.ComponentIsActive)
                     .Select(x => new SetMenuMainComponent(
                         x.ComponentItemId!.Value, x.ComponentName ?? "", x.Quantity ?? 0m,
-                        x.IsFixed ?? false, x.ComponentUomCode ?? "", x.ComponentUomName ?? ""))
+                        x.IsFixed ?? false, x.ComponentUomCode ?? "", x.ComponentUomName ?? "",
+                        lockedInSetMenu.Contains(x.ComponentItemId!.Value)))
                     .ToList();
 
                 var choices = d
@@ -364,7 +372,7 @@ public static class GetMenu
                             .Select(m => new ModifierSpec(
                                 m.ModifierId, m.ItemId, m.Name, m.ExtraPrice,
                                 m.MinPerModifier, m.MaxPerModifier, m.DisplayOrder,
-                                lockedModifierItemIds.Contains(m.ItemId)))
+                                lockedInSetMenu.Contains(m.ItemId)))
                             .ToList();
                         return new ChoiceCategorySpec(
                             cc.Id, cc.Name, cc.MinChoice, cc.MaxChoice, cc.DisplayOrder, mods);

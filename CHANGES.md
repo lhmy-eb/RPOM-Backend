@@ -705,3 +705,14 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 - **Check ingredient**: món còn nguyên liệu (BOM material) đang bị `IngredientLock` thì **bỏ qua** (không gỡ), trả về `Skipped[]` kèm material chặn. Không đụng khoá cascade nguyên liệu (IsIngredientLock=true). Set menu (KitchenStationId=null) ngoài phạm vi.
 - **KHÔNG bắn `StaffNotification`** tới Cashier/Order Staff (khác unlock từng món). Chỉ ghi 1 AuditLog `ITEM_UNLOCK_ALL` + bump MENU/FLOOR_PLAN. Idempotent (không có gì để gỡ → success rỗng, không audit/bump).
 - Test: `UnlockAllItemAreasTests` (gỡ đúng F5 của station + bỏ qua món kẹt nguyên liệu + giữ món station khác + 0 notification; idempotent) — 2/2 pass.
+
+## 41. Lock item — phân biệt scope "chỉ à-la-carte" vs "áp cả set menu" (2026-07-29)
+- **Vấn đề**: trước đây bất kỳ `ItemAreaLock` nào cũng chặn món khi là component/modifier trong set menu (AddCartItem/SendOrder), và GetMenu ẩn mọi option bị khoá — không phân biệt được "khoá bán lẻ" với "khoá cả set menu".
+- **Thêm cột** `ItemAreaLock.AppliesToSetMenu` (bool, default false) + migration `AddItemAreaLockAppliesToSetMenu` (backfill `true` cho dòng `is_ingredient_lock=true`; F5 cũ → false).
+  - `LockItemArea`: mọi dòng tạo ra mang `AppliesToSetMenu = LockContainingSetMenus`. Vì cascade set menu chỉ chạy khi cờ true nên khi false chỉ khoá đúng item (bán lẻ), set menu không bị đụng. Khoá lại kèm set menu → nâng cấp cờ dòng F5 cũ (à-la-carte→set menu).
+  - `LockIngredient`: dòng cascade luôn `AppliesToSetMenu=true` (hết nguyên liệu = hết thật).
+  - Cascade `AddContainingSetMenuLocksAsync` (MODIFIER): chỉ đếm option lock có `AppliesToSetMenu=true` khi xét "mọi option đã khoá → khoá set menu".
+- **GetMenu**: `ModifierSpec.IsLocked` và **mới** `SetMenuMainComponent.IsLocked` chỉ tính khoá `AppliesToSetMenu=true` (khoá bán lẻ không ẩn option/component trong set menu). `MenuItem.IsLocked` (bán lẻ) vẫn theo mọi khoá.
+- **AddCartItem/SendOrder**: chặn component/modifier của set menu **chỉ** khi dòng khoá `AppliesToSetMenu=true`; món cấp cart (kể cả set menu cha bị cascade) vẫn chặn bởi mọi khoá. → set menu vẫn Add Cart/Send Order được với item chỉ bị khoá bán lẻ.
+- Hành vi theo thiết kế: lock item không kèm set menu → set menu dùng bình thường; kèm set menu → component khoá set menu / modifier ẩn option (khoá cả set menu nếu là option cuối của choice category).
+- Test: `LockItemAreaSetMenuScopeTests` (3) — modifier no-option/with-option-not-last/last; toàn bộ Kitchen+SetMenu 59/59 cũ vẫn pass.

@@ -17,6 +17,16 @@ public class ItemAreaLock : Entity
     /// </summary>
     public bool IsIngredientLock { get; set; }
 
+    /// <summary>
+    ///     Phạm vi khoá có áp vào việc dùng món TRONG set menu hay không.
+    ///     true  = khoá cả set menu context — ẩn/không cho chọn món này khi là component/modifier của set menu,
+    ///             và tính vào cascade "mọi option đã khoá → khoá set menu". (F5 với LockContainingSetMenus=true,
+    ///             hoặc mọi khoá do nguyên liệu — vì nguyên liệu hết là hết thật.)
+    ///     false = chỉ khoá bán lẻ (à-la-carte); món vẫn dùng được bên trong set menu. (F5 với
+    ///             LockContainingSetMenus=false.)
+    /// </summary>
+    public bool AppliesToSetMenu { get; set; }
+
     public virtual Item Item { get; set; } = null!;
     public virtual Area Area { get; set; } = null!;
 }
