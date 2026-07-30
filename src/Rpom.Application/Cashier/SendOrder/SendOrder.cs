@@ -110,21 +110,21 @@ public static class SendOrder
             // được thêm vào cart TRƯỚC khi khoá. Gồm cả component/modifier của set menu
             // (CartItemDetail). Dòng refund (Quantity < 0) là trả hàng, không chặn.
             var positiveSelectedIds = selected.Where(c => c.Quantity > 0).Select(c => c.Id).ToList();
-            var lockCandidateItemIds = selected
-                .Where(c => c.Quantity > 0).Select(c => c.ItemId).ToList();
-            var detailLockCandidateItemIds = await db.CartItemDetails
+            // Món cấp cart (kể cả set menu cha): chặn bởi BẤT KỲ khoá nào (bán lẻ hay set menu).
+            var topLevelItemIds = selected
+                .Where(c => c.Quantity > 0).Select(c => c.ItemId).Distinct().ToList();
+            // Component/modifier của set menu (CartItemDetail): chỉ chặn bởi khoá ÁP SET MENU.
+            var detailItemIds = await db.CartItemDetails
                 .Where(d => positiveSelectedIds.Contains(d.CartItemId))
-                .Select(d => d.ItemId).ToListAsync(ct);
-            var allLockCandidateItemIds = lockCandidateItemIds
-                .Concat(detailLockCandidateItemIds).Distinct().ToList();
-            if (allLockCandidateItemIds.Count > 0)
+                .Select(d => d.ItemId).Distinct().ToListAsync(ct);
+
+            bool topLevelLocked = topLevelItemIds.Count > 0 && await db.ItemAreaLocks.AnyAsync(
+                l => l.AreaId == ticket.AreaId && topLevelItemIds.Contains(l.ItemId), ct);
+            bool detailLocked = detailItemIds.Count > 0 && await db.ItemAreaLocks.AnyAsync(
+                l => l.AreaId == ticket.AreaId && detailItemIds.Contains(l.ItemId) && l.AppliesToSetMenu, ct);
+            if (topLevelLocked || detailLocked)
             {
-                bool anyLocked = await db.ItemAreaLocks.AnyAsync(
-                    l => l.AreaId == ticket.AreaId && allLockCandidateItemIds.Contains(l.ItemId), ct);
-                if (anyLocked)
-                {
-                    return Result.Failure<Response>(ItemErrors.Locked);
-                }
+                return Result.Failure<Response>(ItemErrors.Locked);
             }
 
             // Low-stock gate TRƯỚC khi gửi: tồn khả dụng = tồn hiện tại − mọi demand PENDING − demand của cart

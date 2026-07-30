@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
+using Rpom.Application.Scheduling;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -23,7 +24,10 @@ public static class EditScheduleAssignment
     /// <summary><paramref name="StaffAccountId" /> null clears the slot. <paramref name="ExpectedVersion" /> for optimistic concurrency.</summary>
     public sealed record Command(int AssignmentId, int? StaffAccountId, int ExpectedVersion) : ICommand<Response>;
 
-    public sealed record Response(int AssignmentId, int? StaffAccountId, int Version, IReadOnlyList<string> Warnings);
+    public sealed record Response(
+        int AssignmentId, int? StaffAccountId, int Version, IReadOnlyList<Warning> Warnings);
+
+    public sealed record Warning(string Code, string Severity, string Message);
 
     internal sealed class Handler(
         IDbContext dbContext,
@@ -60,7 +64,7 @@ public static class EditScheduleAssignment
                 }
             }
 
-            var warnings = new List<string>();
+            var warnings = new List<Warning>();
             if (request.StaffAccountId is int staffToAssign)
             {
                 warnings.AddRange(await ComputeWarningsAsync(a, staffToAssign, ct));
@@ -107,32 +111,43 @@ public static class EditScheduleAssignment
             return Result.Success(new Response(a.Id, a.StaffAccountId, a.Version, warnings));
         }
 
-        private async Task<IReadOnlyList<string>> ComputeWarningsAsync(
+        /// <summary>
+        ///     Full non-blocking constraint set (role + C1–C4 + overlap), computed against the DB state plus
+        ///     this one proposed change — identical logic to <c>PreviewScheduleAssignment</c> via the shared
+        ///     <see cref="AssignmentConstraintWarnings" /> helper so preview and commit stay consistent.
+        /// </summary>
+        private async Task<IReadOnlyList<Warning>> ComputeWarningsAsync(
             ScheduleAssignment a, int staffId, CancellationToken ct)
         {
-            var warnings = new List<string>();
+            var staff = await dbContext.StaffAccounts
+                .Where(s => s.Id == staffId)
+                .Select(s => new { s.RoleId, s.IsActive, s.IsLocked })
+                .FirstOrDefaultAsync(ct);
+            bool staffValid = staff is { IsActive: true, IsLocked: false };
+            bool roleMatches = staff is not null && staff.RoleId == a.RoleId;
 
-            StaffAccount? staff = await dbContext.StaffAccounts.FirstOrDefaultAsync(s => s.Id == staffId, ct);
-            if (staff is null || !staff.IsActive || staff.IsLocked)
-            {
-                warnings.Add("Nhân viên không hợp lệ (không tồn tại/không hoạt động/bị khoá).");
-                return warnings;
-            }
+            var targetShift = await dbContext.Shifts
+                .Where(s => s.Id == a.ShiftId)
+                .Select(s => new AssignmentConstraintWarnings.Slot(a.WorkDate, s.BeginTime, s.EndTime, s.IsNextDay))
+                .FirstAsync(ct);
 
-            if (staff.RoleId != a.RoleId)
-            {
-                warnings.Add("Vi phạm role: nhân viên không đúng vị trí của ô này.");
-            }
+            List<AssignmentConstraintWarnings.Slot> otherSlots = await (
+                from x in dbContext.ScheduleAssignments
+                join sh in dbContext.Shifts on x.ShiftId equals sh.Id
+                where x.ScheduleId == a.ScheduleId && x.StaffAccountId == staffId && x.Id != a.Id
+                select new AssignmentConstraintWarnings.Slot(x.WorkDate, sh.BeginTime, sh.EndTime, sh.IsNextDay))
+                .ToListAsync(ct);
 
-            bool sameDayConflict = await dbContext.ScheduleAssignments.AnyAsync(x =>
-                x.Id != a.Id && x.ScheduleId == a.ScheduleId && x.WorkDate == a.WorkDate
-                && x.StaffAccountId == staffId, ct);
-            if (sameDayConflict)
-            {
-                warnings.Add("Vi phạm: nhân viên đã có ca khác trong cùng ngày.");
-            }
+            var policy = new AssignmentConstraintWarnings.Policy(
+                await config.GetIntAsync(ConfigCodes.ScheduleMaxShiftsPerDay, 1, ct),
+                await config.GetIntAsync(ConfigCodes.ScheduleMaxHoursPerWeek, 48, ct),
+                await config.GetIntAsync(ConfigCodes.ScheduleMaxConsecutiveWorkDays, 6, ct),
+                await config.GetIntAsync(ConfigCodes.ScheduleMinRestHoursBetweenShifts, 12, ct));
 
-            return warnings;
+            return AssignmentConstraintWarnings
+                .Evaluate(staffValid, roleMatches, targetShift, otherSlots, policy)
+                .Select(w => new Warning(w.Code, w.Severity, w.Message))
+                .ToList();
         }
     }
 }

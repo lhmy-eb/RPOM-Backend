@@ -159,12 +159,14 @@ public static class AddCartItem
                 return Result.Failure<Response>(OrderErrors.DetailsNotAllowed);
             }
 
-            // block when having at least 1 isLocked Item is component/modifier in set menu/combo
+            // Chặn khi component/modifier đã chọn của set menu bị khoá ÁP SET MENU (AppliesToSetMenu).
+            // Khoá bán lẻ (à-la-carte-only) KHÔNG chặn dùng món đó bên trong set menu.
             if (detailRows.Count > 0)
             {
                 var detailItemIds = detailRows.Select(d => d.ItemId).Distinct().ToList();
                 bool anyDetailLocked = await db.ItemAreaLocks
-                    .AnyAsync(l => detailItemIds.Contains(l.ItemId) && l.AreaId == ticket.AreaId, ct);
+                    .AnyAsync(l => detailItemIds.Contains(l.ItemId) && l.AreaId == ticket.AreaId
+                                   && l.AppliesToSetMenu, ct);
                 if (anyDetailLocked)
                 {
                     return Result.Failure<Response>(ItemErrors.Locked);

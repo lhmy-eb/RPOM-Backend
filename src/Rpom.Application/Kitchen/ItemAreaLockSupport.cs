@@ -246,9 +246,11 @@ internal static class ItemAreaLockSupport
             .GroupBy(x => x.ChoiceCategoryId)
             .ToDictionary(g => g.Key, g => g.Select(x => x.ItemId).Distinct().ToList());
 
+        // Chỉ đếm khoá áp SET MENU (AppliesToSetMenu) — khoá bán lẻ (à-la-carte-only) không tính là
+        // "option đã khoá" cho việc khoá lây set menu. inflight của thao tác này đều là khoá set-menu-scope.
         var allOptionItemIds = optionsByCc.Values.SelectMany(x => x).Distinct().ToList();
         var optionLocks = (await db.ItemAreaLocks
-                .Where(l => allOptionItemIds.Contains(l.ItemId))
+                .Where(l => allOptionItemIds.Contains(l.ItemId) && l.AppliesToSetMenu)
                 .Select(l => new { l.ItemId, l.AreaId }).ToListAsync(ct))
             .Select(l => (l.ItemId, l.AreaId)).ToHashSet();
         foreach (var p in inflight) optionLocks.Add(p);

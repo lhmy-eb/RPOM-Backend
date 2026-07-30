@@ -2466,6 +2466,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("area_id");
 
+                    b.Property<bool>("AppliesToSetMenu")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("applies_to_set_menu");
+
                     b.Property<bool>("IsIngredientLock")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
