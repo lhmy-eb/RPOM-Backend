@@ -15,7 +15,7 @@ internal sealed class UpdateScheduleTemplateEndpoint : IEndpoint
                 async (int id, [FromBody] Request request, ISender sender, CancellationToken ct) =>
                 {
                     Result<UpdateScheduleTemplate.Response> result = await sender.Send(new UpdateScheduleTemplate.Command(
-                        id, request.Name, request.Description,
+                        id, request.Name, request.Description, request.IsActive,
                         request.Lines.Select(l => new UpdateScheduleTemplate.Line(
                             l.DayOfWeek, l.ShiftId, l.RoleId, l.RequiredCount)).ToList()), ct);
                     return result.MatchOk();
@@ -26,9 +26,9 @@ internal sealed class UpdateScheduleTemplateEndpoint : IEndpoint
             .Produces<ApiResult<UpdateScheduleTemplate.Response>>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .WithSummary("Replace a schedule template's name/description and full line set.");
+            .WithSummary("Replace a schedule template's name/description/isActive and full line set.");
     }
 
-    internal sealed record Request(string Name, string? Description, IReadOnlyList<Line> Lines);
+    internal sealed record Request(string Name, string? Description, bool IsActive, IReadOnlyList<Line> Lines);
     internal sealed record Line(byte DayOfWeek, int ShiftId, int RoleId, int RequiredCount);
 }
