@@ -92,4 +92,11 @@ public static class ConfigCodes
     public const string EmailEnableSsl = "email.enable_ssl";
     public const string EmailFromAddress = "email.from_address";
     public const string EmailFromName = "email.from_name";
+
+    // ============ SMS (HTTP gateway) ============
+    public const string SmsEnabled = "sms.enabled";
+    public const string SmsGatewayUrl = "sms.gateway_url";
+    public const string SmsApiKey = "sms.api_key";
+    public const string SmsSenderName = "sms.sender_name";
+    public const string SmsReservationEnabled = "sms.reservation_enabled";
 }

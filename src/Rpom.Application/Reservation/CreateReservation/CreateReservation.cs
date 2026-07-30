@@ -4,6 +4,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Abstraction.Sms;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
@@ -50,6 +51,7 @@ public static class CreateReservation
         ICurrentStaff currentStaff,
         IDateTimeProvider clock,
         IConfigValueService config,
+        ISmsSender sms,
         IVersionService versionService) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
@@ -128,6 +130,16 @@ public static class CreateReservation
             });
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Reservation.Create(id={reservation.Id})", ct);
+
+            // Best-effort SMS xác nhận cho khách — không chặn/không rollback nếu gửi lỗi (ISmsSender never throws).
+            if (await config.GetBoolAsync(ConfigCodes.SmsReservationEnabled, true, ct))
+            {
+                string body =
+                    $"{reservation.CustomerName}, ban da dat ban thanh cong tai RPOM. "
+                    + $"Ma dat ban {reservation.Code}, {reservation.GuestCount} khach, {tableIds.Count} ban, "
+                    + $"luc {reservation.TargetTime:dd/MM/yyyy HH:mm}. Cam on quy khach!";
+                await sms.SendAsync(new SmsMessage(reservation.CustomerPhone, body), ct);
+            }
 
             return Result.Success(new Response(reservation.Id, reservation.Code));
         }

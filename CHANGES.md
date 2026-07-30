@@ -716,3 +716,10 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 - **AddCartItem/SendOrder**: chặn component/modifier của set menu **chỉ** khi dòng khoá `AppliesToSetMenu=true`; món cấp cart (kể cả set menu cha bị cascade) vẫn chặn bởi mọi khoá. → set menu vẫn Add Cart/Send Order được với item chỉ bị khoá bán lẻ.
 - Hành vi theo thiết kế: lock item không kèm set menu → set menu dùng bình thường; kèm set menu → component khoá set menu / modifier ẩn option (khoá cả set menu nếu là option cuối của choice category).
 - Test: `LockItemAreaSetMenuScopeTests` (3) — modifier no-option/with-option-not-last/last; toàn bộ Kitchen+SetMenu 59/59 cũ vẫn pass.
+
+## 42. Reservation — SMS xác nhận cho khách khi đặt bàn thành công (2026-07-29)
+- **Abstraction mới** `ISmsSender` (`Rpom.Application/Abstraction/Sms`) + `SmsMessage(ToPhone, Body)` — best-effort, không bao giờ throw (mirror `IEmailSender`).
+- **Impl** `SmsSender` (Infrastructure) — POST JSON `{to, message, sender}` tới HTTP gateway cấu hình được, Bearer `sms.api_key` (tuỳ chọn); no-op khi tắt/URL rỗng/SĐT rỗng; nuốt lỗi + log. Đăng ký qua `AddHttpClient<ISmsSender, SmsSender>()`.
+- **Config mới** (seed idempotent, không migration): `sms.enabled` (false), `sms.gateway_url`, `sms.api_key`, `sms.sender_name` (RPOM), `sms.reservation_enabled` (true).
+- `CreateReservation` sau khi tạo + bump → gửi SMS xác nhận cho `CustomerPhone` (tên khách, mã đặt bàn, số khách, số bàn, giờ) nếu `sms.reservation_enabled=true`. Best-effort: gửi lỗi không rollback/không chặn tạo đặt bàn.
+- Test: `CreateReservationTests.Success_SendsConfirmationSmsToCustomer` (assert gửi 1 SMS đúng SĐT + body chứa mã + tên). Reservation 52/52 pass.

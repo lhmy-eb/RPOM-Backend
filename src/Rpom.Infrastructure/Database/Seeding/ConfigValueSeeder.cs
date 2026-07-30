@@ -112,7 +112,14 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.EmailSmtpPassword, "", ConfigValueType.Text, "SMTP password"),
             (ConfigCodes.EmailEnableSsl, "true", ConfigValueType.Bool, "Bật SSL/TLS cho SMTP"),
             (ConfigCodes.EmailFromAddress, "no-reply@rpom.local", ConfigValueType.Text, "Địa chỉ gửi"),
-            (ConfigCodes.EmailFromName, "RPOM", ConfigValueType.Text, "Tên hiển thị người gửi")
+            (ConfigCodes.EmailFromName, "RPOM", ConfigValueType.Text, "Tên hiển thị người gửi"),
+
+            // ----- SMS (HTTP gateway) -----
+            (ConfigCodes.SmsEnabled, "false", ConfigValueType.Bool, "Bật gửi SMS (qua HTTP gateway)"),
+            (ConfigCodes.SmsGatewayUrl, "", ConfigValueType.Text, "URL gateway SMS (nhận POST {to, message, sender})"),
+            (ConfigCodes.SmsApiKey, "", ConfigValueType.Text, "API key gateway SMS (Bearer, tuỳ chọn)"),
+            (ConfigCodes.SmsSenderName, "RPOM", ConfigValueType.Text, "Tên người gửi (brandname) SMS"),
+            (ConfigCodes.SmsReservationEnabled, "true", ConfigValueType.Bool, "Gửi SMS xác nhận cho khách khi đặt bàn thành công")
 };
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();

@@ -210,14 +210,16 @@ public sealed class GetReservationListTests : IAsyncLifetime
 
     private async Task CreateAt(DateTime target) =>
         await new Rpom.Application.Reservation.CreateReservation.CreateReservation.Handler(
-                _ctx, Staff(), Clock(), Config(), Substitute.For<IVersionService>())
+                _ctx, Staff(), Clock(), Config(),
+                Substitute.For<Rpom.Application.Abstraction.Sms.ISmsSender>(), Substitute.For<IVersionService>())
             .Handle(new Rpom.Application.Reservation.CreateReservation.CreateReservation.Command(
                 _counter1, target, "Long", "0901", 4, null, new[] { _tableA }), CancellationToken.None);
 
     private async Task<long> CreateAtOn(int counterId, int[] tableIds, DateTime target)
     {
         var result = await new Rpom.Application.Reservation.CreateReservation.CreateReservation.Handler(
-                _ctx, Staff(), Clock(), Config(), Substitute.For<IVersionService>())
+                _ctx, Staff(), Clock(), Config(),
+                Substitute.For<Rpom.Application.Abstraction.Sms.ISmsSender>(), Substitute.For<IVersionService>())
             .Handle(new Rpom.Application.Reservation.CreateReservation.CreateReservation.Command(
                 counterId, target, "Long", "0901", 4, null, tableIds), CancellationToken.None);
         result.IsSuccess.Should().BeTrue($"CreateAtOn failed: counter={counterId}, target={target}");

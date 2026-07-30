@@ -48,7 +48,8 @@ public sealed class ReservationFloorPlanProjectionTests : IAsyncLifetime
     {
         // Seed one BOOKED reservation on tableA at 18:00 via the Create handler.
         await new Rpom.Application.Reservation.CreateReservation.CreateReservation.Handler(
-                _ctx, Staff(), Clock(), Config(), Substitute.For<IVersionService>())
+                _ctx, Staff(), Clock(), Config(),
+                Substitute.For<Rpom.Application.Abstraction.Sms.ISmsSender>(), Substitute.For<IVersionService>())
             .Handle(new Rpom.Application.Reservation.CreateReservation.CreateReservation.Command(
                 _counter1, Target, "Long", "0901", 4, null, new[] { _tableA }), CancellationToken.None);
 
@@ -131,7 +132,8 @@ public sealed class ReservationFloorPlanProjectionTests : IAsyncLifetime
     private async Task<long> BookAt(int[] tableIds, DateTime target)
     {
         var result = await new Rpom.Application.Reservation.CreateReservation.CreateReservation.Handler(
-                _ctx, Staff(), Clock(), Config(), Substitute.For<IVersionService>())
+                _ctx, Staff(), Clock(), Config(),
+                Substitute.For<Rpom.Application.Abstraction.Sms.ISmsSender>(), Substitute.For<IVersionService>())
             .Handle(new Rpom.Application.Reservation.CreateReservation.CreateReservation.Command(
                 _counter1, target, "Long", "0901", 4, null, tableIds), CancellationToken.None);
         result.IsSuccess.Should().BeTrue($"BookAt failed: target={target}");
