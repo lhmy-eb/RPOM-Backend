@@ -109,8 +109,7 @@ public sealed class CancelReservationTests : IAsyncLifetime
 
     private async Task<long> CreateBooking(DateTime target, int[] tableIds) =>
         (await new Rpom.Application.Reservation.CreateReservation.CreateReservation.Handler(
-                _ctx, Staff(), Clock(), Config(),
-                Substitute.For<Rpom.Application.Abstraction.Sms.ISmsSender>(), Version())
+                _ctx, Staff(), Clock(), Config(), Version())
             .Handle(new Rpom.Application.Reservation.CreateReservation.CreateReservation.Command(
                 _counter1, target, "Long", "0901", 4, null, tableIds), CancellationToken.None)).Value.ReservationId;
 

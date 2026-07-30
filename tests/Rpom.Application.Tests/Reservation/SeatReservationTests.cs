@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
-using Rpom.Application.Abstraction.Sms;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Cashier.AcquireTableLock;
@@ -255,12 +254,12 @@ public sealed class SeatReservationTests : IAsyncLifetime
             .Handle(new AcquireTableLock.Command(tableId), CancellationToken.None);
 
     private async Task<long> CreateBooking(DateTime target, int[] tableIds) =>
-        (await new CreateReservation.Handler(_ctx, Staff(), Clock(), Config(), Substitute.For<ISmsSender>(), Version())
+        (await new CreateReservation.Handler(_ctx, Staff(), Clock(), Config(), Version())
             .Handle(new CreateReservation.Command(
                 _counter1, target, "Long", "0901", 6, null, tableIds), CancellationToken.None)).Value.ReservationId;
 
     private async Task<long> CreateBookingOnCounter(int counterId, DateTime target, int[] tableIds) =>
-        (await new CreateReservation.Handler(_ctx, Staff(), Clock(), Config(), Substitute.For<ISmsSender>(), Version())
+        (await new CreateReservation.Handler(_ctx, Staff(), Clock(), Config(), Version())
             .Handle(new CreateReservation.Command(
                 counterId, target, "Long", "0901", 6, null, tableIds), CancellationToken.None)).Value.ReservationId;
 

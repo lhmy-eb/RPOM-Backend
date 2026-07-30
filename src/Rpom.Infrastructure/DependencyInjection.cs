@@ -144,7 +144,6 @@ public static class DependencyInjection
         services.AddScoped<IUomConverter, UomConverter>();
         services.AddScoped<IReportExportService, SyncfusionReportExportService>();
         services.AddScoped<IEmailSender, Email.SmtpEmailSender>();
-        services.AddHttpClient<Application.Abstraction.Sms.ISmsSender, Sms.SmsSender>();
         services.AddScoped<SchedulePublishedEmailHandler>();
         services.AddScoped<ScheduleAssignmentReassignedEmailHandler>();
         services.AddScoped<SwapRequestCreatedEmailHandler>();

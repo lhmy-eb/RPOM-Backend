@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
-using Rpom.Application.Abstraction.Sms;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
@@ -58,25 +57,6 @@ public sealed class CreateReservationTests : IAsyncLifetime
         r.CounterId.Should().Be(_counter1);
         r.Code.Should().StartWith("R-2026-");
         r.ReservationTables.Select(t => t.TableId).Should().BeEquivalentTo(new[] { _tableA, _tableB });
-    }
-
-    [Fact]
-    public async Task Success_SendsConfirmationSmsToCustomer()
-    {
-        var sms = Substitute.For<ISmsSender>();
-        SmsMessage? sent = null;
-        sms.SendAsync(Arg.Do<SmsMessage>(m => sent = m), Arg.Any<CancellationToken>());
-
-        var handler = new CreateReservation.Handler(_ctx, Staff(), Clock(), Config(), sms, Version());
-        var res = await handler.Handle(
-            new CreateReservation.Command(_counter1, Target, "Long", "0901", 6, null,
-                new[] { _tableA, _tableB }), CancellationToken.None);
-
-        res.IsSuccess.Should().BeTrue();
-        await sms.Received(1).SendAsync(Arg.Any<SmsMessage>(), Arg.Any<CancellationToken>());
-        sent.Should().NotBeNull();
-        sent!.ToPhone.Should().Be("0901");
-        sent.Body.Should().Contain(res.Value.Code).And.Contain("Long");
     }
 
     [Fact]
@@ -232,7 +212,7 @@ public sealed class CreateReservationTests : IAsyncLifetime
         res.IsSuccess.Should().BeTrue();
     }
 
-    private CreateReservation.Handler Handler() => new(_ctx, Staff(), Clock(), Config(), Sms(), Version());
+    private CreateReservation.Handler Handler() => new(_ctx, Staff(), Clock(), Config(), Version());
 
     private CreateReservation.Handler HandlerMinAdvance(int minutes)
     {
@@ -240,10 +220,8 @@ public sealed class CreateReservationTests : IAsyncLifetime
         c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
         c.GetAsync(ConfigCodes.ReservationMinAdvanceMinutes, Arg.Any<CancellationToken>())
             .Returns(minutes.ToString());
-        return new(_ctx, Staff(), Clock(), c, Sms(), Version());
+        return new(_ctx, Staff(), Clock(), c, Version());
     }
-
-    private static ISmsSender Sms() => Substitute.For<ISmsSender>();
 
     private static IVersionService Version() => Substitute.For<IVersionService>();
 
