@@ -178,6 +178,67 @@ Every seeder method must be safe to run repeatedly:
 
 ---
 
+## AUDIT of the current demo data (run 2026-07-30, before any refactor)
+
+Every rule above was checked with SQL against a freshly seeded database. **Nine rule groups are
+clean** (R1 category paths, R3 UoM conversion, R4 pricing, R5 discounts, R6 modifiers, R8 layout,
+R9 access, R10 config, R11 snapshots). Three violations exist and are **pre-existing** — the
+engineer executing this plan will see them as red tests in Tasks 3, 4 and 6 and must fix the seed
+data, not the tests.
+
+### V1 — Every item is missing `PrepMinutes` (299 of 299) · violates R2
+
+```
+prep_minutes: NULL = 299 | valid = 0
+```
+
+`CreateItem` requires 1..600, but seeders bypass validation. Consequence: `MarkLateOrderItems`
+falls back to the global `kitchen.late_threshold_minutes` (15 min) for every dish, so late
+detection is uniform instead of per-dish, and the KDS ATC cook-suggestion feature — which ranks by
+preparation time — has no signal to rank on.
+
+**Fix during Task 4:** give every seeded item a realistic `PrepMinutes`. Suggested bands: drinks
+1-3, appetisers 5-10, main dishes 10-25, hotpot/grill 20-30. Never leave it null.
+
+### V2 — Eight items have no main category · violates R2
+
+```
+PHO_BO, COM_GA, BUN_CHA, NEM_RAN, TRA_DA, COCA, BIA_SAIGON, CHE_BA_MAU  → main category count = 0
+```
+
+These are the `ReportDemoSeeder` items; it writes `ItemCategories` rows without ever setting
+`IsMain = true`. `CreateItem` requires exactly one.
+
+**Fix during Task 4:** when merging menu seeding, set `IsMain = true` on exactly one category row
+per item.
+
+### V3 — Five shifts with three overlapping pairs · violates R7
+
+```
+MORN     06:00→14:00   (LookupSeeder)
+CA_SANG  07:00→15:00   (ReportDemoSeeder)   overlaps MORN and AFTER
+AFTER    14:00→22:00   (LookupSeeder)
+CA_CHIEU 15:00→23:00   (ReportDemoSeeder)   overlaps AFTER
+NIGHT    22:00→06:00   (LookupSeeder, next-day)
+```
+
+Two seeders each seed their own shift set. `CreateShift` rejects overlapping shifts, so the seeded
+state is one the API itself would refuse to produce. It also makes "which shift does this sale
+belong to" ambiguous in shift reports.
+
+**Fix during Task 3:** keep only the `LookupSeeder` set (`MORN` / `AFTER` / `NIGHT` — a clean,
+non-overlapping 24h day). Drop `CA_SANG` / `CA_CHIEU`, and re-point the operational history in
+Task 7 at the surviving shift codes.
+
+### Caveat on the R9 password check
+
+A SQL prefix test (`password_hash LIKE '$2%'`) reports zero violations, but that is a false
+negative: the fixture hash `$2a$11$dummyhashfordemoseederonly` has the right prefix and is still
+not a valid BCrypt hash — those four accounts genuinely cannot log in. The Task 6 test therefore
+uses `BCrypt.Net.BCrypt.Verify` rather than a string check. Keep it that way.
+
+---
+
 ## Task 1: Add the `Seed:Demo` flag
 
 **Files:**
