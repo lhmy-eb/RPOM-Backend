@@ -136,7 +136,7 @@ public sealed class ScheduleTemplateHandlerTests : IAsyncLifetime
 
         var update = new UpdateScheduleTemplate.Handler(_ctx, Staff(), Clock(), Version());
         var result = await update.Handle(new UpdateScheduleTemplate.Command(
-            id, "T2", "desc",
+            id, "T2", "desc", IsActive: false,
             new[]
             {
                 new UpdateScheduleTemplate.Line(2, _shiftMorningId, _cookRoleId, 1),
@@ -145,8 +145,10 @@ public sealed class ScheduleTemplateHandlerTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Name.Should().Be("T2");
+        result.Value.IsActive.Should().BeFalse();
         result.Value.Lines.Should().HaveCount(2);
         (await _ctx.ScheduleTemplateLines.CountAsync(l => l.ScheduleTemplateId == id)).Should().Be(2);
+        (await _ctx.ScheduleTemplates.FirstAsync(t => t.Id == id)).IsActive.Should().BeFalse();
     }
 
     [Fact]
@@ -154,7 +156,8 @@ public sealed class ScheduleTemplateHandlerTests : IAsyncLifetime
     {
         var update = new UpdateScheduleTemplate.Handler(_ctx, Staff(), Clock(), Version());
         var result = await update.Handle(new UpdateScheduleTemplate.Command(
-            999999, "x", null, new[] { new UpdateScheduleTemplate.Line(1, _shiftMorningId, _cashierRoleId, 1) }),
+            999999, "x", null, IsActive: true,
+            new[] { new UpdateScheduleTemplate.Line(1, _shiftMorningId, _cashierRoleId, 1) }),
             CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();
