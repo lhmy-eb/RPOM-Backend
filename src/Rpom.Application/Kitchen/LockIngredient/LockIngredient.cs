@@ -113,6 +113,7 @@ public static class LockIngredient
                     Note = note,
                     LockedAt = now,
                     IsIngredientLock = true,
+                    AppliesToSetMenu = true, // hết nguyên liệu = hết thật → chặn cả trong set menu
                 });
             }
 

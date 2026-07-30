@@ -91,7 +91,21 @@ public static class LockItemArea
                 .Select(l => (l.ItemId, l.AreaId)).ToHashSet();
 
             var affectedPairs = wanted.Where(p => !existing.Contains(p)).ToList();
-            if (affectedPairs.Count == 0)
+
+            // Khoá kèm set menu: nâng cấp scope cho dòng khoá F5 đã có (à-la-carte-only → áp cả set menu),
+            // vì 1 (item,area) chỉ có 1 dòng khoá (PK) nên không thể tạo mới.
+            int upgraded = 0;
+            if (request.LockContainingSetMenus && existing.Count > 0)
+            {
+                var toUpgrade = await db.ItemAreaLocks
+                    .Where(l => wantedItemIds.Contains(l.ItemId) && targetAreaIds.Contains(l.AreaId)
+                                && !l.IsIngredientLock && !l.AppliesToSetMenu)
+                    .ToListAsync(ct);
+                foreach (ItemAreaLock l in toUpgrade) l.AppliesToSetMenu = true;
+                upgraded = toUpgrade.Count;
+            }
+
+            if (affectedPairs.Count == 0 && upgraded == 0)
                 return Result.Success(new Response(item.Id, [], [], []));
 
             foreach (var (itemId, areaId) in affectedPairs)
@@ -103,6 +117,9 @@ public static class LockItemArea
                     LockedByStaffId = staffId,
                     Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
                     LockedAt = now,
+                    // Cascade chỉ chạy khi LockContainingSetMenus=true → mọi dòng tạo lúc đó đều áp set menu;
+                    // khi =false chỉ có dòng của chính item, à-la-carte-only.
+                    AppliesToSetMenu = request.LockContainingSetMenus,
                 });
             }
 
