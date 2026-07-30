@@ -7,7 +7,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Access;
 using Rpom.Domain.Access;
 
-namespace Rpom.Infrastructure.Database.Seeding;
+namespace Rpom.Infrastructure.Database.Seeding.Essential;
 
 /// <summary>
 ///     Idempotent seeder for Area A (Access). Run once on app startup.

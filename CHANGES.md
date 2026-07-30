@@ -4,6 +4,32 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## 0g. Seed data separation — Essential vs Demo (2026-07-29)
+
+- **Goal:** Split 6 seeders into Essential (always runs) and Demo (gated by `Seed:Demo=true`).
+- **Deleted:** `LookupSeeder.cs`, `CashierDemoSeeder.cs`, `ReportDemoSeeder.cs` — content migrated to new seeders.
+- **New files:**
+  - `Seeding/SeedOptions.cs` — `{ bool Demo }` bound from `Seed` config section.
+  - `Seeding/Essential/AccessSeeder.cs` — moved (namespace change).
+  - `Seeding/Essential/SystemLookupSeeder.cs` — PaymentMethods, Denominations, DocumentTypes.
+  - `Seeding/Essential/ConfigValueSeeder.cs` — moved.
+  - `Seeding/Essential/RoundingConfigSeeder.cs` — moved.
+  - `Seeding/Demo/DemoDataSeeder.cs` — orchestrator, calls Demo seeders in dependency order.
+  - `Seeding/Demo/DemoRestaurantSeeder.cs` — Counters, Areas, Tables, KitchenStations, Shifts, Uoms, CancellationReasons.
+  - `Seeding/Demo/DemoMenuSeeder.cs` — Categories, Items, ItemCategories, UoMConversions, Choice*, SetMenu*, AreaMenuCategories.
+  - `Seeding/Demo/DemoPricingSeeder.cs` — PriceTables, Variants, Entries, DiscountPolicies.
+  - `Seeding/Demo/DemoStaffSeeder.cs` — StaffAccounts + permissions + page access.
+  - `Seeding/Demo/DemoOperationsSeeder.cs` — 7 days of tickets/invoices/drawers/audit.
+- **Pre-existing violations fixed:**
+  - V1: All 299 items now have realistic `PrepMinutes` (drinks 1-3, mains 10-25, etc.).
+  - V2: Every item has exactly one `IsMain=true` category.
+  - V3: Shifts trimmed to 3 non-overlapping (MORN/AFTER/NIGHT); CA_SANG/CA_CHIEU dropped.
+- **Config:** `Seed__Demo=true` in `compose.yaml` for local dev. `appsettings.json` defaults to `false`.
+- **Ownership rule:** every table seeded by exactly one seeder. No two seeders write the same table.
+- **Tests:** 504/504 pass (0 failures).
+
+---
+
 ## 0f. Report demo seed fixes (2026-07-28)
 
 - **File**: `src/Rpom.Infrastructure/Database/Seeding/ReportDemoSeeder.cs`

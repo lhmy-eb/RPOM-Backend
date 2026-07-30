@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Domain.Configuration;
 
-namespace Rpom.Infrastructure.Database.Seeding;
+namespace Rpom.Infrastructure.Database.Seeding.Essential;
 
 /// <summary>
 ///     Idempotent seeder for the 14 RoundingConfig keys (pricing spec §1).

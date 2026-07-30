@@ -5,7 +5,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Configuration;
 
-namespace Rpom.Infrastructure.Database.Seeding;
+namespace Rpom.Infrastructure.Database.Seeding.Essential;
 
 /// <summary>
 ///     Idempotent seeder for ConfigValue defaults. Inserts rows missing from DB;
