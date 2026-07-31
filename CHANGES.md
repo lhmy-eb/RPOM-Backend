@@ -4,6 +4,14 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Assignable-roles endpoint (2026-07-31)
+
+- `GET /api/access/roles/assignable` (`staff_account:manage`) returns active roles **without** `MANAGER` and `ADMIN_VENDOR`, for role pickers on staff-account screens. Custom roles are included, so a new role becomes assignable with no code change.
+- Deliberately a separate endpoint, not a filter on `ListRoles`: the account window's role tree needs the complete list, or existing Manager accounts would have nowhere to show.
+- Covered by `ListAssignableRolesTests` (6 cases, including inactive-role exclusion and an exact-set assertion).
+
+---
+
 ## MInvoice config consolidated into one un-committed script (2026-07-31)
 
 - All `einvoice.*` values now come from a single gitignored `scripts/einvoice.local.sh`, replacing the scattered `einvoice-config.local.sql`, `einvoice-credentials.local.md`, `scripts/seed-einvoice-dev.sh` and `scripts/einvoice.env.example`.
