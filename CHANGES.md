@@ -792,3 +792,9 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 - **Cảnh báo tính theo CẢ lô**: build post-batch picture (state DB + mọi edit trong lô) rồi mỗi item tính warning qua `AssignmentConstraintWarnings` → "vượt giờ tuần" cộng dồn đúng (single-slot chỉ thấy DB nên bị thiếu). Warning non-blocking, trả per-item `{ assignmentId, staffAccountId, version, warnings }`.
 - Published + đổi người → raise `ScheduleAssignmentReassignedDomainEvent` per item (email P3); audit per item; bump SCHEDULE 1 lần. Giữ nguyên endpoint single-slot `EditScheduleAssignment`.
 - Test: `ScheduleLifecycleHandlerTests` +4 (apply cả lô; stale version → rollback cả lô; cảnh báo giờ tuần cộng dồn; assignment ngoài schedule) — 28/28 pass.
+
+## 43. Kitchen — auto unlock all item đầu ngày (toggle, no notify) (2026-08-01)
+- Config toggle mới `kitchen.auto_unlock_all_on_new_day` (Bool, default false; seed idempotent) — Owner/Admin bật/tắt qua UpdateConfigValue.
+- Use case `AutoUnlockAllItems` (system job, không actor): nếu bật → gỡ **TẤT CẢ** `ItemAreaLock` (F5 + cascade nguyên liệu) trên mọi khu, **không quan tâm** IngredientLock (khác `UnlockAllItemAreas` thủ công vốn bỏ qua món kẹt nguyên liệu). **Giữ** các dòng `IngredientLock` (chỉ reset khoá cấp món). KHÔNG bắn StaffNotification; ghi 1 AuditLog `ITEM_UNLOCK_ALL_AUTO` (actor SYSTEM) + bump MENU/FLOOR_PLAN. Idempotent (tắt hoặc không có khoá → no-op, không audit/bump).
+- Quartz `AutoUnlockAllItemsJob` + `ConfigureAutoUnlockAllItemsJob` (cron `0 0 0 * * ?` — mỗi ngày 00:00 UTC), `[DisallowConcurrentExecution]`, đăng ký DI.
+- Test: `AutoUnlockAllItemsTests` (bật → gỡ cả F5 lẫn cascade + giữ IngredientLock + 0 notification + 1 audit; tắt → no-op; bật nhưng rỗng → idempotent) — 3/3 pass.
