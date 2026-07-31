@@ -118,6 +118,9 @@ public sealed class AccessSeeder(
             (Permissions.OrderItemMarkReady, "Mark dish READY", PermissionGroups.Kds),
             (Permissions.OrderItemProcessReturn, "Process a return line + optional restock", PermissionGroups.Kds),
             (Permissions.ItemToggleAvailability, "Toggle item out-of-stock availability", PermissionGroups.Kds),
+            (Permissions.AiLockSuggestionView, "View AI lock-suggestion queue", PermissionGroups.Kds),
+            (Permissions.AiLockSuggestionReview, "Approve/reject AI lock suggestions", PermissionGroups.Kds),
+            (Permissions.AiLockSuggestionManage, "Manage AI lock-suggestion config + run-now", PermissionGroups.Kds),
             (Permissions.NotificationView, "View operational notifications", PermissionGroups.Pos),
             (Permissions.OrderItemMarkDone, "Mark dish DONE (served)", PermissionGroups.Pos),
 

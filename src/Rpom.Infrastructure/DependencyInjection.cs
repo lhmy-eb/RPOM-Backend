@@ -131,6 +131,7 @@ public static class DependencyInjection
         services.Configure<OutboxOptions>(configuration.GetSection("Rpom:Outbox"));
         services.ConfigureOptions<ConfigureProcessOutboxJob>();
         services.ConfigureOptions<ConfigureMarkLateOrderItemsJob>();
+        services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
         services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();
         services.ConfigureOptions<ConfigureAutoPublishScheduleJob>();
         services.ConfigureOptions<ConfigureSwapMaintenanceJob>();

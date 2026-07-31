@@ -101,6 +101,11 @@ public static class Permissions
     public const string AiAsk = "ai:ask";
     public const string AiViewNotifications = "ai:view_notifications";
 
+    // ============ AI Lock Suggestion — Kitchen Staff / Manager / Owner ============
+    public const string AiLockSuggestionView = "ai_lock_suggestion:view";
+    public const string AiLockSuggestionReview = "ai_lock_suggestion:review";
+    public const string AiLockSuggestionManage = "ai_lock_suggestion:manage";
+
     // ============ Access Control — Owner ============
     public const string StaffAccountManage = "staff_account:manage";
     public const string RoleManage = "role:manage";
