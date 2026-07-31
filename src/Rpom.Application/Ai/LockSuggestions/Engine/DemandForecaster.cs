@@ -30,12 +30,24 @@ public static class DemandForecaster
                     g => g.Sum(x => x.Qty) / g.Select(x => x.At.Date).Distinct().Count());
 
             decimal total = 0m;
-            for (DateTime t = from; t < until; t = t.AddHours(1))
+            // Walk whole-hour slots aligned to the clock hour, weighting each slot by the
+            // fraction of it that actually falls inside [from, until). Without this, a horizon
+            // starting mid-hour (e.g. 18:30) would count the 18:00 slot as fully consumed —
+            // a systematic overforecast. On-the-hour `from`/`until` values are unaffected
+            // (first/last slot weight = 1.0), so prior on-the-hour behavior is unchanged.
+            DateTime slotStart = new(from.Year, from.Month, from.Day, from.Hour, 0, 0);
+            for (; slotStart < until; slotStart = slotStart.AddHours(1))
             {
-                if (byDowHour.TryGetValue((t.DayOfWeek, t.Hour), out decimal exact))
-                    total += exact;
-                else if (byHour.TryGetValue(t.Hour, out decimal fallback))
-                    total += fallback;
+                DateTime slotEnd = slotStart.AddHours(1);
+                DateTime overlapStart = slotStart > from ? slotStart : from;
+                DateTime overlapEnd = slotEnd < until ? slotEnd : until;
+                decimal weight = (decimal)(overlapEnd - overlapStart).TotalMinutes / 60m;
+                if (weight <= 0m) continue;
+
+                decimal slotValue = byDowHour.TryGetValue((slotStart.DayOfWeek, slotStart.Hour), out decimal exact)
+                    ? exact
+                    : byHour.TryGetValue(slotStart.Hour, out decimal fallback) ? fallback : 0m;
+                total += slotValue * weight;
             }
             if (total > 0) result[byItem.Key] = total;
         }

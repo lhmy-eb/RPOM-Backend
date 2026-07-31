@@ -46,4 +46,35 @@ public sealed class DemandForecasterTests
         var f = DemandForecaster.Forecast(history, Mon18, Mon18.AddHours(2));
         f[1].Should().Be(6m);
     }
+
+    [Fact] // two sales within the same hour of the same day must SUM before dividing —
+           // the denominator is distinct observed days (1), never the record count (2)
+    public void SameHourSameDay_SumsBeforeAveraging()
+    {
+        var history = new[]
+        {
+            new SaleRecord(1, 3, Mon18.AddDays(-7)),                 // Mon 18:00
+            new SaleRecord(1, 5, Mon18.AddDays(-7).AddMinutes(20)),  // Mon 18:20 — same hour, same day
+        };
+        var f = DemandForecaster.Forecast(history, Mon18, Mon18.AddHours(1));
+        f[1].Should().Be(8m); // (3+5) / 1 distinct day = 8, not (3+5)/2
+    }
+
+    [Fact] // horizon starting mid-hour pro-rates the leading slot instead of counting it whole
+    public void LeadingPartialHour_IsProRated()
+    {
+        var history = new[] { new SaleRecord(1, 4, Mon18.AddDays(-7)) }; // Mon 18:00, qty 4
+        // from 18:30 → only half of the 18:00 slot remains inside the horizon
+        var f = DemandForecaster.Forecast(history, Mon18.AddMinutes(30), Mon18.AddHours(1));
+        f[1].Should().Be(2m); // 4 × 0.5
+    }
+
+    [Fact] // horizon ending mid-hour pro-rates the trailing slot instead of counting it whole
+    public void TrailingPartialHour_IsProRated()
+    {
+        var history = new[] { new SaleRecord(1, 4, Mon18.AddDays(-7)) }; // Mon 18:00, qty 4
+        // until 18:30 → only half of the 18:00 slot is inside the horizon
+        var f = DemandForecaster.Forecast(history, Mon18, Mon18.AddMinutes(30));
+        f[1].Should().Be(2m); // 4 × 0.5
+    }
 }

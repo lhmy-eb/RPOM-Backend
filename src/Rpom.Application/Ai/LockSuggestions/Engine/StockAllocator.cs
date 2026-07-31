@@ -16,6 +16,12 @@ public static class StockAllocator
 {
     public static AllocationResult Allocate(IReadOnlyCollection<DishDemand> dishes, decimal usableQty)
     {
+        // Below-floor stock (routine for exactly the ingredients this feature fires on) must not
+        // go negative into the math below: a negative usableQty makes fillRatio negative, which
+        // makes NoActionRevenue negative, which fabricates a large positive Gain out of thin air.
+        // Nothing is sellable below zero, so floor here.
+        usableQty = Math.Max(0m, usableQty);
+
         var valid = dishes.Where(d => d.Forecast > 0 && d.QtyPerServing > 0).ToList();
         decimal totalNeed = valid.Sum(d => d.Forecast * d.QtyPerServing);
         decimal totalRevenue = valid.Sum(d => d.Forecast * d.Price);
@@ -32,8 +38,8 @@ public static class StockAllocator
             decimal got = Math.Min(need, left);
             optimal += got / d.QtyPerServing * d.Price;
             left -= got;
-            if (got < need && got == 0m) starved.Add(d);
-            else if (got < need) { /* partially served: still sellable — not a lock candidate */ }
+            // got < need here means partial serve (stock ran out mid-dish): still sellable,
+            // not a lock candidate — only dishes that hit the left<=0 branch above qualify.
         }
 
         // no action: everyone eats pro-rata

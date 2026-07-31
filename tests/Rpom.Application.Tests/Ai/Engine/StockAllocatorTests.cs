@@ -53,11 +53,38 @@ public sealed class StockAllocatorTests
     public void GainIsOptimalMinusProRata()
     {
         var r = StockAllocator.Allocate(Dishes, usableQty: 1.2m);
-        // optimal: 1.2kg all to Phở → 4.8 servings → 480k
-        // no action: fill ratio = 1.2 / (2.0+2.0+1.8=5.8) ≈ 0.2069
-        //   revenue = 0.2069 × (8×100k + 4×150k + 2×90k = 1,580k) ≈ 326.9k
-        r.OptimalRevenue.Should().BeApproximately(480_000m, 1m);
-        r.NoActionRevenue.Should().BeApproximately(326_897m, 1_000m);
-        r.Gain.Should().BeApproximately(153_103m, 1_000m);
+        // optimal: 1.2kg all to Phở → 4.8 servings × 100k = 480,000 exactly
+        // no action: fill ratio = 1.2 / 5.8 = 6/29; revenue = 6/29 × 1,580,000
+        // Exact decimal values below were captured from the code's own arithmetic
+        // (decimal division/multiplication), not independently rounded.
+        r.OptimalRevenue.Should().Be(480_000m);
+        r.NoActionRevenue.Should().Be(326896.55172413793103448275859m);
+        r.Gain.Should().Be(153103.44827586206896551724141m);
+    }
+
+    [Fact] // negative usableQty (stock already below its floor) must not fabricate a positive Gain
+           // from a negative fillRatio/NoActionRevenue — clamp to 0 instead
+    public void NegativeUsableQty_ClampsToZero_NoFabricatedGain()
+    {
+        var dish = new DishDemand(1, Forecast: 10m, QtyPerServing: 1m, Price: 100_000m);
+        var negative = StockAllocator.Allocate([dish], usableQty: -5m);
+        var zero = StockAllocator.Allocate([dish], usableQty: 0m);
+
+        negative.Gain.Should().Be(0m);
+        negative.Should().BeEquivalentTo(zero);
+    }
+
+    [Fact] // a dish partially served when stock runs out mid-list is NOT a lock candidate;
+           // only the dish that gets literally zero (Lẩu here) qualifies
+    public void PartialServe_OnlyFullyStarvedIsCandidate()
+    {
+        var dishes = new DishDemand[]
+        {
+            new(1, 1m, 0.6m, 180m), // density 300, need 0.6
+            new(2, 1m, 0.6m, 120m), // density 200, need 0.6 — gets partial (0.4) then stock runs out
+            new(3, 1m, 0.6m, 60m),  // density 100, need 0.6 — gets literally 0
+        };
+        var r = StockAllocator.Allocate(dishes, usableQty: 1.0m);
+        r.LockCandidates.Select(c => c.ItemId).Should().BeEquivalentTo([3]);
     }
 }
