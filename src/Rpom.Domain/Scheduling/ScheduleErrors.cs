@@ -33,4 +33,7 @@ public static class ScheduleErrors
 
     public static readonly Error ConcurrencyConflict = Error.Conflict(
         "Schedule.ConcurrencyConflict", "Lịch đã thay đổi, vui lòng tải lại.");
+
+    public static readonly Error DuplicateBatchAssignment = Error.BadRequest(
+        "Schedule.DuplicateBatchAssignment", "Một ô phân công xuất hiện nhiều lần trong cùng một batch.");
 }

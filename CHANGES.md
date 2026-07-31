@@ -785,3 +785,10 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 - **AddCartItem/SendOrder**: chặn component/modifier của set menu **chỉ** khi dòng khoá `AppliesToSetMenu=true`; món cấp cart (kể cả set menu cha bị cascade) vẫn chặn bởi mọi khoá. → set menu vẫn Add Cart/Send Order được với item chỉ bị khoá bán lẻ.
 - Hành vi theo thiết kế: lock item không kèm set menu → set menu dùng bình thường; kèm set menu → component khoá set menu / modifier ẩn option (khoá cả set menu nếu là option cuối của choice category).
 - Test: `LockItemAreaSetMenuScopeTests` (3) — modifier no-option/with-option-not-last/last; toàn bộ Kitchen+SetMenu 59/59 cũ vẫn pass.
+
+## 42. EditScheduleAssignmentsBatch — sửa nhiều slot 1 lần, transactional (2026-07-29)
+- Use case + endpoint mới `EditScheduleAssignmentsBatch` (`PUT api/schedules/{scheduleId}/assignments/batch`, quyền `schedule:manage`) cho luồng FE gom nhiều drag-drop rồi Lưu 1 lần.
+- **All-or-nothing**: 1 `SaveChanges` = 1 transaction → chỉ cần 1 item `expectedVersion` stale là toàn bộ rollback (409 `Schedule.ConcurrencyConflict`, không ghi gì). Guard chặn trước: item trùng (`Schedule.DuplicateBatchAssignment`), assignment không tồn tại/không thuộc schedule (`Schedule.AssignmentNotFound`), schedule deleted/không có (`Schedule.NotFound`), published quá gần giờ (`Schedule.PublishedEditTooLate`).
+- **Cảnh báo tính theo CẢ lô**: build post-batch picture (state DB + mọi edit trong lô) rồi mỗi item tính warning qua `AssignmentConstraintWarnings` → "vượt giờ tuần" cộng dồn đúng (single-slot chỉ thấy DB nên bị thiếu). Warning non-blocking, trả per-item `{ assignmentId, staffAccountId, version, warnings }`.
+- Published + đổi người → raise `ScheduleAssignmentReassignedDomainEvent` per item (email P3); audit per item; bump SCHEDULE 1 lần. Giữ nguyên endpoint single-slot `EditScheduleAssignment`.
+- Test: `ScheduleLifecycleHandlerTests` +4 (apply cả lô; stale version → rollback cả lô; cảnh báo giờ tuần cộng dồn; assignment ngoài schedule) — 28/28 pass.
