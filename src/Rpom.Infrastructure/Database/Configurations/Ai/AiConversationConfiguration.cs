@@ -28,6 +28,7 @@ internal sealed class AiConversationConfiguration : IEntityTypeConfiguration<AiC
         builder.HasOne(x => x.OwnerStaff)
             .WithMany()
             .HasForeignKey(x => x.OwnerStaffId)
+            .IsRequired(false)
             .OnDelete(DeleteBehavior.Restrict);
     }
 }
