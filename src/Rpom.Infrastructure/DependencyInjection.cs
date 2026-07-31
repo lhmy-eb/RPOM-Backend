@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddSingleton<DemoPricingSeeder>();
         services.AddSingleton<DemoStaffSeeder>();
         services.AddSingleton<DemoOperationsSeeder>();
+        services.AddSingleton<DemoInventorySeeder>();
         services.AddSingleton<DemoDataSeeder>();
 
         return services;

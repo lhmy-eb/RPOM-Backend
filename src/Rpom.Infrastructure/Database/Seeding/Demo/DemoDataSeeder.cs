@@ -6,7 +6,7 @@ namespace Rpom.Infrastructure.Database.Seeding.Demo;
 /// <summary>
 ///     Orchestrates all demo seeders in dependency order.
 ///     Called only when Seed:Demo=true.
-///     Order matters: Restaurant → Menu → Pricing → Staff → Operations.
+///     Order matters: Restaurant → Menu → Pricing → Staff → Operations → Inventory.
 /// </summary>
 public sealed class DemoDataSeeder(
     IServiceScopeFactory serviceScopeFactory,
@@ -37,6 +37,10 @@ public sealed class DemoDataSeeder(
         // 5. Operational history (7 days of tickets, invoices, drawers, audit logs)
         var operationsSeeder = scope.ServiceProvider.GetRequiredService<DemoOperationsSeeder>();
         await operationsSeeder.SeedAsync(ct);
+
+        // 6. Inventory: BOM + stock history consistent with the tickets above.
+        var inventorySeeder = scope.ServiceProvider.GetRequiredService<DemoInventorySeeder>();
+        await inventorySeeder.SeedAsync(ct);
 
         logger.LogInformation("Demo data seeding complete.");
     }
