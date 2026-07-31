@@ -13,6 +13,7 @@ public static class GetSchedule
 
     public sealed record Response(
         int Id, DateOnly WeekStartDate, string Status, DateTime? PublishedAt,
+        string GenerationType, int? SourceTemplateId, string? SourceTemplateName,
         IReadOnlyList<Assignment> Assignments);
 
     public sealed record Assignment(
@@ -30,6 +31,10 @@ public static class GetSchedule
                 return Result.Failure<Response>(ScheduleErrors.NotFound);
             }
 
+            string? sourceTemplateName = s.SourceTemplateId is int tplId
+                ? await dbContext.ScheduleTemplates.Where(t => t.Id == tplId).Select(t => t.Name).FirstOrDefaultAsync(ct)
+                : null;
+
             List<Assignment> rows = await (
                 from a in dbContext.ScheduleAssignments
                 join sh in dbContext.Shifts on a.ShiftId equals sh.Id
@@ -43,7 +48,9 @@ public static class GetSchedule
                     a.StaffAccountId, st != null ? st.FullName : null, a.Version))
                 .ToListAsync(ct);
 
-            return Result.Success(new Response(s.Id, s.WeekStartDate, s.Status, s.PublishedAt, rows));
+            return Result.Success(new Response(
+                s.Id, s.WeekStartDate, s.Status, s.PublishedAt,
+                s.GenerationType, s.SourceTemplateId, sourceTemplateName, rows));
         }
     }
 }

@@ -240,14 +240,23 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Assignments.Should().NotBeEmpty();
+        // Generated from a template → carries lineage.
+        result.Value.GenerationType.Should().Be(ScheduleGenerationType.Manual);
+        result.Value.SourceTemplateId.Should().Be(_templateId);
+        string tplName = await _ctx.ScheduleTemplates.Where(t => t.Id == _templateId).Select(t => t.Name).FirstAsync();
+        result.Value.SourceTemplateName.Should().Be(tplName);
     }
 
     [Fact]
     public async Task ListSchedules_ExcludesDeleted()
     {
+        await Gen().Handle(new GenerateSchedule.Command(_templateId, NextMon), CancellationToken.None);
+
         var handler = new ListSchedules.Handler(_ctx);
         var result = await handler.Handle(new ListSchedules.Query(null, null), CancellationToken.None);
         result.IsSuccess.Should().BeTrue();
+        result.Value.Should().OnlyContain(r =>
+            r.GenerationType == ScheduleGenerationType.Manual && r.SourceTemplateId == _templateId);
     }
 
     [Fact]
