@@ -386,11 +386,11 @@ public sealed class DemoMenuSeeder(
         // Raw materials under NGUYEN_VAT_LIEU
         if (catByCode.TryGetValue("NGUYEN_VAT_LIEU", out int nvlId) && uomByCode.TryGetValue("kg", out int kgId))
         {
-            foreach (var (code, name, prepMin) in new[]
+            foreach (var (code, name) in new[]
                      {
-                         ("NVL_THIT_BO", "Thịt bò tươi", 0),
-                         ("NVL_TOM", "Tôm sú tươi", 0),
-                         ("NVL_RAU", "Rau ăn lẩu", 0)
+                         ("NVL_THIT_BO", "Thịt bò tươi"),
+                         ("NVL_TOM", "Tôm sú tươi"),
+                         ("NVL_RAU", "Rau ăn lẩu")
                      })
             {
                 var existing = await db.Items.FirstOrDefaultAsync(x => x.Code == code, ct);
@@ -402,7 +402,8 @@ public sealed class DemoMenuSeeder(
                     Name = name,
                     BaseUomId = kgId,
                     VatPercent = 8m,
-                    PrepMinutes = prepMin, // V1 FIX: raw materials have 0 prep time
+                    // Raw materials never reach the kitchen, so prep time does not apply (R2).
+                    PrepMinutes = null,
                     IsStockable = true,
                     HasRecipe = false,
                     IsActive = true,

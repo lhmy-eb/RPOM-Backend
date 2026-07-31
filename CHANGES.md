@@ -4,6 +4,14 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Seed data: bucket fix, prep-time rule, and rule tests (2026-07-31)
+
+- **Fresh demo seeding no longer crashes.** `DemoOperationsSeeder` picked ticket lines at random without dedup, so one dish could land on a ticket twice and produce two `TicketItemSum` rows in the same bucket — violating `ux_ticket_item_sum_bucket` and aborting startup. With `new Random(42)` the failure was fully reproducible: every fresh `Seed:Demo=true` database died mid-seed. Each ticket now takes distinct items and expresses repetition through quantity, the way `TicketRecomputeService` does.
+- **`PrepMinutes` now matches the business meaning.** It is required (1..600) for sellable items, which reach the KDS and drive late detection, and must be null for raw materials, which never do. `CreateItem`/`UpdateItem` take it as nullable, range-check a supplied value, and enforce presence in the handler based on whether the item's main category descends from `HANG_BAN`. Adds `CategoryCodes`, `ItemCategoryRules`, `ItemErrors.PrepMinutesRequired`.
+- **Seed rules are now tested.** `EssentialSeedRulesTests` (12) and `DemoSeedRulesTests` (34) encode every rule group from the seed separation plan, sharing one Postgres container per class via `IClassFixture`. Seeders bypass FluentValidation, so these are the only thing enforcing the rules.
+
+---
+
 ## 0g. Seed data separation — Essential vs Demo (2026-07-29)
 
 - **Goal:** Split 6 seeders into Essential (always runs) and Demo (gated by `Seed:Demo=true`).

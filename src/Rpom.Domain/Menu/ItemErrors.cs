@@ -24,6 +24,10 @@ public static class ItemErrors
         "Item.CategoriesRequired",
         "Hàng hoá phải thuộc ít nhất 1 nhóm.");
 
+    public static readonly Error PrepMinutesRequired = Error.BadRequest(
+        "Item.PrepMinutesRequired",
+        "Hàng bán phải có thời gian nấu (1-600 phút). Nguyên vật liệu thì để trống.");
+
     public static readonly Error PrimaryCategoryRequired = Error.BadRequest(
         "Item.PrimaryCategoryRequired",
         "Phải chỉ định đúng 1 nhóm chính (primary category).");

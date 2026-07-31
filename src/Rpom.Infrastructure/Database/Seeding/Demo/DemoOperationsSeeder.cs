@@ -213,9 +213,21 @@ public sealed class DemoOperationsSeeder(
             decimal subtotal = 0m;
             var ticketLines = new List<(Item Item, int Qty, decimal Price)>();
 
+            // TicketItemSum is a BUCKET table: its unique index covers
+            // (ticket, item, uom, unit_price, choice_price, discounts, vat, sc). Two lines for the
+            // same dish at the same price collapse into one bucket with the quantities summed —
+            // which is what the real TicketRecomputeService does. Picking the same item twice here
+            // would therefore violate ux_ticket_item_sum_bucket, so each ticket gets DISTINCT items
+            // and expresses repetition through Qty instead.
+            var pickedItemIds = new HashSet<int>();
             for (int i = 0; i < itemCount; i++)
             {
                 var item = itemList[rng.Next(itemList.Count)];
+                if (!pickedItemIds.Add(item.Id))
+                {
+                    continue; // already on this ticket — its quantity already covers the repeat
+                }
+
                 int qty = rng.Next(1, 4);
                 decimal price = item.Code switch
                 {

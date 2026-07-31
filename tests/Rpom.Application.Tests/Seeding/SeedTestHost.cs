@@ -1,0 +1,135 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Rpom.Application.Abstraction.Authentication;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Infrastructure.Authentication;
+using Rpom.Infrastructure.Database;
+using Rpom.Infrastructure.Database.Seeding;
+using Rpom.Infrastructure.Database.Seeding.Demo;
+using Rpom.Infrastructure.Database.Seeding.Essential;
+using Testcontainers.PostgreSql;
+
+namespace Rpom.Application.Tests.Seeding;
+
+/// <summary>
+///     Spins up a real Postgres, migrates it, and runs the seeders through a minimal service
+///     provider — the same way <c>Program.cs</c> does. Seeders resolve their DbContext from an
+///     <see cref="IServiceScopeFactory" />, so a container is required; constructing them by hand
+///     is not possible.
+/// </summary>
+public class SeedTestHost : IAsyncDisposable
+{
+    private readonly PostgreSqlContainer _db =
+        new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
+
+    private ServiceProvider _provider = null!;
+
+    /// <summary>Read-only context for assertions. Separate from the seeders' scoped contexts.</summary>
+    public ApplicationDbContext Db { get; private set; } = null!;
+
+    public async Task StartAsync(bool withDemo)
+    {
+        await _db.StartAsync();
+        string cs = _db.GetConnectionString();
+
+        var services = new ServiceCollection();
+        services.AddLogging(b => b.ClearProviders());
+        services.AddDbContext<ApplicationDbContext>(o => o
+            .UseNpgsql(cs, npgsql => npgsql
+                .MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default)
+                .UseVector())
+            .UseSnakeCaseNamingConvention());
+
+        // The bootstrap Owner is only seeded when a password is supplied (AccessSeeder skips it
+        // otherwise), so give it one — several rules assert that account exists.
+        services.Configure<BootstrapOptions>(o =>
+        {
+            o.OwnerUsername = "owner";
+            o.OwnerPassword = "Bootstrap!123";
+            o.OwnerFullName = "Bootstrap Owner";
+        });
+
+        // AccessSeeder hashes the bootstrap Owner's password through this.
+        services.AddSingleton<IPasswordHasher, PasswordHasher>();
+        services.AddSingleton<IDateTimeProvider, Rpom.Infrastructure.Clock.DateTimeProvider>();
+
+        services.AddScoped<AccessSeeder>();
+        services.AddScoped<SystemLookupSeeder>();
+        services.AddScoped<ConfigValueSeeder>();
+        services.AddScoped<RoundingConfigSeeder>();
+        services.AddScoped<DemoDataSeeder>();
+        // DemoDataSeeder resolves each step from DI, so they all have to be registered.
+        services.AddScoped<DemoRestaurantSeeder>();
+        services.AddScoped<DemoMenuSeeder>();
+        services.AddScoped<DemoPricingSeeder>();
+        services.AddScoped<DemoStaffSeeder>();
+        services.AddScoped<DemoOperationsSeeder>();
+
+        _provider = services.BuildServiceProvider();
+
+        await using (var scope = _provider.CreateAsyncScope())
+        {
+            var ctx = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await ctx.Database.MigrateAsync();
+
+            // ESSENTIAL — mirrors Program.cs order.
+            await scope.ServiceProvider.GetRequiredService<AccessSeeder>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<ConfigValueSeeder>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<RoundingConfigSeeder>().SeedAsync();
+
+            if (withDemo)
+            {
+                await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+            }
+        }
+
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(cs, npgsql => npgsql
+                .MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default)
+                .UseVector())
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        Db = new ApplicationDbContext(options);
+    }
+
+    /// <summary>Re-runs every seeder a second time — used to prove idempotency.</summary>
+    public async Task SeedAgainAsync(bool withDemo)
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AccessSeeder>().SeedAsync();
+        await scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>().SeedAsync();
+        await scope.ServiceProvider.GetRequiredService<ConfigValueSeeder>().SeedAsync();
+        await scope.ServiceProvider.GetRequiredService<RoundingConfigSeeder>().SeedAsync();
+        if (withDemo)
+        {
+            await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Db is not null) await Db.DisposeAsync();
+        if (_provider is not null) await _provider.DisposeAsync();
+        await _db.DisposeAsync();
+    }
+
+}
+
+/// <summary>Shared per test class: essential layer only (Seed:Demo OFF).</summary>
+public sealed class EssentialSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+/// <summary>Shared per test class: essential + demo layers (Seed:Demo ON).</summary>
+public sealed class DemoSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
