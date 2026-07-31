@@ -186,49 +186,7 @@ public sealed class DemoStaffSeeder(IServiceScopeFactory serviceScopeFactory)
             [Roles.Cashier] =
             [
                 Permissions.StaffLogin,
-                Permissions.CashierFloorPlan,
-                Permissions.CashierViewTicket,
-                Permissions.CashierViewMenu,
-                Permissions.TicketOpen,
-                Permissions.TicketTransfer,
-                Permissions.TicketCancel,
-                Permissions.OrderAddItems,
-                Permissions.OrderSendKitchen,
-                Permissions.OrderItemCancelPending,
-                Permissions.OrderItemRefundLine,
-                Permissions.OrderItemMarkDone,
-                Permissions.TicketApplyDiscount,
-                Permissions.CashDrawerOpen,
-                Permissions.CashDrawerClose,
-                Permissions.PaymentCash,
-                Permissions.PaymentQr,
-                Permissions.PrintTrigger,
-                Permissions.PrintConfigManage,
-                Permissions.TicketClose,
-            ],
-            [Roles.OrderStaff] =
-            [
-                Permissions.StaffLogin,
-                Permissions.CashierFloorPlan,
-                Permissions.CashierViewTicket,
-                Permissions.CashierViewMenu,
-                Permissions.TicketOpen,
-                Permissions.TicketTransfer,
-                Permissions.OrderAddItems,
-                Permissions.OrderSendKitchen,
-            ],
-            [Roles.KitchenStaff] =
-            [
-                Permissions.StaffLogin,
-                Permissions.KdsView,
-                Permissions.OrderItemStartCooking,
-                Permissions.OrderItemMarkReady,
-                Permissions.OrderItemMarkDone,
-            ],
-            [Roles.Manager] =
-            [
-                Permissions.StaffLogin,
-                Permissions.MasterDataView,
+                // Floor plan & ticket
                 Permissions.CashierFloorPlan,
                 Permissions.CashierViewTicket,
                 Permissions.CashierViewMenu,
@@ -236,29 +194,176 @@ public sealed class DemoStaffSeeder(IServiceScopeFactory serviceScopeFactory)
                 Permissions.TicketViewDetail,
                 Permissions.TicketTransfer,
                 Permissions.TicketMerge,
+                Permissions.TicketSplit,
                 Permissions.TicketCancel,
+                Permissions.TicketList,
+                Permissions.TicketAuditLog,
+                // Ordering
                 Permissions.OrderAddItems,
                 Permissions.OrderSendKitchen,
                 Permissions.OrderItemCancelPending,
                 Permissions.OrderItemRefundLine,
                 Permissions.OrderItemMarkDone,
+                // Discount
                 Permissions.TicketApplyDiscount,
+                // Cash drawer
+                Permissions.CashDrawerOpen,
+                Permissions.CashDrawerClose,
+                // Payment
+                Permissions.PaymentCash,
+                Permissions.PaymentQr,
+                Permissions.PaymentCancelPending,
+                Permissions.PaymentDeleteRecord,
+                // Cash documents
+                Permissions.CashDocumentView,
+                Permissions.CashDocumentCreateReceive,
+                Permissions.CashDocumentCreatePayment,
+                Permissions.CashDocumentVoid,
+                // Reservation
+                Permissions.ReservationView,
+                Permissions.ReservationCreate,
+                Permissions.ReservationSeat,
+                Permissions.ReservationCancel,
+                // Print
+                Permissions.PrintTrigger,
+                Permissions.PrintConfigManage,
                 Permissions.TicketClose,
+                // E-Invoice
+                Permissions.EInvoiceIssue,
+                Permissions.EInvoiceView,
+                Permissions.EInvoiceUpdateBuyer,
+                Permissions.EInvoicePublish,
+                Permissions.EInvoiceCancel,
+                // Notifications
+                Permissions.NotificationView,
+            ],
+            [Roles.OrderStaff] =
+            [
+                Permissions.StaffLogin,
+                // Floor plan & ticket
+                Permissions.CashierFloorPlan,
+                Permissions.CashierViewTicket,
+                Permissions.CashierViewMenu,
+                Permissions.TicketOpen,
+                Permissions.TicketViewDetail,
+                Permissions.TicketTransfer,
+                Permissions.TicketMerge,
+                Permissions.TicketSplit,
+                Permissions.TicketCancel,
+                Permissions.TicketList,
+                Permissions.TicketAuditLog,
+                // Ordering
+                Permissions.OrderAddItems,
+                Permissions.OrderSendKitchen,
+                Permissions.OrderItemCancelPending,
+                Permissions.OrderItemRefundLine,
+                Permissions.OrderItemMarkDone,
+                // Discount
+                Permissions.TicketApplyDiscount,
+                // Reservation
+                Permissions.ReservationView,
+                Permissions.ReservationCreate,
+                Permissions.ReservationSeat,
+                Permissions.ReservationCancel,
+                // Notifications
+                Permissions.NotificationView,
+                // Schedule
+                Permissions.ScheduleViewOwn,
+                Permissions.SwapRequest,
+            ],
+            [Roles.KitchenStaff] =
+            [
+                Permissions.StaffLogin,
+                // KDS
+                Permissions.KdsView,
+                Permissions.OrderItemStartCooking,
+                Permissions.OrderItemMarkReady,
+                Permissions.OrderItemMarkDone,
+                Permissions.OrderItemProcessReturn,
+                // Item availability toggle
+                Permissions.ItemToggleAvailability,
+                // Notifications
+                Permissions.NotificationView,
+                // Schedule
+                Permissions.ScheduleViewOwn,
+                Permissions.SwapRequest,
+            ],
+            [Roles.Manager] =
+            [
+                Permissions.StaffLogin,
+                // Master data
+                Permissions.MasterDataView,
+                Permissions.MasterDataManage,
+                // Floor plan & ticket
+                Permissions.CashierFloorPlan,
+                Permissions.CashierViewTicket,
+                Permissions.CashierViewMenu,
+                Permissions.TicketOpen,
+                Permissions.TicketViewDetail,
+                Permissions.TicketTransfer,
+                Permissions.TicketMerge,
+                Permissions.TicketSplit,
+                Permissions.TicketCancel,
+                Permissions.TicketList,
+                Permissions.TicketAuditLog,
+                // Ordering
+                Permissions.OrderAddItems,
+                Permissions.OrderSendKitchen,
+                Permissions.OrderItemCancelPending,
+                Permissions.OrderItemRefundLine,
+                Permissions.OrderItemMarkDone,
+                // Discount
+                Permissions.TicketApplyDiscount,
+                // Cash drawer & payment
                 Permissions.CashDrawerOpen,
                 Permissions.CashDrawerClose,
                 Permissions.PaymentCash,
                 Permissions.PaymentQr,
                 Permissions.PaymentCancelPending,
+                Permissions.PaymentDeleteRecord,
+                // Cash documents
+                Permissions.CashDocumentView,
+                Permissions.CashDocumentCreateReceive,
+                Permissions.CashDocumentCreatePayment,
+                Permissions.CashDocumentVoid,
+                // E-Invoice
                 Permissions.EInvoiceIssue,
+                Permissions.EInvoiceView,
+                Permissions.EInvoiceUpdateBuyer,
+                Permissions.EInvoicePublish,
+                Permissions.EInvoiceCancel,
+                // Reservation
                 Permissions.ReservationView,
                 Permissions.ReservationCreate,
                 Permissions.ReservationSeat,
                 Permissions.ReservationCancel,
+                // Reports
                 Permissions.ReportRevenue,
                 Permissions.ReportShift,
                 Permissions.ReportItemConsumption,
                 Permissions.ReportExportExcel,
+                // Config
                 Permissions.ConfigView,
+                Permissions.ConfigManage,
+                Permissions.UpdateRoundingConfig,
+                // Staff account
+                Permissions.StaffAccountManage,
+                Permissions.RoleManage,
+                Permissions.PermissionAssign,
+                Permissions.PageAccessAssign,
+                // Notifications
+                Permissions.NotificationView,
+                // Print
+                Permissions.PrintTrigger,
+                Permissions.PrintConfigManage,
+                Permissions.PrintTemplateManage,
+                // Schedule
+                Permissions.ScheduleTemplateManage,
+                Permissions.ScheduleManage,
+                Permissions.ScheduleView,
+                Permissions.ScheduleViewOwn,
+                Permissions.SwapRequest,
+                Permissions.SwapApprove,
             ],
             // Owner gets the full permission catalog.
             [Roles.Owner] = allPermissions.Select(p => p.Code).ToArray(),
