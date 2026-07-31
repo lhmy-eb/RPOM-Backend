@@ -21,31 +21,44 @@ background worker publishes it to MInvoice, which signs it and obtains the tax-a
 
 ---
 
-## Restoring dev credentials after a database reset
+## MInvoice configuration lives in one un-committed script
 
-The MInvoice username, password and invoice series live **only** in the dev database's
-`config_values` table — `LiveEInvoiceIntegrationTests` reads them from there through
-`ConfigValueService`. `ConfigValueSeeder` deliberately seeds those keys **empty**, so nothing
-secret ever reaches git; the flip side is that dropping and reseeding the dev database wipes them
-with no copy to restore from.
+Every `einvoice.*` key is **tenant-specific or secret**, so `ConfigValueSeeder` writes them all
+**empty** — including `minvoice_base_url` and `ma_dvcs`. Committed code never guesses a tenant
+value: a wrong default is worse than an empty one, because it silently overwrites a correct config
+on the next reseed instead of failing loudly.
 
-Use `scripts/seed-einvoice-dev.sh` to put them back:
+The real values live in exactly one place:
 
-```bash
-cp scripts/einvoice.env.example scripts/einvoice.local.env   # gitignored (*.local.env)
-$EDITOR scripts/einvoice.local.env                            # fill in username / password / series
-./scripts/seed-einvoice-dev.sh
+```
+scripts/einvoice.local.sh     # gitignored via *.local.sh — NEVER commit
 ```
 
-The script UPDATEs the existing rows (it never inserts, and never blanks a key you did not supply),
-prints which keys are populated without echoing the password or API key, and defaults the non-secret
-values to what the seeder already ships (`minvoice_base_url`, `ma_dvcs`). Verify against the live
-tenant with:
-
 ```bash
-RPOM_LIVE_EINVOICE=1 dotnet test tests/Rpom.Application.Tests --filter LiveEInvoiceIntegrationTests
+./scripts/einvoice.local.sh            # load config into the dev database
+./scripts/einvoice.local.sh --show     # print current state, change nothing
+./scripts/einvoice.local.sh --test     # load, then run the live tests
 ```
 
+The script UPSERTs, so it works whether or not the seeder has run, and it reports state without
+echoing the password or API key. `LiveEInvoiceIntegrationTests` reads these values back out of the
+database through `ConfigValueService`, which is why a database reset requires re-running it.
+
+**If the file is missing** (new machine, or `git clean -ffdx` removed it) recreate it with these
+keys — get the values from the team password manager, not from git:
+
+| Key | Kind |
+|---|---|
+| `einvoice.enabled` | `true` / `false` |
+| `einvoice.minvoice_base_url` | `https://<MST>-<tenant>.minvoice.site` (test) or `.minvoice.app` (prod) |
+| `einvoice.username` / `einvoice.password` | MInvoice API account |
+| `einvoice.ma_dvcs` | branch code issued by MInvoice |
+| `einvoice.invoice_series` | cash-register series — 5th character must be `M` |
+| `einvoice.taxlookup_quickmaster_url` | QuickMasterAPI proxy (MInvoice whitelists its IP, not ours) |
+| `einvoice.publish_delay_minutes` / `max_retry` | operational tuning |
+
+⚠️ `git clean -ffdx` deletes gitignored files. Keep a copy in the team password manager — the file
+in the repo is a convenience, not the backup.
 
 ## 2. Key design decisions and rationale
 

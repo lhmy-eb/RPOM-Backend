@@ -4,6 +4,14 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## MInvoice config consolidated into one un-committed script (2026-07-31)
+
+- All `einvoice.*` values now come from a single gitignored `scripts/einvoice.local.sh`, replacing the scattered `einvoice-config.local.sql`, `einvoice-credentials.local.md`, `scripts/seed-einvoice-dev.sh` and `scripts/einvoice.env.example`.
+- `ConfigValueSeeder` no longer seeds tenant values for `minvoice_base_url` and `ma_dvcs`; both shipped **wrong** for the tenant in use (`...-999`, `VP` vs the real `...-998`, `0106026495-998`). Committed code must not guess a tenant — a wrong default silently overwrites a correct config on the next reseed instead of failing loudly. Both are seeded empty now, like the credentials.
+- The script UPSERTs, supports `--show` (read-only) and `--test`, and prints state without echoing the password or API key.
+
+---
+
 ## Seed data: bucket fix, prep-time rule, and rule tests (2026-07-31)
 
 - **Fresh demo seeding no longer crashes.** `DemoOperationsSeeder` picked ticket lines at random without dedup, so one dish could land on a ticket twice and produce two `TicketItemSum` rows in the same bucket — violating `ux_ticket_item_sum_bucket` and aborting startup. With `new Random(42)` the failure was fully reproducible: every fresh `Seed:Demo=true` database died mid-seed. Each ticket now takes distinct items and expresses repetition through quantity, the way `TicketRecomputeService` does.

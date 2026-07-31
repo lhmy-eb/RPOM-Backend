@@ -80,10 +80,10 @@ public sealed class ConfigValueSeeder(
 
             // ----- E-Invoice (MInvoice) -----
             (ConfigCodes.EInvoiceEnabled, "false", ConfigValueType.Bool, "Bật auto-issue hóa đơn điện tử khi đóng bill"),
-            (ConfigCodes.EInvoiceMInvoiceBaseUrl, "https://0106026495-999.minvoice.site", ConfigValueType.Text, "Host MInvoice (test tenant)"),
+            (ConfigCodes.EInvoiceMInvoiceBaseUrl, "", ConfigValueType.Text, "Host MInvoice — tenant-specific, loaded by scripts/einvoice.local.sh"),
             (ConfigCodes.EInvoiceUsername, "", ConfigValueType.Text, "Tài khoản API MInvoice"),
             (ConfigCodes.EInvoicePassword, "", ConfigValueType.Text, "Mật khẩu API MInvoice"),
-            (ConfigCodes.EInvoiceMaDvcs, "VP", ConfigValueType.Text, "Mã đơn vị cơ sở MInvoice"),
+            (ConfigCodes.EInvoiceMaDvcs, "", ConfigValueType.Text, "Mã đơn vị cơ sở MInvoice — tenant-specific, loaded by scripts/einvoice.local.sh"),
             (ConfigCodes.EInvoiceSeries, "", ConfigValueType.Text, "Ký hiệu hóa đơn máy tính tiền (vd 1C25MYY)"),
             (ConfigCodes.EInvoicePaymentMethodName, "TM/CK", ConfigValueType.Text, "Hình thức thanh toán mặc định trên hóa đơn"),
             (ConfigCodes.EInvoicePublishDelayMinutes, "5", ConfigValueType.Number, "Số phút chờ sau khi đóng bill rồi mới phát hành (grace window)"),

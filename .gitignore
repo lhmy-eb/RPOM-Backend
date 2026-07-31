@@ -488,5 +488,6 @@ $RECYCLE.BIN/
 *.secrets.md
 *.local.sql
 
-# Local-only secrets for scripts/seed-einvoice-dev.sh
+# Local-only secrets (MInvoice credentials, dev config loaders). Never commit these.
 *.local.env
+*.local.sh
