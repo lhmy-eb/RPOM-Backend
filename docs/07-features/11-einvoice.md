@@ -21,6 +21,32 @@ background worker publishes it to MInvoice, which signs it and obtains the tax-a
 
 ---
 
+## Restoring dev credentials after a database reset
+
+The MInvoice username, password and invoice series live **only** in the dev database's
+`config_values` table — `LiveEInvoiceIntegrationTests` reads them from there through
+`ConfigValueService`. `ConfigValueSeeder` deliberately seeds those keys **empty**, so nothing
+secret ever reaches git; the flip side is that dropping and reseeding the dev database wipes them
+with no copy to restore from.
+
+Use `scripts/seed-einvoice-dev.sh` to put them back:
+
+```bash
+cp scripts/einvoice.env.example scripts/einvoice.local.env   # gitignored (*.local.env)
+$EDITOR scripts/einvoice.local.env                            # fill in username / password / series
+./scripts/seed-einvoice-dev.sh
+```
+
+The script UPDATEs the existing rows (it never inserts, and never blanks a key you did not supply),
+prints which keys are populated without echoing the password or API key, and defaults the non-secret
+values to what the seeder already ships (`minvoice_base_url`, `ma_dvcs`). Verify against the live
+tenant with:
+
+```bash
+RPOM_LIVE_EINVOICE=1 dotnet test tests/Rpom.Application.Tests --filter LiveEInvoiceIntegrationTests
+```
+
+
 ## 2. Key design decisions and rationale
 
 | Decision | What we chose | Why (rationale) |

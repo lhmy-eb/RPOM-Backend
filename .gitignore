@@ -487,3 +487,6 @@ $RECYCLE.BIN/
 *.local.md
 *.secrets.md
 *.local.sql
+
+# Local-only secrets for scripts/seed-einvoice-dev.sh
+*.local.env
