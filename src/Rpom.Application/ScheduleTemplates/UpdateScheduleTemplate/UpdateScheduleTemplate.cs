@@ -18,6 +18,7 @@ public static class UpdateScheduleTemplate
         int Id,
         string Name,
         string? Description,
+        bool IsActive,
         IReadOnlyList<Line> Lines) : ICommand<Response>;
 
     public sealed record Line(byte DayOfWeek, int ShiftId, int RoleId, int RequiredCount);
@@ -80,6 +81,7 @@ public static class UpdateScheduleTemplate
 
             entity.Name = request.Name.Trim();
             entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+            entity.IsActive = request.IsActive;
             entity.UpdatedAt = now;
 
             // Replace the whole line set; cascade delete removes the orphaned rows.

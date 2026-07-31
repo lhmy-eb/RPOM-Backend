@@ -7,7 +7,7 @@ Branch: `feature/cashier-pricing`
 ## MInvoice config consolidated into one un-committed script (2026-07-31)
 
 - All `einvoice.*` values now come from a single gitignored `scripts/einvoice.local.sh`, replacing the scattered `einvoice-config.local.sql`, `einvoice-credentials.local.md`, `scripts/seed-einvoice-dev.sh` and `scripts/einvoice.env.example`.
-- `ConfigValueSeeder` no longer seeds tenant values for `minvoice_base_url` and `ma_dvcs`; both shipped **wrong** for the tenant in use (`...-999`, `VP` vs the real `...-998`, `0106026495-998`). Committed code must not guess a tenant — a wrong default silently overwrites a correct config on the next reseed instead of failing loudly. Both are seeded empty now, like the credentials.
+- `ConfigValueSeeder` no longer seeds tenant values for `minvoice_base_url` and `ma_dvcs`; both shipped **wrong** for the tenant actually in use. Committed code must not guess a tenant — a wrong default silently overwrites a correct config on the next reseed instead of failing loudly. Both are seeded empty now, like the credentials.
 - The script UPSERTs, supports `--show` (read-only) and `--test`, and prints state without echoing the password or API key.
 
 ---
