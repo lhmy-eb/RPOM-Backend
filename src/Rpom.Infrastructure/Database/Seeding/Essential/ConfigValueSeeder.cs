@@ -112,7 +112,15 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.EmailSmtpPassword, "", ConfigValueType.Text, "SMTP password"),
             (ConfigCodes.EmailEnableSsl, "true", ConfigValueType.Bool, "Bật SSL/TLS cho SMTP"),
             (ConfigCodes.EmailFromAddress, "no-reply@rpom.local", ConfigValueType.Text, "Địa chỉ gửi"),
-            (ConfigCodes.EmailFromName, "RPOM", ConfigValueType.Text, "Tên hiển thị người gửi")
+            (ConfigCodes.EmailFromName, "RPOM", ConfigValueType.Text, "Tên hiển thị người gửi"),
+
+            // ----- AI lock suggestion -----
+            (ConfigCodes.AiLockSuggestionEnabled, "true", ConfigValueType.Bool, "Bật/tắt gợi ý khoá món bằng AI"),
+            (ConfigCodes.AiLockSuggestionIntervalMinutes, "15", ConfigValueType.Number, "Chu kỳ chạy pipeline (phút); demo có thể hạ xuống 1"),
+            (ConfigCodes.AiLockSuggestionMinGainAmount, "100000", ConfigValueType.Number, "Cổng 2: chênh lệch doanh thu tối thiểu (VND) mới gọi LLM"),
+            (ConfigCodes.AiLockSuggestionSupersedePercent, "25", ConfigValueType.Number, "Ngưỡng %, thay gợi ý đang treo khi gain đổi vượt mức này"),
+            (ConfigCodes.AiLockSuggestionSafetyRatio, "0.8", ConfigValueType.Number, "Van an toàn: cờ cảnh báo khi gain LLM < tỉ lệ này × gain OR"),
+            (ConfigCodes.AiLockSuggestionLastRunAt, "", ConfigValueType.Text, "Trạng thái: lần chạy pipeline gần nhất (job tự ghi)")
 };
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();

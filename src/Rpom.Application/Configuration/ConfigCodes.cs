@@ -92,4 +92,12 @@ public static class ConfigCodes
     public const string EmailEnableSsl = "email.enable_ssl";
     public const string EmailFromAddress = "email.from_address";
     public const string EmailFromName = "email.from_name";
+
+    // ----- AI lock suggestion -----
+    public const string AiLockSuggestionEnabled = "ai_lock_suggestion.enabled";
+    public const string AiLockSuggestionIntervalMinutes = "ai_lock_suggestion.check_interval_minutes";
+    public const string AiLockSuggestionMinGainAmount = "ai_lock_suggestion.min_gain_amount";
+    public const string AiLockSuggestionSupersedePercent = "ai_lock_suggestion.supersede_change_percent";
+    public const string AiLockSuggestionSafetyRatio = "ai_lock_suggestion.safety_ratio";
+    public const string AiLockSuggestionLastRunAt = "ai_lock_suggestion.last_run_at";
 }
