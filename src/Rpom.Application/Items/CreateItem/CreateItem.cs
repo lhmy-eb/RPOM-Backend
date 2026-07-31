@@ -27,7 +27,7 @@ public static class CreateItem
         bool HasRecipe,
         decimal? LowStockThreshold,
         int? KitchenStationId,
-        int PrepMinutes,
+        int? PrepMinutes,
         bool IsActive,
         IReadOnlyList<CategoryInput> Categories) : ICommand<Response>;
 
@@ -48,7 +48,7 @@ public static class CreateItem
         decimal? LowStockThreshold,
         int? KitchenStationId,
         string? KitchenStationName,
-        int PrepMinutes,
+        int? PrepMinutes,
         bool IsActive,
         IReadOnlyList<CategoryAssignment> Categories,
         DateTime CreatedAt,
@@ -65,7 +65,13 @@ public static class CreateItem
             RuleFor(x => x.BaseUomId).GreaterThan(0);
             RuleFor(x => x.VatPercent).InclusiveBetween(0m, 100m);
             RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0m).When(x => x.LowStockThreshold.HasValue);
-            RuleFor(x => x.PrepMinutes).InclusiveBetween(1, 600).WithMessage("Thời gian nấu (phút) phải từ 1 đến 600.");
+            // Sellable items must have a prep time; raw materials must not. Which one this is
+            // depends on the category root, so the handler enforces presence — here we only
+            // range-check a supplied value.
+            RuleFor(x => x.PrepMinutes)
+                .InclusiveBetween(1, 600)
+                .When(x => x.PrepMinutes.HasValue)
+                .WithMessage("Thời gian nấu (phút) phải từ 1 đến 600.");
             RuleFor(x => x.Categories).NotEmpty().WithMessage("Hàng hoá phải thuộc ít nhất 1 nhóm.");
             RuleFor(x => x.Categories).Must(cs => cs.Count(c => c.IsMain) == 1)
                 .WithMessage("Phải chỉ định đúng 1 nhóm chính (IsMain).");
@@ -116,11 +122,22 @@ public static class CreateItem
             var categoryIds = request.Categories.Select(c => c.CategoryId).Distinct().ToList();
             var cats = await dbContext.Categories
                 .Where(c => categoryIds.Contains(c.Id))
-                .Select(c => new { c.Id, c.Name })
+                .Select(c => new { c.Id, c.Name, c.Path })
                 .ToListAsync(ct);
             if (cats.Count != categoryIds.Count)
             {
                 return Result.Failure<Response>(ItemErrors.CategoryNotFound);
+            }
+
+            // A sellable item reaches the kitchen, so it needs a prep time; a raw material never
+            // does. Sellability is decided by which root the MAIN category descends from.
+            int mainCategoryId = request.Categories.First(c => c.IsMain).CategoryId;
+            string mainPath = cats.First(c => c.Id == mainCategoryId).Path;
+            bool isSellable = await ItemCategoryRules.IsUnderRootAsync(
+                dbContext, mainPath, CategoryCodes.HangBan, ct);
+            if (isSellable && request.PrepMinutes is null)
+            {
+                return Result.Failure<Response>(ItemErrors.PrepMinutesRequired);
             }
 
             int staffId = currentStaff.StaffAccountId;

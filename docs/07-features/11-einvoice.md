@@ -21,6 +21,45 @@ background worker publishes it to MInvoice, which signs it and obtains the tax-a
 
 ---
 
+## MInvoice configuration lives in one un-committed script
+
+Every `einvoice.*` key is **tenant-specific or secret**, so `ConfigValueSeeder` writes them all
+**empty** — including `minvoice_base_url` and `ma_dvcs`. Committed code never guesses a tenant
+value: a wrong default is worse than an empty one, because it silently overwrites a correct config
+on the next reseed instead of failing loudly.
+
+The real values live in exactly one place:
+
+```
+scripts/einvoice.local.sh     # gitignored via *.local.sh — NEVER commit
+```
+
+```bash
+./scripts/einvoice.local.sh            # load config into the dev database
+./scripts/einvoice.local.sh --show     # print current state, change nothing
+./scripts/einvoice.local.sh --test     # load, then run the live tests
+```
+
+The script UPSERTs, so it works whether or not the seeder has run, and it reports state without
+echoing the password or API key. `LiveEInvoiceIntegrationTests` reads these values back out of the
+database through `ConfigValueService`, which is why a database reset requires re-running it.
+
+**If the file is missing** (new machine, or `git clean -ffdx` removed it) recreate it with these
+keys — get the values from the team password manager, not from git:
+
+| Key | Kind |
+|---|---|
+| `einvoice.enabled` | `true` / `false` |
+| `einvoice.minvoice_base_url` | `https://<MST>-<tenant>.minvoice.site` (test) or `.minvoice.app` (prod) |
+| `einvoice.username` / `einvoice.password` | MInvoice API account |
+| `einvoice.ma_dvcs` | branch code issued by MInvoice |
+| `einvoice.invoice_series` | cash-register series — 5th character must be `M` |
+| `einvoice.taxlookup_quickmaster_url` | QuickMasterAPI proxy (MInvoice whitelists its IP, not ours) |
+| `einvoice.publish_delay_minutes` / `max_retry` | operational tuning |
+
+⚠️ `git clean -ffdx` deletes gitignored files. Keep a copy in the team password manager — the file
+in the repo is a convenience, not the backup.
+
 ## 2. Key design decisions and rationale
 
 | Decision | What we chose | Why (rationale) |

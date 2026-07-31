@@ -31,6 +31,8 @@ using Rpom.Infrastructure.Clock;
 using Rpom.Infrastructure.Configuration;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Database.Seeding;
+using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Database.Seeding.Demo;
 using Rpom.Infrastructure.Outbox;
 using Rpom.Infrastructure.Pricing;
 using Rpom.Infrastructure.Export;
@@ -88,12 +90,22 @@ public static class DependencyInjection
     private static IServiceCollection AddSeeding(this IServiceCollection services, IConfiguration configuration)
     {
         services.Configure<BootstrapOptions>(configuration.GetSection(BootstrapOptions.SectionName));
+        services.Configure<SeedOptions>(configuration.GetSection(SeedOptions.SectionName));
+
+        // Essential — always seeded
         services.AddSingleton<AccessSeeder>();
-        services.AddSingleton<LookupSeeder>();
-        services.AddSingleton<CashierDemoSeeder>();
-        services.AddSingleton<ReportDemoSeeder>();
+        services.AddSingleton<SystemLookupSeeder>();
         services.AddSingleton<ConfigValueSeeder>();
         services.AddSingleton<RoundingConfigSeeder>();
+
+        // Demo — only when Seed:Demo=true
+        services.AddSingleton<DemoRestaurantSeeder>();
+        services.AddSingleton<DemoMenuSeeder>();
+        services.AddSingleton<DemoPricingSeeder>();
+        services.AddSingleton<DemoStaffSeeder>();
+        services.AddSingleton<DemoOperationsSeeder>();
+        services.AddSingleton<DemoDataSeeder>();
+
         return services;
     }
 

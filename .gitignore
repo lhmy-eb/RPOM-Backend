@@ -487,3 +487,7 @@ $RECYCLE.BIN/
 *.local.md
 *.secrets.md
 *.local.sql
+
+# Local-only secrets (MInvoice credentials, dev config loaders). Never commit these.
+*.local.env
+*.local.sh

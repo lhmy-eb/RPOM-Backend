@@ -4,7 +4,10 @@ using Rpom.Api.Extensions;
 using Rpom.Api.Middleware;
 using Rpom.Application;
 using Rpom.Infrastructure;
+using Microsoft.Extensions.Options;
 using Rpom.Infrastructure.Database.Seeding;
+using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Database.Seeding.Demo;
 using Serilog;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -46,27 +49,28 @@ if (app.Environment.IsDevelopment())
 
 app.ApplyMigrations();
 
-// Seed Access aggregate (PermissionGroups, Permissions, Roles, bootstrap Owner).
-// Idempotent — safe to run on every startup.
+// Seed essential data — always runs (access catalog, system lookups, config, rounding).
 await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
 {
     AccessSeeder accessSeeder = scope.ServiceProvider.GetRequiredService<AccessSeeder>();
     await accessSeeder.SeedAsync();
 
-    LookupSeeder lookupSeeder = scope.ServiceProvider.GetRequiredService<LookupSeeder>();
-    await lookupSeeder.SeedAsync();
+    SystemLookupSeeder systemLookupSeeder = scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>();
+    await systemLookupSeeder.SeedAsync();
 
     ConfigValueSeeder configSeeder = scope.ServiceProvider.GetRequiredService<ConfigValueSeeder>();
     await configSeeder.SeedAsync();
 
     RoundingConfigSeeder roundingConfigSeeder = scope.ServiceProvider.GetRequiredService<RoundingConfigSeeder>();
     await roundingConfigSeeder.SeedAsync();
+}
 
-    CashierDemoSeeder cashierDemoSeeder = scope.ServiceProvider.GetRequiredService<CashierDemoSeeder>();
-    await cashierDemoSeeder.SeedAsync();
-
-    ReportDemoSeeder reportDemoSeeder = scope.ServiceProvider.GetRequiredService<ReportDemoSeeder>();
-    await reportDemoSeeder.SeedAsync();
+// Seed demo data — only when Seed:Demo=true.
+SeedOptions seedOptions = app.Services.GetRequiredService<IOptions<SeedOptions>>().Value;
+if (seedOptions.Demo)
+{
+    DemoDataSeeder demoDataSeeder = app.Services.GetRequiredService<DemoDataSeeder>();
+    await demoDataSeeder.SeedAsync();
 }
 
 app.UseCors();

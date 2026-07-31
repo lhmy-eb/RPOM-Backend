@@ -4,6 +4,67 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## MInvoice config consolidated into one un-committed script (2026-07-31)
+
+- All `einvoice.*` values now come from a single gitignored `scripts/einvoice.local.sh`, replacing the scattered `einvoice-config.local.sql`, `einvoice-credentials.local.md`, `scripts/seed-einvoice-dev.sh` and `scripts/einvoice.env.example`.
+- `ConfigValueSeeder` no longer seeds tenant values for `minvoice_base_url` and `ma_dvcs`; both shipped **wrong** for the tenant actually in use. Committed code must not guess a tenant — a wrong default silently overwrites a correct config on the next reseed instead of failing loudly. Both are seeded empty now, like the credentials.
+- The script UPSERTs, supports `--show` (read-only) and `--test`, and prints state without echoing the password or API key.
+
+---
+
+## Seed data: bucket fix, prep-time rule, and rule tests (2026-07-31)
+
+- **Fresh demo seeding no longer crashes.** `DemoOperationsSeeder` picked ticket lines at random without dedup, so one dish could land on a ticket twice and produce two `TicketItemSum` rows in the same bucket — violating `ux_ticket_item_sum_bucket` and aborting startup. With `new Random(42)` the failure was fully reproducible: every fresh `Seed:Demo=true` database died mid-seed. Each ticket now takes distinct items and expresses repetition through quantity, the way `TicketRecomputeService` does.
+- **`PrepMinutes` now matches the business meaning.** It is required (1..600) for sellable items, which reach the KDS and drive late detection, and must be null for raw materials, which never do. `CreateItem`/`UpdateItem` take it as nullable, range-check a supplied value, and enforce presence in the handler based on whether the item's main category descends from `HANG_BAN`. Adds `CategoryCodes`, `ItemCategoryRules`, `ItemErrors.PrepMinutesRequired`.
+- **Seed rules are now tested.** `EssentialSeedRulesTests` (12) and `DemoSeedRulesTests` (34) encode every rule group from the seed separation plan, sharing one Postgres container per class via `IClassFixture`. Seeders bypass FluentValidation, so these are the only thing enforcing the rules.
+
+---
+
+## 0g. Seed data separation — Essential vs Demo (2026-07-29)
+
+- **Goal:** Split 6 seeders into Essential (always runs) and Demo (gated by `Seed:Demo=true`).
+- **Deleted:** `LookupSeeder.cs`, `CashierDemoSeeder.cs`, `ReportDemoSeeder.cs` — content migrated to new seeders.
+- **New files:**
+  - `Seeding/SeedOptions.cs` — `{ bool Demo }` bound from `Seed` config section.
+  - `Seeding/Essential/AccessSeeder.cs` — moved (namespace change).
+  - `Seeding/Essential/SystemLookupSeeder.cs` — PaymentMethods, Denominations, DocumentTypes.
+  - `Seeding/Essential/ConfigValueSeeder.cs` — moved.
+  - `Seeding/Essential/RoundingConfigSeeder.cs` — moved.
+  - `Seeding/Demo/DemoDataSeeder.cs` — orchestrator, calls Demo seeders in dependency order.
+  - `Seeding/Demo/DemoRestaurantSeeder.cs` — Counters, Areas, Tables, KitchenStations, Shifts, Uoms, CancellationReasons.
+  - `Seeding/Demo/DemoMenuSeeder.cs` — Categories, Items, ItemCategories, UoMConversions, Choice*, SetMenu*, AreaMenuCategories.
+  - `Seeding/Demo/DemoPricingSeeder.cs` — PriceTables, Variants, Entries, DiscountPolicies.
+  - `Seeding/Demo/DemoStaffSeeder.cs` — StaffAccounts + permissions + page access.
+  - `Seeding/Demo/DemoOperationsSeeder.cs` — 7 days of tickets/invoices/drawers/audit.
+- **Pre-existing violations fixed:**
+  - V1: All 299 items now have realistic `PrepMinutes` (drinks 1-3, mains 10-25, etc.).
+  - V2: Every item has exactly one `IsMain=true` category.
+  - V3: Shifts trimmed to 3 non-overlapping (MORN/AFTER/NIGHT); CA_SANG/CA_CHIEU dropped.
+- **Config:** `Seed__Demo=true` in `compose.yaml` for local dev. `appsettings.json` defaults to `false`.
+- **Ownership rule:** every table seeded by exactly one seeder. No two seeders write the same table.
+- **Tests:** 504/504 pass (0 failures).
+
+---
+
+## 0f. Report demo seed fixes (2026-07-28)
+
+- **File**: `src/Rpom.Infrastructure/Database/Seeding/ReportDemoSeeder.cs`
+- **Malformed category Path** — categories were written as `"1"`, `"2"`… instead of the `"<parentPath><id>;"` convention, and had no parent. Because `GetMenu` resolves an area's menu by Path prefix, `"1;3;".StartsWith("1")` matched, so any area mapped to them resolved to the ENTIRE catalog. They are now proper children of the `HANG_BAN` root with well-formed paths.
+- **Areas had no menu** — this seeder never wrote `AreaMenuCategory`, so its 4 areas returned 0 items and those tables could not be ordered from (CashierDemoSeeder maps only its own areas; it runs first, before these exist). Areas now map to the sellable root explicitly, so the subtree resolves by design rather than by accidental prefix match.
+- **Misleading comment** — the placeholder password hash was annotated `// "123"`, implying these accounts could log in; they cannot. Comment now states they are report-data fixtures and points to CashierDemoSeeder for real demo logins.
+- Verified by dropping and reseeding: all 6 areas resolve 288 items, report data intact (74 tickets/invoices), 104 related tests pass.
+
+---
+
+## 0e. Managers lookup for accountability picker (2026-07-28)
+
+- **Files**: `src/Rpom.Application/Lookups/GetManagers/GetManagers.cs`, `src/Rpom.Api/Endpoints/System/Lookups/GetManagersEndpoint.cs`
+- `GET /api/lookups/managers` (any authenticated) → active + unlocked Owner/Manager accounts as `{ id, fullName, roleCode }`. Deliberately minimal — no username/contact, since every logged-in cashier can read it.
+- Purpose: let the cashier NAME the manager accountable for a sensitive action (`CancelTicket.managerStaffId`). It is **not** an authorization check; `ListStaffAccounts` stays behind `staff_account:manage`.
+- Same predicate as `CancelTicket`'s manager validation, so every option offered is one the handler accepts.
+
+---
+
 ## 0d. Custom-role CRUD (2026-07-20)
 
 - **Files**: `src/Rpom.Application/Access/{CreateRole,UpdateRole,DeleteRole}/`, endpoints under `src/Rpom.Api/Endpoints/System/Access/`, `src/Rpom.Domain/Access/RoleErrors.cs`; `ListRoles` response gains `Description`.

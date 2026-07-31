@@ -353,7 +353,7 @@ tests/
 
 ## 19. Git Workflow
 
-- **Branch**: feature branch per use case nhỏ, hoặc per feature lớn cho phase nhiều use case.
+- **Branch**: làm việc trên **nhánh `Long`** duy nhất (tách từ `origin/main`). KHÔNG tạo feature branch riêng cho từng use case / feature nữa — chốt 2026-07-28. Hết một mảng việc thì merge `Long` vào `main` qua PR, rồi sync `Long` lại từ `origin/main`.
 - **Commit message** — author `tuyetlangsa <longheo242@gmail.com>`, KHÔNG Co-Authored-By Claude line:
   - Title: ≤ 70 chars, imperative.
   - Body: max 3-5 bullets, focus "why" hơn "what".

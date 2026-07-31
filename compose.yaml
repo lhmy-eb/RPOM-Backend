@@ -45,6 +45,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Database: Host=postgres;Database=rpom;Username=postgres;Password=postgres
+      Seed__Demo: "true"
       Serilog__WriteTo__1__Args__serverUrl: http://seq:5341
     ports:
       - "5080:8080"  # host:container — port 5000 trên macOS thường bị AirPlay Receiver chiếm
