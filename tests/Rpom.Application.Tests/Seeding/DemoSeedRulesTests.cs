@@ -532,7 +532,9 @@ public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<
             .Select(b => new { b.Quantity, b.UomId, MatStockable = b.MaterialItem.IsStockable, MatBase = b.MaterialItem.BaseUomId })
             .ToListAsync();
         rows.Should().NotBeEmpty();
-        rows.Should().OnlyContain(r => r.Quantity > 0m && r.MatStockable && r.UomId == r.MatBase);
+        rows.Should().OnlyContain(r => r.Quantity > 0m, "BOM quantity must be positive");
+        rows.Should().OnlyContain(r => r.MatStockable, "BOM references only stockable materials");
+        rows.Should().OnlyContain(r => r.UomId == r.MatBase, "BOM must use material's base UOM");
     }
 
     [Fact] // ItemStock must equal the movement ledger's last balance — it is DERIVED
@@ -564,6 +566,7 @@ public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<
             .Join(_host.Db.Items, s => s.ItemId, i => i.Id,
                 (s, i) => new { i.Code, s.CurrentQty, Floor = i.LowStockThreshold ?? 0m })
             .ToListAsync();
+        rows.Should().NotBeEmpty();
         rows.Should().OnlyContain(r => r.CurrentQty >= r.Floor);
     }
 
