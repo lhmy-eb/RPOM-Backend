@@ -4,6 +4,17 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## AI lock suggestion — OR pipeline shipped, LLM advisor stubbed (2026-08-01)
+
+- New OR→LLM pipeline (`RunLockSuggestionPipeline`, Quartz every 60s + `POST /api/erp/ai-lock-suggestions/run-now`): forecasts per-dish demand from `TicketItemSums`, detects ingredient scarcity, runs a fractional-knapsack allocation, and gates on enabled/dedup-supersede/min-gain before ever waking an LLM.
+- KDS review flow (`GET .../lock-suggestions/pending`, `POST .../approve`, `POST .../reject`) locks approved lines through the existing `LockItemArea` command — never a direct table write; an already ingredient-locked dish counts as success, not failure.
+- `ILockSuggestionAdvisor` is registered as `NullLockSuggestionAdvisor` (returns null = "chưa qua AI") — no LLM provider is wired up yet, so every suggestion ships as pure-OR with `LlmVerdict = null`.
+- Data model: `LockSuggestion` / `LockSuggestionIngredient` / `LockSuggestionItem` + reused `AiRestaurantContext`/`AiConversation` trace tables — no separate benchmark table; `InOrRecommendation`/`InLlmRecommendation` per line are the benchmark.
+- The six `ai_lock_suggestion.*` config codes are defined but not yet seeded, so the feature is disabled out of the box until those rows are added.
+- 46 new tests across engine units (22), pipeline gates (11), approve/reject (6), and context/trace (7).
+
+---
+
 ## Assignable-roles endpoint (2026-07-31)
 
 - `GET /api/access/roles/assignable` (`staff_account:manage`) returns active roles **without** `MANAGER` and `ADMIN_VENDOR`, for role pickers on staff-account screens. Custom roles are included, so a new role becomes assignable with no code change.
