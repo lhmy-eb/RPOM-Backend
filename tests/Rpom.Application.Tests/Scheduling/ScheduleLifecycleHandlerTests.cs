@@ -10,6 +10,7 @@ using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
 using Rpom.Application.Schedules.EditScheduleAssignment;
+using Rpom.Application.Schedules.EditScheduleAssignmentsBatch;
 using Rpom.Application.Schedules.DuplicateSchedule;
 using Rpom.Application.Schedules.GenerateSchedule;
 using Rpom.Application.Schedules.GetMySchedule;
@@ -239,14 +240,23 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Assignments.Should().NotBeEmpty();
+        // Generated from a template → carries lineage.
+        result.Value.GenerationType.Should().Be(ScheduleGenerationType.Manual);
+        result.Value.SourceTemplateId.Should().Be(_templateId);
+        string tplName = await _ctx.ScheduleTemplates.Where(t => t.Id == _templateId).Select(t => t.Name).FirstAsync();
+        result.Value.SourceTemplateName.Should().Be(tplName);
     }
 
     [Fact]
     public async Task ListSchedules_ExcludesDeleted()
     {
+        await Gen().Handle(new GenerateSchedule.Command(_templateId, NextMon), CancellationToken.None);
+
         var handler = new ListSchedules.Handler(_ctx);
         var result = await handler.Handle(new ListSchedules.Query(null, null), CancellationToken.None);
         result.IsSuccess.Should().BeTrue();
+        result.Value.Should().OnlyContain(r =>
+            r.GenerationType == ScheduleGenerationType.Manual && r.SourceTemplateId == _templateId);
     }
 
     [Fact]
@@ -379,6 +389,106 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         var result = await handler.Handle(new GetMySchedule.Query(null), CancellationToken.None);
 
         result.Value.Should().ContainSingle().Which.Status.Should().Be(GetMySchedule.Statuses.UpcomingPendingSwap);
+    }
+
+    // ---------- Batch edit (transactional all-or-nothing) ----------
+
+    /// <summary>Draft schedule with two empty cashier slots (Mon + Wed); returns their assignment ids.</summary>
+    private async Task<(int MonId, int WedId)> SeedTwoEmptyCashierSlotsAsync()
+    {
+        var now = DateTime.UtcNow;
+        var schedule = new Schedule
+        {
+            WeekStartDate = NextMon, Status = ScheduleStatus.Draft, GenerationType = ScheduleGenerationType.Manual,
+            CreatedAt = now, UpdatedAt = now,
+            Assignments =
+            {
+                new ScheduleAssignment { WorkDate = NextMon, ShiftId = _shiftMorningId, RoleId = _cashierRoleId, StaffAccountId = null, CreatedAt = now, UpdatedAt = now },
+                new ScheduleAssignment { WorkDate = NextMon.AddDays(2), ShiftId = _shiftMorningId, RoleId = _cashierRoleId, StaffAccountId = null, CreatedAt = now, UpdatedAt = now }
+            }
+        };
+        _ctx.Schedules.Add(schedule);
+        await _ctx.SaveChangesAsync();
+        var slots = schedule.Assignments.OrderBy(a => a.WorkDate).ToList();
+        return (slots[0].Id, slots[1].Id);
+    }
+
+    private EditScheduleAssignmentsBatch.Handler Batch() =>
+        new(_ctx, StaffAs(_cashierStaffId), Clock(), Version(), ConfigPolicy());
+
+    private EditScheduleAssignmentsBatch.Handler Batch(int maxHours) =>
+        new(_ctx, StaffAs(_cashierStaffId), Clock(), Version(), ConfigPolicy(maxHours));
+
+    [Fact]
+    public async Task Batch_AppliesAllEdits()
+    {
+        var (monId, wedId) = await SeedTwoEmptyCashierSlotsAsync();
+        int v = 0; // fresh draft assignments start at version 0
+
+        var res = await Batch().Handle(new EditScheduleAssignmentsBatch.Command(
+            await _ctx.Schedules.Where(s => s.Assignments.Any(a => a.Id == monId)).Select(s => s.Id).FirstAsync(),
+            new[]
+            {
+                new EditScheduleAssignmentsBatch.Item(monId, _cashierStaffId, v),
+                new EditScheduleAssignmentsBatch.Item(wedId, _cashierStaffId, v)
+            }), CancellationToken.None);
+
+        res.IsSuccess.Should().BeTrue();
+        res.Value.Results.Should().HaveCount(2);
+        (await _ctx.ScheduleAssignments.Where(a => a.Id == monId || a.Id == wedId)
+            .AllAsync(a => a.StaffAccountId == _cashierStaffId)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Batch_StaleVersionOnOne_RollsBackWhole()
+    {
+        var (monId, wedId) = await SeedTwoEmptyCashierSlotsAsync();
+        int scheduleId = await _ctx.Schedules.Where(s => s.Assignments.Any(a => a.Id == monId)).Select(s => s.Id).FirstAsync();
+
+        var res = await Batch().Handle(new EditScheduleAssignmentsBatch.Command(scheduleId, new[]
+        {
+            new EditScheduleAssignmentsBatch.Item(monId, _cashierStaffId, 0),
+            new EditScheduleAssignmentsBatch.Item(wedId, _cashierStaffId, 999) // stale
+        }), CancellationToken.None);
+
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("Schedule.ConcurrencyConflict");
+        // Nothing persisted — Mon slot must still be empty in the DB (AsNoTracking bypasses the dirty tracked entity).
+        (await _ctx.ScheduleAssignments.AsNoTracking().FirstAsync(a => a.Id == monId)).StaffAccountId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Batch_CumulativeWeeklyHoursWarning()
+    {
+        var (monId, wedId) = await SeedTwoEmptyCashierSlotsAsync();
+        int scheduleId = await _ctx.Schedules.Where(s => s.Assignments.Any(a => a.Id == monId)).Select(s => s.Id).FirstAsync();
+
+        // Two 8h morning shifts to the same staff = 16h > 10h cap → both flagged (only visible when the
+        // batch is evaluated together; single-slot would see 8h each and not warn).
+        var res = await Batch(maxHours: 10).Handle(new EditScheduleAssignmentsBatch.Command(scheduleId, new[]
+        {
+            new EditScheduleAssignmentsBatch.Item(monId, _cashierStaffId, 0),
+            new EditScheduleAssignmentsBatch.Item(wedId, _cashierStaffId, 0)
+        }), CancellationToken.None);
+
+        res.IsSuccess.Should().BeTrue();
+        res.Value.Results.Should().OnlyContain(r => r.Warnings.Any(w => w.Code == "MAX_HOURS_PER_WEEK"));
+    }
+
+    [Fact]
+    public async Task Batch_AssignmentNotInSchedule_Fails()
+    {
+        var (monId, _) = await SeedTwoEmptyCashierSlotsAsync();
+        int scheduleId = await _ctx.Schedules.Where(s => s.Assignments.Any(a => a.Id == monId)).Select(s => s.Id).FirstAsync();
+
+        var res = await Batch().Handle(new EditScheduleAssignmentsBatch.Command(scheduleId, new[]
+        {
+            new EditScheduleAssignmentsBatch.Item(monId, _cashierStaffId, 0),
+            new EditScheduleAssignmentsBatch.Item(999999, _cashierStaffId, 0)
+        }), CancellationToken.None);
+
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("Schedule.AssignmentNotFound");
     }
 
     // ---------- Preview assignment (dry-run warnings) ----------

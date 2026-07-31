@@ -23,7 +23,7 @@ public static class ListAssignableRoles
 
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
     {
-        private static readonly string[] Excluded = [Roles.Manager, Roles.AdminVendor];
+        private static readonly string[] Excluded = [Roles.Manager, Roles.AdminVendor, Roles.Owner];
 
         public async Task<Result<Response>> Handle(Query request, CancellationToken ct)
         {

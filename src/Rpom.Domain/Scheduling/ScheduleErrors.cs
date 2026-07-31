@@ -33,4 +33,16 @@ public static class ScheduleErrors
 
     public static readonly Error ConcurrencyConflict = Error.Conflict(
         "Schedule.ConcurrencyConflict", "Lịch đã thay đổi, vui lòng tải lại.");
+
+    public static readonly Error DuplicateBatchAssignment = Error.BadRequest(
+        "Schedule.DuplicateBatchAssignment", "Một ô phân công xuất hiện nhiều lần trong cùng một batch.");
+
+    public static readonly Error WorkDateOutOfWeek = Error.BadRequest(
+        "Schedule.WorkDateOutOfWeek", "Ngày làm việc phải nằm trong tuần của lịch.");
+
+    public static readonly Error InvalidShift = Error.BadRequest(
+        "Schedule.InvalidShift", "Ca làm việc không hợp lệ.");
+
+    public static readonly Error InvalidRole = Error.BadRequest(
+        "Schedule.InvalidRole", "Vai trò không hợp lệ.");
 }

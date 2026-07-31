@@ -785,3 +785,16 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 - **AddCartItem/SendOrder**: chặn component/modifier của set menu **chỉ** khi dòng khoá `AppliesToSetMenu=true`; món cấp cart (kể cả set menu cha bị cascade) vẫn chặn bởi mọi khoá. → set menu vẫn Add Cart/Send Order được với item chỉ bị khoá bán lẻ.
 - Hành vi theo thiết kế: lock item không kèm set menu → set menu dùng bình thường; kèm set menu → component khoá set menu / modifier ẩn option (khoá cả set menu nếu là option cuối của choice category).
 - Test: `LockItemAreaSetMenuScopeTests` (3) — modifier no-option/with-option-not-last/last; toàn bộ Kitchen+SetMenu 59/59 cũ vẫn pass.
+
+## 42. EditScheduleAssignmentsBatch — sửa nhiều slot 1 lần, transactional (2026-07-29)
+- Use case + endpoint mới `EditScheduleAssignmentsBatch` (`PUT api/schedules/{scheduleId}/assignments/batch`, quyền `schedule:manage`) cho luồng FE gom nhiều drag-drop rồi Lưu 1 lần.
+- **All-or-nothing**: 1 `SaveChanges` = 1 transaction → chỉ cần 1 item `expectedVersion` stale là toàn bộ rollback (409 `Schedule.ConcurrencyConflict`, không ghi gì). Guard chặn trước: item trùng (`Schedule.DuplicateBatchAssignment`), assignment không tồn tại/không thuộc schedule (`Schedule.AssignmentNotFound`), schedule deleted/không có (`Schedule.NotFound`), published quá gần giờ (`Schedule.PublishedEditTooLate`).
+- **Cảnh báo tính theo CẢ lô**: build post-batch picture (state DB + mọi edit trong lô) rồi mỗi item tính warning qua `AssignmentConstraintWarnings` → "vượt giờ tuần" cộng dồn đúng (single-slot chỉ thấy DB nên bị thiếu). Warning non-blocking, trả per-item `{ assignmentId, staffAccountId, version, warnings }`.
+- Published + đổi người → raise `ScheduleAssignmentReassignedDomainEvent` per item (email P3); audit per item; bump SCHEDULE 1 lần. Giữ nguyên endpoint single-slot `EditScheduleAssignment`.
+- Test: `ScheduleLifecycleHandlerTests` +4 (apply cả lô; stale version → rollback cả lô; cảnh báo giờ tuần cộng dồn; assignment ngoài schedule) — 28/28 pass.
+
+## 43. Kitchen — auto unlock all item đầu ngày (toggle, no notify) (2026-08-01)
+- Config toggle mới `kitchen.auto_unlock_all_on_new_day` (Bool, default false; seed idempotent) — Owner/Admin bật/tắt qua UpdateConfigValue.
+- Use case `AutoUnlockAllItems` (system job, không actor): nếu bật → gỡ **TẤT CẢ** `ItemAreaLock` (F5 + cascade nguyên liệu) trên mọi khu, **không quan tâm** IngredientLock (khác `UnlockAllItemAreas` thủ công vốn bỏ qua món kẹt nguyên liệu). **Giữ** các dòng `IngredientLock` (chỉ reset khoá cấp món). KHÔNG bắn StaffNotification; ghi 1 AuditLog `ITEM_UNLOCK_ALL_AUTO` (actor SYSTEM) + bump MENU/FLOOR_PLAN. Idempotent (tắt hoặc không có khoá → no-op, không audit/bump).
+- Quartz `AutoUnlockAllItemsJob` + `ConfigureAutoUnlockAllItemsJob` (cron `0 0 0 * * ?` — mỗi ngày 00:00 UTC), `[DisallowConcurrentExecution]`, đăng ký DI.
+- Test: `AutoUnlockAllItemsTests` (bật → gỡ cả F5 lẫn cascade + giữ IngredientLock + 0 notification + 1 audit; tắt → no-op; bật nhưng rỗng → idempotent) — 3/3 pass.
