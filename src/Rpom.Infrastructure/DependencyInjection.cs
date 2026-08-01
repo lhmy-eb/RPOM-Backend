@@ -131,8 +131,11 @@ public static class DependencyInjection
         services.Configure<OutboxOptions>(configuration.GetSection("Rpom:Outbox"));
         services.ConfigureOptions<ConfigureProcessOutboxJob>();
         services.ConfigureOptions<ConfigureMarkLateOrderItemsJob>();
-        services.AddScoped<Rpom.Application.Ai.LockSuggestions.RunLockSuggestionPipeline.ILockSuggestionAdvisor,
-            Ai.NullLockSuggestionAdvisor>();
+        // NullLockSuggestionAdvisor stays in the codebase as the documented "LLM unavailable"
+        // fallback contract, but LockSuggestionAdvisor (real Azure OpenAI advisor) is what's wired
+        // up — it already returns null itself when azure_openai.* config is missing/empty.
+        services.AddHttpClient<Rpom.Application.Ai.LockSuggestions.RunLockSuggestionPipeline.ILockSuggestionAdvisor,
+            Ai.LockSuggestionAdvisor>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.ILockSuggestionTools, Ai.LockSuggestionTools>();
         services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
         services.ConfigureOptions<ConfigureAutoUnlockAllItemsJob>();
