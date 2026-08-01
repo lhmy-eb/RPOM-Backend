@@ -101,4 +101,9 @@ public static class ConfigCodes
     public const string AiLockSuggestionSupersedePercent = "ai_lock_suggestion.supersede_change_percent";
     public const string AiLockSuggestionSafetyRatio = "ai_lock_suggestion.safety_ratio";
     public const string AiLockSuggestionLastRunAt = "ai_lock_suggestion.last_run_at";
+
+    // ----- Azure OpenAI (lock-suggestion advisor) -----
+    public const string AzureOpenAiEndpoint = "azure_openai.endpoint";
+    public const string AzureOpenAiApiKey = "azure_openai.api_key";
+    public const string AzureOpenAiDeployment = "azure_openai.deployment";
 }

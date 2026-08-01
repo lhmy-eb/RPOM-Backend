@@ -13,6 +13,7 @@
   <ItemGroup>
     <PackageReference Include="Anthropic.SDK"/>
     <PackageReference Include="AspNetCore.HealthChecks.NpgSql"/>
+    <PackageReference Include="Azure.AI.OpenAI"/>
     <PackageReference Include="BCrypt.Net-Next"/>
     <PackageReference Include="EFCore.NamingConventions"/>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer"/>

@@ -133,6 +133,7 @@ public static class DependencyInjection
         services.ConfigureOptions<ConfigureMarkLateOrderItemsJob>();
         services.AddScoped<Rpom.Application.Ai.LockSuggestions.RunLockSuggestionPipeline.ILockSuggestionAdvisor,
             Ai.NullLockSuggestionAdvisor>();
+        services.AddScoped<Rpom.Application.Abstraction.Ai.ILockSuggestionTools, Ai.LockSuggestionTools>();
         services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
         services.ConfigureOptions<ConfigureAutoUnlockAllItemsJob>();
         services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();

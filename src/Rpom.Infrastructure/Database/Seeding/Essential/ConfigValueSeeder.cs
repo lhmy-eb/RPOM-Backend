@@ -122,7 +122,12 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.AiLockSuggestionMinGainAmount, "100000", ConfigValueType.Number, "Cổng 2: chênh lệch doanh thu tối thiểu (VND) mới gọi LLM", ConfigGroup.AiLockSuggestion),
             (ConfigCodes.AiLockSuggestionSupersedePercent, "25", ConfigValueType.Number, "Ngưỡng %, thay gợi ý đang treo khi gain đổi vượt mức này", ConfigGroup.AiLockSuggestion),
             (ConfigCodes.AiLockSuggestionSafetyRatio, "0.8", ConfigValueType.Number, "Van an toàn: cờ cảnh báo khi gain LLM < tỉ lệ này × gain OR", ConfigGroup.AiLockSuggestion),
-            (ConfigCodes.AiLockSuggestionLastRunAt, "", ConfigValueType.Text, "Trạng thái: lần chạy pipeline gần nhất (job tự ghi)", ConfigGroup.AiLockSuggestion)
+            (ConfigCodes.AiLockSuggestionLastRunAt, "", ConfigValueType.Text, "Trạng thái: lần chạy pipeline gần nhất (job tự ghi)", ConfigGroup.AiLockSuggestion),
+
+            // ----- Azure OpenAI (lock-suggestion advisor) -----
+            (ConfigCodes.AzureOpenAiEndpoint, "", ConfigValueType.Text, "Base URL Azure OpenAI/Foundry — tenant-specific, loaded by scripts/azure-openai.local.sh", ConfigGroup.AiLockSuggestion),
+            (ConfigCodes.AzureOpenAiApiKey, "", ConfigValueType.Text, "API key Azure OpenAI/Foundry — tenant-specific, loaded by scripts/azure-openai.local.sh", ConfigGroup.AiLockSuggestion),
+            (ConfigCodes.AzureOpenAiDeployment, "gpt-5.1", ConfigValueType.Text, "Tên deployment model trên Azure OpenAI/Foundry", ConfigGroup.AiLockSuggestion)
         };
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();
