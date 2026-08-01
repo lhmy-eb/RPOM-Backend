@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Rpom.Domain.Ai;
 
@@ -98,10 +99,18 @@ public sealed record AdvisorReply(
                 ? gainEl.GetDecimal()
                 : null;
 
+            // AdjustToUniversal is mandatory, not cosmetic: a bare DateTime.TryParse yields
+            // Kind=Local or Unspecified, and Npgsql refuses to write anything but UTC into
+            // `timestamp with time zone` — so the model answering with a horizon would blow up
+            // the whole run at SaveChanges. Seen live on 2026-08-01.
             DateTime? horizonUntil = root.TryGetProperty("horizonUntil", out JsonElement horizonEl)
                                       && horizonEl.ValueKind == JsonValueKind.String
-                                      && DateTime.TryParse(horizonEl.GetString(), out DateTime parsedHorizon)
-                ? parsedHorizon
+                                      && DateTime.TryParse(
+                                          horizonEl.GetString(),
+                                          CultureInfo.InvariantCulture,
+                                          DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+                                          out DateTime parsedHorizon)
+                ? DateTime.SpecifyKind(parsedHorizon, DateTimeKind.Utc)
                 : null;
 
             string? horizonBasis = root.TryGetProperty("horizonBasis", out JsonElement basisEl)
