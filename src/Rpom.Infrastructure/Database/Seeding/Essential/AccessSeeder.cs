@@ -267,7 +267,7 @@ public sealed class AccessSeeder(
             // NextERP — Future (uncomment khi window được build):
             // (Pages.NextErpFloorPlan, "Sơ đồ bàn", Modules.NextErp),
             // (Pages.NextErpSchedule, "Lịch làm việc", Modules.NextErp),
-            // (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
+            (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
             (Pages.NextErpReports, "Báo cáo & Phân tích", Modules.NextErp),
             // (Pages.NextErpAi, "AI Conversational", Modules.NextErp),
 
