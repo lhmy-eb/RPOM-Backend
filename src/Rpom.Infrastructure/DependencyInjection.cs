@@ -134,6 +134,7 @@ public static class DependencyInjection
         services.AddScoped<Rpom.Application.Ai.LockSuggestions.RunLockSuggestionPipeline.ILockSuggestionAdvisor,
             Ai.NullLockSuggestionAdvisor>();
         services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
+        services.ConfigureOptions<ConfigureAutoUnlockAllItemsJob>();
         services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();
         services.ConfigureOptions<ConfigureAutoPublishScheduleJob>();
         services.ConfigureOptions<ConfigureSwapMaintenanceJob>();

@@ -40,6 +40,8 @@ public sealed class ConfigValueSeeder(
             // ----- Kitchen -----
             (ConfigCodes.KitchenLateThresholdMinutes, "15", ConfigValueType.Number,
                 "Ngưỡng (phút) mà PROCESSING dish được hiển thị LATE trên KDS", ConfigGroup.Kitchen),
+            (ConfigCodes.KitchenAutoUnlockAllOnNewDay, "false", ConfigValueType.Bool,
+                "Mỗi nửa đêm tự gỡ TẤT CẢ khoá món (không quan tâm nguyên liệu); không báo Cashier/Order Staff", ConfigGroup.Kitchen),
 
             (ConfigCodes.KitchenAtcEnabled, "true", ConfigValueType.Bool, "Bật dải Gợi ý nấu tiếp (ATC) trên KDS", ConfigGroup.Kitchen),
             (ConfigCodes.KitchenAtcK, "2.0", ConfigValueType.Number, "ATC lookahead K — nhỏ→thiên EDD, lớn→thiên SPT", ConfigGroup.Kitchen),

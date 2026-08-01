@@ -24,6 +24,7 @@ public static class ConfigCodes
 
     // ============ Kitchen ============
     public const string KitchenLateThresholdMinutes = "kitchen.late_threshold_minutes";
+    public const string KitchenAutoUnlockAllOnNewDay = "kitchen.auto_unlock_all_on_new_day";
 
     // ---- Kitchen ATC cook-suggestion ----
     public const string KitchenAtcEnabled = "kitchen.atc.enabled";
