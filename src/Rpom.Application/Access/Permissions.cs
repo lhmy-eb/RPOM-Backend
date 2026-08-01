@@ -60,6 +60,8 @@ public static class Permissions
     /// </summary>
     public const string CashDrawerClose = "cash_drawer:close";
 
+    public const string CashDrawerViewSummary = "cash_drawer:view_summary";
+
     public const string PaymentCash = "payment:cash";
     public const string PaymentQr = "payment:qr";
     public const string PaymentCancelPending = "payment:cancel_pending";
