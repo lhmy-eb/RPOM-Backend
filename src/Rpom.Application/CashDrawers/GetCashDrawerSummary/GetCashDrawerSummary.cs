@@ -46,12 +46,13 @@ public static class GetCashDrawerSummary
             if (session is null)
                 return Result.Failure<Response>(CashDrawerErrors.NotFound);
 
-            DateTime now = DateTime.UtcNow;
+            // C1: Dùng ClosedAt cho session đã đóng thay vì DateTime.UtcNow
+            DateTime endTime = session.ClosedAt ?? DateTime.UtcNow;
 
             var tickets = await db.TicketInvoices
                 .Where(t => t.CounterId == session.CounterId
                     && t.ClosedAt >= session.OpenedAt
-                    && t.ClosedAt <= now)
+                    && t.ClosedAt <= endTime)
                 .ToListAsync(ct);
 
             var ticketIds = tickets.Select(t => t.TicketId).ToList();
@@ -82,7 +83,16 @@ public static class GetCashDrawerSummary
                 .Sum(p => p.Amount);
             decimal totalRevenue = tickets.Sum(t => t.TotalAmount);
 
-            decimal expectedClosingCash = session.OpeningCash + cashRevenue + totalReceive - totalPayment;
+            // C2: Dùng giá trị ExpectedClosingCash đã lưu cho session CLOSED
+            decimal expectedClosingCash;
+            if (session.Status == CashDrawerStatus.Closed && session.ExpectedClosingCash.HasValue)
+            {
+                expectedClosingCash = session.ExpectedClosingCash.Value;
+            }
+            else
+            {
+                expectedClosingCash = session.OpeningCash + cashRevenue + totalReceive - totalPayment;
+            }
 
             return Result.Success(new Response(
                 session.Id,
