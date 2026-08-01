@@ -16,5 +16,6 @@ public enum ConfigGroup
     Transfer,
     EInvoice,
     Scheduling,
-    Email
+    Email,
+    AiLockSuggestion
 }
