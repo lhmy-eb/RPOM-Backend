@@ -4,6 +4,16 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## AI Operations Assistant — vertical spine 1.1: sales tool + generative visualization (2026-08-03)
+
+- New `POST /api/ai/chat` (`ai:ask`) drives a bounded Azure OpenAI tool-calling loop (`AgentService`, max 6 rounds) with one data tool (`getSalesByPeriod`) and a presentation-only tool (`presentReport`) — the model asks the UI to render a chart, it never re-emits the numbers.
+- Generative visualization ("Cách 1"): `presentReport` args reference prior tool data by `dataRef` (e.g. `r1.daily`); the backend resolves it against a per-turn tool-result cache and injects the real rows before returning, so the chart can never show a hallucinated figure.
+- `AzureChatCompletionClient` generalizes the REST shape already proven by `LockSuggestionAdvisor` into a reusable client (same `api-version`, same config codes) — no new Azure infra, and confirms Azure OpenAI (not Anthropic) as the assistant's provider going forward.
+- FE: a minimal `WinAiAssistant` desktop window with a chat panel and a line-chart renderer (Syncfusion, reusing existing report charts) — non-streaming, single chart type, no sidebar yet.
+- Deferred to later sub-projects: remaining tool clusters (stock/schedule/staff), RAG, proactive triggers, SSE streaming, more chart kinds, and per-tool RBAC gating.
+
+---
+
 ## AI lock suggestion — OR pipeline shipped, LLM advisor stubbed (2026-08-01)
 
 - New OR→LLM pipeline (`RunLockSuggestionPipeline`, Quartz every 60s + `POST /api/erp/ai-lock-suggestions/run-now`): forecasts per-dish demand from `TicketItemSums`, detects ingredient scarcity, runs a fractional-knapsack allocation, and gates on enabled/dedup-supersede/min-gain before ever waking an LLM.
