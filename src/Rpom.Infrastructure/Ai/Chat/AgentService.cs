@@ -4,7 +4,9 @@ using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Reports;
+using Rpom.Application.Reports.ItemReport;
 using Rpom.Application.Reports.RevenueReport;
+using Rpom.Application.Reports.TopSellerReport;
 using Rpom.Domain.Ai;
 using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
 
@@ -91,6 +93,47 @@ internal sealed class AgentService(
             return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
         }
 
+        if (name == "getTopSellers")
+        {
+            DateTime? from = ParseDate(args, "fromDate");
+            DateTime? to = ParseDate(args, "toDate");
+            int topN = GetInt(args, "topN", 10);
+            string by = GetStr(args, "by") ?? "revenue";
+            var res = await sender.Send(new TopSellerReport.Query(new ReportFilter(from, to, null, null, null, null), topN, by), ct);
+            var payload = new { items = res.Value.Select(x => new { rank = x.Rank, itemName = x.ItemName, quantity = x.TotalQuantity, revenue = x.TotalRevenue, pct = x.PercentageOfTotal }) };
+            string id = $"r{++rid}";
+            toolResults[id] = JsonSerializer.SerializeToElement(payload);
+            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
+        }
+
+        if (name == "analyzeItemPerformance")
+        {
+            DateTime? from = ParseDate(args, "fromDate");
+            DateTime? to = ParseDate(args, "toDate");
+            var res = await sender.Send(new ItemReport.Query(new ReportFilter(from, to, null, null, null, null)), ct);
+            var payload = new { items = res.Value.Select(x => new { itemName = x.ItemName, uom = x.UomCode, quantity = x.TotalQuantity, revenue = x.TotalRevenue, discount = x.TotalDiscount, bills = x.BillCount }) };
+            string id = $"r{++rid}";
+            toolResults[id] = JsonSerializer.SerializeToElement(payload);
+            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
+        }
+
+        if (name == "compareSalesPeriods")
+        {
+            var a = await sender.Send(new RevenueReport.Query(new ReportFilter(ParseDate(args, "fromA"), ParseDate(args, "toA"), null, null, null, null), "day"), ct);
+            var b = await sender.Send(new RevenueReport.Query(new ReportFilter(ParseDate(args, "fromB"), ParseDate(args, "toB"), null, null, null, null), "day"), ct);
+            decimal ra = a.Value.TotalRevenue, rb = b.Value.TotalRevenue;
+            decimal changePct = rb > 0 ? (ra - rb) / rb * 100 : 0;
+            var payload = new
+            {
+                periodA = new { revenue = ra, bills = a.Value.BillCount, avgPerBill = a.Value.AverageBill },
+                periodB = new { revenue = rb, bills = b.Value.BillCount, avgPerBill = b.Value.AverageBill },
+                changePct,
+            };
+            string id = $"r{++rid}";
+            toolResults[id] = JsonSerializer.SerializeToElement(payload);
+            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
+        }
+
         if (name == "presentReport")
         {
             visualizations.AddRange(BuildVisualizations(args, toolResults));
@@ -114,14 +157,37 @@ internal sealed class AgentService(
             string title = GetStr(v, "title") ?? "";
             string? chartType = GetStr(v, "chartType");
             string? xField = GetStr(v, "xField");
+
             var series = v.TryGetProperty("series", out var s) && s.ValueKind == JsonValueKind.Array
                 ? s.EnumerateArray().Select(e => new AiSeries(GetStr(e, "name") ?? "", GetStr(e, "field") ?? "")).ToList()
                 : null;
-            var data = ResolveDataRef(GetStr(v, "dataRef"), toolResults);
-            list.Add(new AiVisualization(kind, title, chartType, xField, series, null, null, data));
+
+            var columns = v.TryGetProperty("columns", out var c) && c.ValueKind == JsonValueKind.Array
+                ? c.EnumerateArray().Select(e => new AiColumn(GetStr(e, "field") ?? "", GetStr(e, "header") ?? "", GetStr(e, "format"))).ToList()
+                : null;
+
+            var metrics = v.TryGetProperty("metrics", out var m) && m.ValueKind == JsonValueKind.Array
+                ? m.EnumerateArray().Select(e => new AiMetric(GetStr(e, "label") ?? "", GetStr(e, "value") ?? "", GetStr(e, "unit"))).ToList()
+                : null;
+
+            var data = ResolveDataRef(GetStr(v, "dataRef"), toolResults)
+                ?? (v.TryGetProperty("inlineData", out var inl) && inl.ValueKind == JsonValueKind.Array ? RowsFrom(inl) : null);
+
+            list.Add(new AiVisualization(kind, title, chartType, xField,
+                series is null ? null : (IReadOnlyList<AiSeries>)series,
+                columns is null ? null : (IReadOnlyList<AiColumn>)columns,
+                metrics is null ? null : (IReadOnlyList<AiMetric>)metrics,
+                data));
         }
         return list;
     }
+
+    private static IReadOnlyList<Dictionary<string, object?>> RowsFrom(JsonElement arr) =>
+        arr.EnumerateArray().Select(row =>
+            row.EnumerateObject().ToDictionary(
+                p => p.Name,
+                p => (object?)(p.Value.ValueKind == JsonValueKind.Number ? p.Value.GetDecimal() : p.Value.ToString())))
+            .ToList();
 
     private static IReadOnlyList<Dictionary<string, object?>>? ResolveDataRef(
         string? dataRef, IReadOnlyDictionary<string, JsonElement> toolResults)
@@ -166,4 +232,8 @@ internal sealed class AgentService(
     private static string? GetStr(JsonElement e, string prop) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String
         ? v.GetString() : null;
+
+    private static int GetInt(JsonElement args, string prop, int fallback) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(prop, out var el) && el.TryGetInt32(out int v)
+            ? v : fallback;
 }

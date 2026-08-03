@@ -23,4 +23,38 @@ public class AgentVisualizationTests
         result[0].Data.Should().HaveCount(2);
         result[0].Data![0]["revenue"]!.ToString().Should().Be("12");
     }
+
+    [Fact]
+    public void BuildVisualizations_Table_ParsesColumnsAndData()
+    {
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r2"] = JsonDocument.Parse("""[{"itemName":"Phở","qty":10,"revenue":500000},{"itemName":"Cơm","qty":5,"revenue":250000}]""").RootElement,
+        };
+        var args = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"table","title":"Top món","columns":[{"field":"itemName","header":"Món"},{"field":"qty","header":"SL"},{"field":"revenue","header":"Doanh thu","format":"money"}],"dataRef":"r2"}]}""").RootElement;
+
+        var result = AgentService.BuildVisualizations(args, cache);
+
+        result.Should().HaveCount(1);
+        result[0].Kind.Should().Be("table");
+        result[0].Columns.Should().HaveCount(3);
+        result[0].Columns![2].Format.Should().Be("money");
+        result[0].Data.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void BuildVisualizations_Kpi_ParsesMetricsFromInlineData()
+    {
+        var args = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"kpi","title":"So sánh","metrics":[{"label":"Kỳ này","value":"12.000.000","unit":"đ"},{"label":"Thay đổi","value":"+8%"}]}]}""").RootElement;
+
+        var result = AgentService.BuildVisualizations(args, new Dictionary<string, JsonElement>());
+
+        result.Should().HaveCount(1);
+        result[0].Kind.Should().Be("kpi");
+        result[0].Metrics.Should().HaveCount(2);
+        result[0].Metrics![0].Label.Should().Be("Kỳ này");
+        result[0].Metrics![1].Value.Should().Be("+8%");
+    }
 }
