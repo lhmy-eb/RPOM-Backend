@@ -4,6 +4,16 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## AI Operations Assistant — sub-project 1.2: revenue tools + rich visualizations + floating dock (2026-08-03)
+
+- Three new data tools alongside `getSalesByPeriod`: `getTopSellers` (item ranking by revenue/quantity), `compareSalesPeriods` (two-period revenue comparison with `changePct`), `analyzeItemPerformance` (per-item quantity/revenue/discount breakdown) — each wraps an existing report query and caches its result for `presentReport` to reference, same grounding mechanism as 1.1.
+- `presentReport` schema grows from chart-only to `chart`/`table`/`kpi`, with `bar`/`pie`/`area` chart types alongside `line`, plus `columns`/`metrics`/`inlineData` — the system prompt now routes each question shape to the right tool and the right visualization kind.
+- FE `VisualizationRenderer` now actually renders all five kinds (bar/pie/area charts, tables, KPI metric cards), not just line charts; `AiChatPanel` gained empty-state suggested questions.
+- New `AiAssistantDock` — a floating button + slide-out chat panel mounted globally on the desktop shell — replaces the 1.1 desktop window as the assistant's entry point (the window still exists in the registry but no longer appears on the desktop).
+- SSE streaming is now permanently out of scope (product doesn't need it), superseding 1.1's "deferred, maybe later" framing. Still deferred: stock/schedule/staff tool clusters, RAG, proactive triggers, the eval harness, and source citation in the FE.
+
+---
+
 ## AI Operations Assistant — vertical spine 1.1: sales tool + generative visualization (2026-08-03)
 
 - New `POST /api/ai/chat` (`ai:ask`) drives a bounded Azure OpenAI tool-calling loop (`AgentService`, max 6 rounds) with one data tool (`getSalesByPeriod`) and a presentation-only tool (`presentReport`) — the model asks the UI to render a chart, it never re-emits the numbers.
