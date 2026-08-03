@@ -1,0 +1,169 @@
+using System.Text.Json;
+using MediatR;
+using Rpom.Application.Abstraction.Ai;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Reports;
+using Rpom.Application.Reports.RevenueReport;
+using Rpom.Domain.Ai;
+using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
+
+namespace Rpom.Infrastructure.Ai.Chat;
+
+internal sealed class AgentService(
+    AzureChatCompletionClient client, ISender sender, IDbContext db, IDateTimeProvider clock)
+    : IAgentService
+{
+    private const int MaxRounds = 6;
+
+    public async Task<AgentTurnResult> RunAsync(long? conversationId, string userMessage, CancellationToken ct)
+    {
+        DateTime now = clock.UtcNow;
+        AiConversation convo = await LoadOrCreateConversationAsync(conversationId, now, ct);
+        int seq = convo.MessageCount;
+
+        var messages = new List<Msg>
+        {
+            new() { Role = "system", Content = AssistantTools.SystemPrompt },
+            new() { Role = "user", Content = userMessage },
+        };
+        db.AiMessages.Add(NewMessage(convo, AiMessageRole.User, userMessage, ++seq, now));
+
+        var toolResults = new Dictionary<string, JsonElement>(); // resultId → data
+        var visualizations = new List<AiVisualization>();
+        string narrative = "";
+        int rid = 0;
+
+        for (int round = 0; round < MaxRounds; round++)
+        {
+            ChatCompletion? completion = await client.CompleteAsync(messages, AssistantTools.Defs, ct);
+            if (completion is null)
+                return new AgentTurnResult(convo.Id, "AI chưa được cấu hình (Azure OpenAI).", visualizations);
+
+            var calls = completion.Message.ToolCalls;
+            if (completion.FinishReason == "tool_calls" && calls is { Count: > 0 })
+            {
+                messages.Add(new Msg { Role = "assistant", Content = completion.Message.Content, ToolCalls = calls });
+                foreach (var call in calls)
+                {
+                    string output;
+                    (output, rid) = await DispatchToolAsync(call.Function.Name, call.Function.Arguments,
+                        toolResults, visualizations, rid, ct);
+                    messages.Add(new Msg { Role = "tool", ToolCallId = call.Id, Content = output });
+                }
+                continue;
+            }
+
+            narrative = completion.Message.Content ?? "";
+            break;
+        }
+
+        db.AiMessages.Add(NewMessage(convo, AiMessageRole.Assistant, narrative, ++seq, clock.UtcNow));
+        convo.MessageCount = seq;
+        convo.UpdatedAt = clock.UtcNow;
+        await db.SaveChangesAsync(ct);
+
+        return new AgentTurnResult(convo.Id, narrative, visualizations);
+    }
+
+    private async Task<(string Output, int NextRid)> DispatchToolAsync(
+        string name, string argsJson, Dictionary<string, JsonElement> toolResults,
+        List<AiVisualization> visualizations, int rid, CancellationToken ct)
+    {
+        JsonElement args = string.IsNullOrWhiteSpace(argsJson)
+            ? default : JsonDocument.Parse(argsJson).RootElement;
+
+        if (name == "getSalesByPeriod")
+        {
+            DateTime? from = ParseDate(args, "fromDate");
+            DateTime? to = ParseDate(args, "toDate");
+            var filter = new ReportFilter(from, to, null, null, null, null);
+            var res = await sender.Send(new RevenueReport.Query(filter, "day"), ct);
+            var payload = new
+            {
+                total = res.Value.TotalRevenue,
+                bills = res.Value.BillCount,
+                avgPerBill = res.Value.AverageBill,
+                daily = res.Value.RevenueTrend.Select(p => new { day = p.Label, revenue = p.CurrentRevenue }),
+            };
+            string id = $"r{++rid}";
+            toolResults[id] = JsonSerializer.SerializeToElement(payload);
+            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
+        }
+
+        if (name == "presentReport")
+        {
+            visualizations.AddRange(BuildVisualizations(args, toolResults));
+            return ("""{"ok":true}""", rid);
+        }
+
+        return ("""{"error":"unknown tool"}""", rid);
+    }
+
+    /// <summary>Resolve each visualization's dataRef against cached tool results and inject rows.</summary>
+    public static IReadOnlyList<AiVisualization> BuildVisualizations(
+        JsonElement args, IReadOnlyDictionary<string, JsonElement> toolResults)
+    {
+        var list = new List<AiVisualization>();
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("visualizations", out var vizArr)
+            || vizArr.ValueKind != JsonValueKind.Array) return list;
+
+        foreach (var v in vizArr.EnumerateArray())
+        {
+            string kind = GetStr(v, "kind") ?? "chart";
+            string title = GetStr(v, "title") ?? "";
+            string? chartType = GetStr(v, "chartType");
+            string? xField = GetStr(v, "xField");
+            var series = v.TryGetProperty("series", out var s) && s.ValueKind == JsonValueKind.Array
+                ? s.EnumerateArray().Select(e => new AiSeries(GetStr(e, "name") ?? "", GetStr(e, "field") ?? "")).ToList()
+                : null;
+            var data = ResolveDataRef(GetStr(v, "dataRef"), toolResults);
+            list.Add(new AiVisualization(kind, title, chartType, xField, series, null, null, data));
+        }
+        return list;
+    }
+
+    private static IReadOnlyList<Dictionary<string, object?>>? ResolveDataRef(
+        string? dataRef, IReadOnlyDictionary<string, JsonElement> toolResults)
+    {
+        if (string.IsNullOrWhiteSpace(dataRef)) return null;
+        string[] parts = dataRef.Split('.', 2);
+        if (!toolResults.TryGetValue(parts[0], out JsonElement root)) return null;
+        JsonElement node = root;
+        if (parts.Length == 2 && (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty(parts[1], out node)))
+            return null;
+        if (node.ValueKind != JsonValueKind.Array) return null;
+        return node.EnumerateArray().Select(row =>
+            row.EnumerateObject().ToDictionary(
+                p => p.Name,
+                p => (object?)(p.Value.ValueKind == JsonValueKind.Number ? p.Value.GetDecimal() : p.Value.ToString())))
+            .ToList();
+    }
+
+    private async Task<AiConversation> LoadOrCreateConversationAsync(long? id, DateTime now, CancellationToken ct)
+    {
+        if (id is long existing)
+        {
+            var convo = await db.AiConversations.FindAsync([existing], ct);
+            if (convo is not null) return convo;
+        }
+        var created = new AiConversation
+        {
+            OwnerStaffId = null, Title = null, Status = AiConversationStatus.Active,
+            StartedAt = now, CreatedAt = now, UpdatedAt = now, MessageCount = 0,
+        };
+        db.AiConversations.Add(created);
+        return created;
+    }
+
+    private static AiMessage NewMessage(AiConversation convo, string role, string content, int seq, DateTime now) =>
+        new() { Conversation = convo, Role = role, Content = content, SequenceNumber = seq, CreatedAt = now };
+
+    private static DateTime? ParseDate(JsonElement args, string prop) =>
+        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(prop, out var el)
+        && DateTime.TryParse(el.GetString(), out var d) ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : null;
+
+    private static string? GetStr(JsonElement e, string prop) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String
+        ? v.GetString() : null;
+}
