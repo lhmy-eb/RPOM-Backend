@@ -45,9 +45,11 @@ public static class StockAlertReport
             {
                 stockDict.TryGetValue(i.Id, out var st);
                 decimal currentQty = st?.CurrentQty ?? 0m;
-                string status = i.LowStockThreshold.HasValue
-                    ? currentQty <= 0 ? "NEGATIVE"
-                    : currentQty <= i.LowStockThreshold.Value ? "LOW" : "OK"
+                // Out-of/negative stock is always an alert, even for items with no threshold set —
+                // running out is a problem regardless of whether a LOW warning level was configured.
+                string status =
+                    currentQty <= 0 ? "NEGATIVE"
+                    : i.LowStockThreshold.HasValue && currentQty <= i.LowStockThreshold.Value ? "LOW"
                     : "OK";
                 return new Response(i.Id, i.Code, i.Name,
                     i.BaseUomCode, i.BaseUomName, currentQty,
