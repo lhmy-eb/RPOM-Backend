@@ -25,6 +25,23 @@ public class AgentVisualizationTests
     }
 
     [Fact]
+    public void ResolveDataRef_DescendsIntoSingleArrayProperty_WhenRefPointsAtObject()
+    {
+        // Model referenced the whole tool-result object ("r1") instead of "r1.items".
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"items":[{"itemName":"Phở","revenue":500000},{"itemName":"Cơm","revenue":250000}]}""").RootElement,
+        };
+        var vizArgs = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"chart","title":"Top","chartType":"bar","xField":"itemName","series":[{"name":"Doanh thu","field":"revenue"}],"dataRef":"r1"}]}""").RootElement;
+
+        var result = AgentService.BuildVisualizations(vizArgs, cache);
+
+        result[0].Data.Should().HaveCount(2);
+        result[0].Data![0]["itemName"]!.ToString().Should().Be("Phở");
+    }
+
+    [Fact]
     public void BuildVisualizations_Table_ParsesColumnsAndData()
     {
         var cache = new Dictionary<string, JsonElement>

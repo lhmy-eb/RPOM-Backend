@@ -198,12 +198,16 @@ internal sealed class AgentService(
         JsonElement node = root;
         if (parts.Length == 2 && (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty(parts[1], out node)))
             return null;
+        // Forgiving fallback: the model sometimes refs the tool result object (e.g. "r1")
+        // instead of its array field (e.g. "r1.items"). If the node is an object whose only
+        // array-valued property is the data, descend into it automatically.
+        if (node.ValueKind == JsonValueKind.Object)
+        {
+            var arrays = node.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array).ToList();
+            if (arrays.Count == 1) node = arrays[0].Value;
+        }
         if (node.ValueKind != JsonValueKind.Array) return null;
-        return node.EnumerateArray().Select(row =>
-            row.EnumerateObject().ToDictionary(
-                p => p.Name,
-                p => (object?)(p.Value.ValueKind == JsonValueKind.Number ? p.Value.GetDecimal() : p.Value.ToString())))
-            .ToList();
+        return RowsFrom(node);
     }
 
     private async Task<AiConversation> LoadOrCreateConversationAsync(long? id, DateTime now, CancellationToken ct)
