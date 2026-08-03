@@ -42,6 +42,24 @@ public class AgentVisualizationTests
     }
 
     [Fact]
+    public void ResolveDataRef_ToleratesEnvelopeDataSegment()
+    {
+        // Model mirrored the tool-output envelope shape and wrote "r1.data.items",
+        // but the cache stores only the inner payload {items:[...]} under "r1".
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"items":[{"itemName":"Phở","revenue":500000}]}""").RootElement,
+        };
+        var vizArgs = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"chart","title":"Top","chartType":"bar","xField":"itemName","series":[{"name":"DT","field":"revenue"}],"dataRef":"r1.data.items"}]}""").RootElement;
+
+        var result = AgentService.BuildVisualizations(vizArgs, cache);
+
+        result[0].Data.Should().HaveCount(1);
+        result[0].Data![0]["itemName"]!.ToString().Should().Be("Phở");
+    }
+
+    [Fact]
     public void BuildVisualizations_Table_ParsesColumnsAndData()
     {
         var cache = new Dictionary<string, JsonElement>

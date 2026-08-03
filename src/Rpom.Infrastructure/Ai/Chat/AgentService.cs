@@ -193,14 +193,24 @@ internal sealed class AgentService(
         string? dataRef, IReadOnlyDictionary<string, JsonElement> toolResults)
     {
         if (string.IsNullOrWhiteSpace(dataRef)) return null;
-        string[] parts = dataRef.Split('.', 2);
-        if (!toolResults.TryGetValue(parts[0], out JsonElement root)) return null;
-        JsonElement node = root;
-        if (parts.Length == 2 && (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty(parts[1], out node)))
-            return null;
-        // Forgiving fallback: the model sometimes refs the tool result object (e.g. "r1")
-        // instead of its array field (e.g. "r1.items"). If the node is an object whose only
-        // array-valued property is the data, descend into it automatically.
+        string[] parts = dataRef.Split('.');
+        if (!toolResults.TryGetValue(parts[0], out JsonElement node)) return null;
+
+        // Walk the remaining path segments. Tolerate a "data" segment the model may add by
+        // mirroring the tool-output envelope ({resultId, data:{...}}) even though the cache
+        // stores only the inner payload — skip any segment that doesn't resolve but is "data".
+        foreach (string seg in parts.Skip(1))
+        {
+            if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty(seg, out var child))
+                node = child;
+            else if (seg == "data")
+                continue; // envelope wrapper the model hallucinated; ignore
+            else
+                return null;
+        }
+
+        // Forgiving fallback: the model sometimes refs the result object (e.g. "r1") instead of
+        // its array field. If the node is an object with exactly one array property, descend.
         if (node.ValueKind == JsonValueKind.Object)
         {
             var arrays = node.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array).ToList();
