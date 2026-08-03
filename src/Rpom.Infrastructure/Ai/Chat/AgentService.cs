@@ -3,9 +3,12 @@ using MediatR;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Inventory.GetStockDashboard;
 using Rpom.Application.Reports;
+using Rpom.Application.Reports.IngredientConsumption;
 using Rpom.Application.Reports.ItemReport;
 using Rpom.Application.Reports.RevenueReport;
+using Rpom.Application.Reports.ShiftReport;
 using Rpom.Application.Reports.TopSellerReport;
 using Rpom.Domain.Ai;
 using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
@@ -129,6 +132,39 @@ internal sealed class AgentService(
                 periodB = new { revenue = rb, bills = b.Value.BillCount, avgPerBill = b.Value.AverageBill },
                 changePct,
             };
+            string id = $"r{++rid}";
+            toolResults[id] = JsonSerializer.SerializeToElement(payload);
+            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
+        }
+
+        if (name == "getStockLevel")
+        {
+            string? search = GetStr(args, "search");
+            bool? lowOnly = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("lowOnly", out var lo) && lo.ValueKind is JsonValueKind.True or JsonValueKind.False ? lo.GetBoolean() : null;
+            var res = await sender.Send(new GetStockDashboard.Query(search, lowOnly), ct);
+            var payload = new { items = res.Value.Select(x => new { itemName = x.ItemName, uom = x.BaseUomCode, currentQty = x.CurrentQty, reserved = x.ReservedQty, threshold = x.LowStockThreshold }) };
+            string id = $"r{++rid}";
+            toolResults[id] = JsonSerializer.SerializeToElement(payload);
+            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
+        }
+
+        if (name == "getIngredientConsumption")
+        {
+            DateTime? from = ParseDate(args, "fromDate");
+            DateTime? to = ParseDate(args, "toDate");
+            var res = await sender.Send(new IngredientConsumption.Query(new ReportFilter(from, to, null, null, null, null)), ct);
+            var payload = new { items = res.Value.Select(x => new { ingredient = x.IngredientName, uom = x.BaseUomCode, consumed = x.TotalConsumedQty, currentStock = x.CurrentStock, percentUsed = x.PercentUsed }) };
+            string id = $"r{++rid}";
+            toolResults[id] = JsonSerializer.SerializeToElement(payload);
+            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
+        }
+
+        if (name == "getCashVariance")
+        {
+            DateTime? from = ParseDate(args, "fromDate");
+            DateTime? to = ParseDate(args, "toDate");
+            var res = await sender.Send(new ShiftReport.Query(new ReportFilter(from, to, null, null, null, null)), ct);
+            var payload = new { sessions = res.Value.Select(x => new { counter = x.CounterName, shift = x.ShiftName, staff = x.ClosedByStaffName, openingCash = x.OpeningCash, expected = x.ExpectedClosingCash, actual = x.ActualClosingCash, variance = x.Variance, revenue = x.TotalRevenue }) };
             string id = $"r{++rid}";
             toolResults[id] = JsonSerializer.SerializeToElement(payload);
             return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
