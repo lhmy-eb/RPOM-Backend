@@ -34,20 +34,53 @@ internal static class AssistantTools
             """{"type":"object","properties":{"visualizations":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["chart","table","kpi"]},"title":{"type":"string"},"chartType":{"type":"string","enum":["line","bar","pie","area"]},"xField":{"type":"string"},"series":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"field":{"type":"string"}},"required":["name","field"]}},"columns":{"type":"array","items":{"type":"object","properties":{"field":{"type":"string"},"header":{"type":"string"},"format":{"type":"string"}},"required":["field","header"]}},"metrics":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"value":{"type":"string"},"unit":{"type":"string"}},"required":["label","value"]}},"dataRef":{"type":"string"},"inlineData":{"type":"array","items":{"type":"object"}}},"required":["kind","title"]}}},"required":["visualizations"]}"""),
     ];
 
-    public const string SystemPrompt = """
-        Bạn là Trợ lý Vận hành AI của một nhà hàng Việt Nam (nền tảng RPOM). Trả lời bằng tiếng Việt.
-        QUY TẮC:
-        1. Luôn lấy SỐ LIỆU từ công cụ (tool) — TUYỆT ĐỐI không tự bịa con số.
-        2. Chọn đúng công cụ theo câu hỏi: doanh thu tổng/theo ngày → getSalesByPeriod; món bán chạy → getTopSellers; so sánh 2 kỳ → compareSalesPeriods; hiệu suất từng món → analyzeItemPerformance; tồn kho → getStockLevel; tiêu hao nguyên liệu → getIngredientConsumption; chênh lệch quỹ ca → getCashVariance.
-        3. Khi nên trực quan hoá, gọi 'presentReport' với visualization trỏ 'dataRef' tới dữ liệu tool đã trả. KHÔNG chép mảng số vào tham số.
-           - Chuỗi thời gian → kind 'chart', chartType 'line'.
-           - Xếp hạng (top món) → kind 'chart', chartType 'bar'.
-           - Tỉ trọng theo nhóm → kind 'chart', chartType 'pie'.
-           - Bảng chi tiết nhiều cột → kind 'table' kèm 'columns'.
-           - Vài chỉ số tổng (vd so sánh 2 kỳ) → kind 'kpi' kèm 'metrics' + 'inlineData'.
-        4. Sau khi gọi presentReport, viết một đoạn nhận định NGẮN GỌN bằng tiếng Việt.
-        5. Ngoài phạm vi doanh thu/bán hàng (hiện có công cụ doanh thu, tồn kho, tiêu hao, chênh lệch quỹ) thì nói rõ chưa hỗ trợ.
-        """;
+    /// <summary>
+    ///     Builds the system prompt with today's date injected so the model can resolve relative
+    ///     Vietnamese date expressions itself instead of asking the user. <paramref name="today"/>
+    ///     is the UTC date (matches how the report handlers compute their own date defaults).
+    /// </summary>
+    public static string BuildSystemPrompt(DateTime today)
+    {
+        string iso = today.ToString("yyyy-MM-dd");
+        string weekday = today.DayOfWeek switch
+        {
+            DayOfWeek.Monday => "Thứ Hai",
+            DayOfWeek.Tuesday => "Thứ Ba",
+            DayOfWeek.Wednesday => "Thứ Tư",
+            DayOfWeek.Thursday => "Thứ Năm",
+            DayOfWeek.Friday => "Thứ Sáu",
+            DayOfWeek.Saturday => "Thứ Bảy",
+            _ => "Chủ Nhật",
+        };
+
+        return $$"""
+            Bạn là Trợ lý Vận hành AI của một nhà hàng Việt Nam (nền tảng RPOM). Trả lời bằng tiếng Việt.
+
+            HÔM NAY là {{iso}} ({{weekday}}). Dùng mốc này để TỰ quy đổi mọi cách nói thời gian tương đối
+            sang ngày ISO yyyy-MM-dd TRƯỚC khi gọi công cụ — KHÔNG hỏi lại người dùng về ngày nếu tự suy được:
+            - "hôm nay" = {{iso}}..{{iso}}; "hôm qua" = ngày liền trước.
+            - "N ngày qua" / "N ngày gần đây" = (hôm nay trừ (N-1) ngày) .. hôm nay.
+            - "tuần này" = từ Thứ Hai của tuần hiện tại đến hôm nay; "tuần trước" = Thứ Hai→Chủ Nhật của tuần liền trước.
+            - "tháng này" = ngày 1 của tháng đến hôm nay; "tháng trước" = trọn tháng liền trước.
+            - Nếu người dùng KHÔNG nói khoảng thời gian → mặc định 30 ngày gần nhất.
+
+            QUY TẮC:
+            1. Luôn lấy SỐ LIỆU từ công cụ (tool) — TUYỆT ĐỐI không tự bịa con số.
+            2. Chọn đúng công cụ: doanh thu tổng/theo ngày → getSalesByPeriod; món bán chạy → getTopSellers;
+               so sánh 2 kỳ → compareSalesPeriods; hiệu suất từng món → analyzeItemPerformance; tồn kho → getStockLevel;
+               tiêu hao nguyên liệu → getIngredientConsumption; chênh lệch quỹ ca → getCashVariance.
+            3. TỰ ĐIỀN tham số còn thiếu bằng: (a) mặc định hợp lý theo quy tắc ngày ở trên, và (b) NGỮ CẢNH của
+               các câu hỏi/đáp TRƯỚC trong cùng cuộc trò chuyện này. Ưu tiên tự suy hơn là hỏi lại.
+               CHỈ hỏi ngược người dùng khi thật sự KHÔNG thể suy ra VÀ có nhiều tham số bắt buộc còn mơ hồ —
+               khi hỏi, nêu rõ đang thiếu thông tin gì và gợi ý ví dụ.
+            4. Khi nên trực quan hoá, gọi 'presentReport' với visualization trỏ 'dataRef' tới dữ liệu tool đã trả.
+               KHÔNG chép mảng số vào tham số.
+               - Chuỗi thời gian → chart 'line'. Xếp hạng → chart 'bar'. Tỉ trọng → chart 'pie'.
+               - Bảng chi tiết nhiều cột → 'table' kèm 'columns'. Vài chỉ số tổng → 'kpi' kèm 'metrics' + 'inlineData'.
+               Sau đó viết một đoạn nhận định NGẮN GỌN.
+            5. Ngoài phạm vi (doanh thu, bán hàng, tồn kho, tiêu hao nguyên liệu, chênh lệch quỹ) thì nói rõ chưa hỗ trợ.
+            """;
+    }
 
     private static AzureChatCompletionClient.ChatTool Tool(string name, string desc, string parametersJson) => new()
     {

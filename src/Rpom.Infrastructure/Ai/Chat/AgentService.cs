@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
@@ -27,11 +28,32 @@ internal sealed class AgentService(
         AiConversation convo = await LoadOrCreateConversationAsync(conversationId, now, ct);
         int seq = convo.MessageCount;
 
+        // System prompt carries today's date so the model resolves relative dates itself.
         var messages = new List<Msg>
         {
-            new() { Role = "system", Content = AssistantTools.SystemPrompt },
-            new() { Role = "user", Content = userMessage },
+            new() { Role = "system", Content = AssistantTools.BuildSystemPrompt(now) },
         };
+
+        // Replay prior turns of THIS conversation (current session only) so follow-up questions
+        // have context. Only USER/ASSISTANT text is persisted (tool traffic is not), so the replay
+        // is a clean alternating transcript. Cap to the most recent turns to bound token cost.
+        if (convo.Id != 0)
+        {
+            var history = await db.AiMessages
+                .Where(m => m.ConversationId == convo.Id
+                    && (m.Role == AiMessageRole.User || m.Role == AiMessageRole.Assistant))
+                .OrderBy(m => m.SequenceNumber)
+                .Select(m => new { m.Role, m.Content })
+                .ToListAsync(ct);
+            foreach (var h in history.TakeLast(20))
+                messages.Add(new Msg
+                {
+                    Role = h.Role == AiMessageRole.User ? "user" : "assistant",
+                    Content = h.Content,
+                });
+        }
+
+        messages.Add(new Msg { Role = "user", Content = userMessage });
         db.AiMessages.Add(NewMessage(convo, AiMessageRole.User, userMessage, ++seq, now));
 
         var toolResults = new Dictionary<string, JsonElement>(); // resultId → data
