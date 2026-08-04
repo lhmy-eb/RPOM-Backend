@@ -270,7 +270,7 @@ public sealed class AccessSeeder(
             // (Pages.NextErpSchedule, "Lịch làm việc", Modules.NextErp),
             (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
             (Pages.NextErpReports, "Báo cáo & Phân tích", Modules.NextErp),
-            // (Pages.NextErpAi, "AI Conversational", Modules.NextErp),
+            (Pages.NextErpAi, "Trợ lý AI", Modules.NextErp),
 
             (Pages.CashierFloorPlan, "Floor Plan", Modules.Cashier),
             (Pages.CashierTickets, "Tickets", Modules.Cashier),
