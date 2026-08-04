@@ -74,7 +74,9 @@ internal sealed class AgentService(
         {
             ChatCompletion? completion = await client.CompleteAsync(messages, AssistantTools.Defs, ct);
             if (completion is null)
-                return new AgentTurnResult(convo.Id, "AI chưa được cấu hình (Azure OpenAI).", visualizations);
+                return new AgentTurnResult(convo.Id,
+                    "Xin lỗi, trợ lý AI hiện chưa phản hồi được (chưa cấu hình hoặc yêu cầu bị từ chối). Vui lòng thử lại hoặc diễn đạt câu hỏi khác.",
+                    visualizations);
             totalTokens += completion.TotalTokens;
 
             var calls = completion.Message.ToolCalls;

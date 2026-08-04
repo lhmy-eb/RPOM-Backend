@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Configuration;
 
@@ -12,7 +13,8 @@ namespace Rpom.Infrastructure.Ai.Chat;
 ///     ?api-version=2025-01-01-preview, header api-key. Returns the assistant message so callers
 ///     can run their own tool loop.
 /// </summary>
-internal sealed class AzureChatCompletionClient(HttpClient http, IConfigValueService config)
+internal sealed class AzureChatCompletionClient(
+    HttpClient http, IConfigValueService config, ILogger<AzureChatCompletionClient> logger)
 {
     private const string ApiVersion = "2025-01-01-preview";
     private static readonly JsonSerializerOptions Json = new()
@@ -20,7 +22,11 @@ internal sealed class AzureChatCompletionClient(HttpClient http, IConfigValueSer
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    /// <summary>Null when Azure is not configured (documented "chưa cấu hình AI" path).</summary>
+    /// <summary>
+    ///     Null when Azure is not configured, OR when Azure rejects the request (4xx/5xx — e.g.
+    ///     content filter, malformed input, quota). A rejection must NOT crash the chat turn; the
+    ///     caller treats null as "unavailable" and returns a friendly narrative instead of a 500.
+    /// </summary>
     public async Task<ChatCompletion?> CompleteAsync(
         IReadOnlyList<ChatMessage> messages, IReadOnlyList<ChatTool>? tools, CancellationToken ct)
     {
@@ -36,7 +42,15 @@ internal sealed class AzureChatCompletionClient(HttpClient http, IConfigValueSer
         using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body, options: Json) };
         req.Headers.TryAddWithoutValidation("api-key", apiKey);
         using HttpResponseMessage resp = await http.SendAsync(req, ct);
-        resp.EnsureSuccessStatusCode();
+        if (!resp.IsSuccessStatusCode)
+        {
+            // Azure rejected the request (content filter, malformed input, quota, transient 5xx…).
+            // Log the status + body for diagnosis and degrade gracefully — never bubble a 500 to the user.
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            logger.LogWarning("Azure chat-completions returned {Status}: {Body}",
+                (int)resp.StatusCode, errBody.Length > 500 ? errBody[..500] : errBody);
+            return null;
+        }
         ChatResponse? parsed = await resp.Content.ReadFromJsonAsync<ChatResponse>(Json, ct);
         var choice = parsed?.Choices?.FirstOrDefault();
         return choice is null ? null : new ChatCompletion(choice.Message, choice.FinishReason, parsed!.Usage?.TotalTokens ?? 0);
