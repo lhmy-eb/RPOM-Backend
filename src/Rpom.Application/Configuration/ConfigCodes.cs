@@ -106,4 +106,5 @@ public static class ConfigCodes
     public const string AzureOpenAiEndpoint = "azure_openai.endpoint";
     public const string AzureOpenAiApiKey = "azure_openai.api_key";
     public const string AzureOpenAiDeployment = "azure_openai.deployment";
+    public const string AzureOpenAiEmbeddingDeployment = "azure_openai.embedding_deployment";
 }

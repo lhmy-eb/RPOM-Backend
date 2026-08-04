@@ -127,7 +127,8 @@ public sealed class ConfigValueSeeder(
             // ----- Azure OpenAI (lock-suggestion advisor) -----
             (ConfigCodes.AzureOpenAiEndpoint, "", ConfigValueType.Text, "Base URL Azure OpenAI/Foundry — tenant-specific, loaded by scripts/azure-openai.local.sh", ConfigGroup.AiLockSuggestion),
             (ConfigCodes.AzureOpenAiApiKey, "", ConfigValueType.Text, "API key Azure OpenAI/Foundry — tenant-specific, loaded by scripts/azure-openai.local.sh", ConfigGroup.AiLockSuggestion),
-            (ConfigCodes.AzureOpenAiDeployment, "gpt-5.1", ConfigValueType.Text, "Tên deployment model trên Azure OpenAI/Foundry", ConfigGroup.AiLockSuggestion)
+            (ConfigCodes.AzureOpenAiDeployment, "gpt-5.1", ConfigValueType.Text, "Tên deployment model trên Azure OpenAI/Foundry", ConfigGroup.AiLockSuggestion),
+            (ConfigCodes.AzureOpenAiEmbeddingDeployment, "text-embedding-3-small", ConfigValueType.Text, "Tên deployment embedding trên Azure OpenAI/Foundry — dùng cho RAG", ConfigGroup.AiLockSuggestion)
         };
 
         var existing = (await db.ConfigValues.Select(x => x.Code).ToListAsync(ct)).ToHashSet();
