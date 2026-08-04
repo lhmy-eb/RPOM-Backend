@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Pgvector.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
@@ -18,7 +19,8 @@ using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
 namespace Rpom.Infrastructure.Ai.Chat;
 
 internal sealed class AgentService(
-    AzureChatCompletionClient client, ISender sender, IDbContext db, IDateTimeProvider clock, IEmbeddingService embedding)
+    AzureChatCompletionClient client, ISender sender, IDbContext db, IDateTimeProvider clock,
+    IEmbeddingService embedding, ILogger<AgentService> logger)
     : IAgentService
 {
     private const int MaxRounds = 6;
@@ -79,8 +81,27 @@ internal sealed class AgentService(
                 foreach (var call in calls)
                 {
                     string output;
-                    (output, rid) = await DispatchToolAsync(call.Function.Name, call.Function.Arguments,
-                        toolResults, visualizations, rid, ct);
+                    try
+                    {
+                        (output, rid) = await DispatchToolAsync(call.Function.Name, call.Function.Arguments,
+                            toolResults, visualizations, rid, ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw; // genuine cancellation must propagate, not be reported to the model
+                    }
+                    catch (Exception ex)
+                    {
+                        // One failing tool must not kill the whole turn: log the real error and hand the
+                        // model a generic failure note so it can respond gracefully or try another path.
+                        logger.LogError(ex, "AI tool {Tool} failed", call.Function.Name);
+                        output = JsonSerializer.Serialize(new
+                        {
+                            error = "tool_execution_failed",
+                            tool = call.Function.Name,
+                            note = "Không lấy được dữ liệu từ công cụ này. Hãy nói rõ với người dùng nếu không thể trả lời.",
+                        });
+                    }
                     messages.Add(new Msg { Role = "tool", ToolCallId = call.Id, Content = output });
                 }
                 continue;
