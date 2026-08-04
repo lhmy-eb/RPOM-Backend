@@ -22,11 +22,15 @@ internal sealed class AgentService(
 {
     private const int MaxRounds = 6;
 
-    public async Task<AgentTurnResult> RunAsync(long? conversationId, string userMessage, CancellationToken ct)
+    public async Task<AgentTurnResult> RunAsync(int ownerStaffId, long? conversationId, string userMessage, CancellationToken ct)
     {
         DateTime now = clock.UtcNow;
-        AiConversation convo = await LoadOrCreateConversationAsync(conversationId, now, ct);
+        AiConversation convo = await LoadOrCreateConversationAsync(ownerStaffId, conversationId, now, ct);
         int seq = convo.MessageCount;
+
+        // Auto-title from the first user message of the session (once, not on every turn).
+        if (convo.Title is null)
+            convo.Title = userMessage.Length <= 60 ? userMessage : userMessage[..60] + "…";
 
         // System prompt carries today's date so the model resolves relative dates itself.
         var messages = new List<Msg>
@@ -85,7 +89,9 @@ internal sealed class AgentService(
             break;
         }
 
-        db.AiMessages.Add(NewMessage(convo, AiMessageRole.Assistant, narrative, ++seq, clock.UtcNow));
+        var assistantMsg = NewMessage(convo, AiMessageRole.Assistant, narrative, ++seq, clock.UtcNow);
+        assistantMsg.VisualizationsJson = visualizations.Count > 0 ? JsonSerializer.Serialize(visualizations) : null;
+        db.AiMessages.Add(assistantMsg);
         convo.MessageCount = seq;
         convo.UpdatedAt = clock.UtcNow;
         await db.SaveChangesAsync(ct);
@@ -278,16 +284,17 @@ internal sealed class AgentService(
         return RowsFrom(node);
     }
 
-    private async Task<AiConversation> LoadOrCreateConversationAsync(long? id, DateTime now, CancellationToken ct)
+    private async Task<AiConversation> LoadOrCreateConversationAsync(
+        int ownerStaffId, long? id, DateTime now, CancellationToken ct)
     {
         if (id is long existing)
         {
             var convo = await db.AiConversations.FindAsync([existing], ct);
-            if (convo is not null) return convo;
+            if (convo is not null) return convo; // do not overwrite an existing conversation's owner
         }
         var created = new AiConversation
         {
-            OwnerStaffId = null, Title = null, Status = AiConversationStatus.Active,
+            OwnerStaffId = ownerStaffId, Title = null, Status = AiConversationStatus.Active,
             StartedAt = now, CreatedAt = now, UpdatedAt = now, MessageCount = 0,
         };
         db.AiConversations.Add(created);

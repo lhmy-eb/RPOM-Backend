@@ -505,6 +505,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("token_count");
 
+                    b.Property<string>("VisualizationsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("visualizations_json");
+
                     b.HasKey("Id")
                         .HasName("pk_ai_messages");
 

@@ -26,6 +26,13 @@ public class AiMessage : Entity
     /// <summary>LLM token count snapshot — for cost tracking + context-window management.</summary>
     public int? TokenCount { get; set; }
 
+    /// <summary>
+    ///     JSON array of the visualizations rendered for this ASSISTANT turn (the resolved
+    ///     AiVisualization list). NULL for turns with no charts and for non-ASSISTANT messages.
+    ///     Persisted so reopening a past session re-renders its charts, not only its text.
+    /// </summary>
+    public string? VisualizationsJson { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public virtual AiConversation Conversation { get; set; } = null!;

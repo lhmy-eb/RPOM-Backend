@@ -1,5 +1,6 @@
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Abstraction.User;
 using Rpom.Domain.Common;
 
 namespace Rpom.Application.Ai.Chat;
@@ -11,11 +12,11 @@ public static class SendChatMessage
     public sealed record Response(
         long ConversationId, string Narrative, IReadOnlyList<AiVisualization> Visualizations);
 
-    internal sealed class Handler(IAgentService agent) : ICommandHandler<Command, Response>
+    internal sealed class Handler(IAgentService agent, ICurrentStaff currentStaff) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command c, CancellationToken ct)
         {
-            AgentTurnResult r = await agent.RunAsync(c.ConversationId, c.Message, ct);
+            AgentTurnResult r = await agent.RunAsync(currentStaff.StaffAccountId, c.ConversationId, c.Message, ct);
             return Result.Success(new Response(r.ConversationId, r.Narrative, r.Visualizations));
         }
     }
