@@ -119,6 +119,7 @@ public interface IDbContext
     DbSet<LockSuggestionIngredient> LockSuggestionIngredients { get; }
     DbSet<LockSuggestionItem> LockSuggestionItems { get; }
     DbSet<AiRestaurantContext> AiRestaurantContexts { get; }
+    DbSet<RestaurantKnowledge> RestaurantKnowledge { get; }
 
     // --- Cross-cutting: Audit ---
     DbSet<AuditLog> AuditLogs { get; }

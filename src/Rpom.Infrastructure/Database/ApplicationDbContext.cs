@@ -115,6 +115,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<LockSuggestionIngredient> LockSuggestionIngredients => Set<LockSuggestionIngredient>();
     public DbSet<LockSuggestionItem> LockSuggestionItems => Set<LockSuggestionItem>();
     public DbSet<AiRestaurantContext> AiRestaurantContexts => Set<AiRestaurantContext>();
+    public DbSet<RestaurantKnowledge> RestaurantKnowledge => Set<RestaurantKnowledge>();
 
     // --- Cross-cutting: Audit ---
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();

@@ -149,6 +149,7 @@ public sealed class AccessSeeder(
 
             (Permissions.AiAsk, "Ask AI Operations Assistant", PermissionGroups.Ai),
             (Permissions.AiViewNotifications, "View AI notifications", PermissionGroups.Ai),
+            (Permissions.AiKnowledgeManage, "Manage restaurant knowledge articles for the AI assistant", PermissionGroups.Ai),
 
             (Permissions.StaffAccountManage, "Manage staff accounts", PermissionGroups.Access),
             (Permissions.RoleManage, "Manage roles", PermissionGroups.Access),

@@ -102,6 +102,7 @@ public static class Permissions
     // ============ AI Operations Assistant ============
     public const string AiAsk = "ai:ask";
     public const string AiViewNotifications = "ai:view_notifications";
+    public const string AiKnowledgeManage = "ai:knowledge_manage";
 
     // ============ AI Lock Suggestion — Kitchen Staff / Manager / Owner ============
     public const string AiLockSuggestionView = "ai_lock_suggestion:view";

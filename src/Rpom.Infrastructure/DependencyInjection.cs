@@ -140,6 +140,7 @@ public static class DependencyInjection
         services.AddHttpClient<Ai.Chat.AzureChatCompletionClient>();
         services.AddHttpClient<Rpom.Application.Abstraction.Ai.IEmbeddingService, Ai.Chat.AzureEmbeddingClient>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.IAgentService, Ai.Chat.AgentService>();
+        services.AddScoped<Rpom.Application.Abstraction.Ai.IRestaurantKnowledgeIndexer, Ai.Chat.RestaurantKnowledgeIndexer>();
         services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
         services.ConfigureOptions<ConfigureAutoUnlockAllItemsJob>();
         services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();
