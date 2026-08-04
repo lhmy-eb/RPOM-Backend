@@ -24,7 +24,7 @@ internal sealed class RagDocumentChunkConfiguration : IEntityTypeConfiguration<R
 
         builder.ToTable(t => t.HasCheckConstraint(
             "ck_rag_document_chunk_source_type",
-            "source_type IN ('GLOSSARY', 'BUSINESS_RULE', 'PROCESS_PLAYBOOK', 'AI_SPEC')"));
+            "source_type IN ('GLOSSARY', 'BUSINESS_RULE', 'PROCESS_PLAYBOOK', 'AI_SPEC', 'RESTAURANT_KNOWLEDGE')"));
 
         builder.HasIndex(x => x.SourceType);
         builder.HasIndex(x => new { x.SourceType, x.SourceRef }).HasDatabaseName("ix_rag_document_chunk_source");

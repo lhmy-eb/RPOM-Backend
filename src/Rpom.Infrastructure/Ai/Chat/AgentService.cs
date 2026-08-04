@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Pgvector.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
@@ -17,7 +18,7 @@ using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
 namespace Rpom.Infrastructure.Ai.Chat;
 
 internal sealed class AgentService(
-    AzureChatCompletionClient client, ISender sender, IDbContext db, IDateTimeProvider clock)
+    AzureChatCompletionClient client, ISender sender, IDbContext db, IDateTimeProvider clock, IEmbeddingService embedding)
     : IAgentService
 {
     private const int MaxRounds = 6;
@@ -198,6 +199,17 @@ internal sealed class AgentService(
             return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
         }
 
+        if (name == "explainConcept")
+        {
+            string query = GetStr(args, "query") ?? "";
+            float[]? qv = string.IsNullOrWhiteSpace(query) ? null : await embedding.EmbedAsync(query, ct);
+            if (qv is null)
+                return ("""{"matches":[],"note":"Tri thức nhà hàng chưa được cấu hình hoặc câu hỏi rỗng."}""", rid);
+            var matches = await RetrieveKnowledgeAsync(db, qv, 4, ct);
+            var payload = new { matches = matches.Select(m => new { source = m.SourceRef, content = m.ChunkText }) };
+            return (JsonSerializer.Serialize(payload), rid);
+        }
+
         if (name == "presentReport")
         {
             visualizations.AddRange(BuildVisualizations(args, toolResults));
@@ -205,6 +217,23 @@ internal sealed class AgentService(
         }
 
         return ("""{"error":"unknown tool"}""", rid);
+    }
+
+    /// <summary>Cosine-nearest RESTAURANT_KNOWLEDGE chunks for a query embedding. Public + static so
+    /// it can be unit-tested against a Testcontainers pgvector DB without the LLM in the loop.</summary>
+    public static async Task<IReadOnlyList<(string SourceRef, string ChunkText)>> RetrieveKnowledgeAsync(
+        IDbContext db, float[] queryVector, int topK, CancellationToken ct)
+    {
+        var vec = new Pgvector.Vector(queryVector);
+        var rows = await db.RagDocumentChunks
+            .Where(c => c.IsActive
+                && c.SourceType == RagSourceType.RestaurantKnowledge
+                && c.Embedding != null)
+            .OrderBy(c => c.Embedding!.CosineDistance(vec))
+            .Take(topK)
+            .Select(c => new { c.SourceRef, c.ChunkText })
+            .ToListAsync(ct);
+        return rows.Select(r => (r.SourceRef, r.ChunkText)).ToList();
     }
 
     /// <summary>Resolve each visualization's dataRef against cached tool results and inject rows.</summary>

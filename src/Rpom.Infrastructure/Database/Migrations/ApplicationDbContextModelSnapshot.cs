@@ -1075,7 +1075,7 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.ToTable("rag_document_chunks", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_rag_document_chunk_source_type", "source_type IN ('GLOSSARY', 'BUSINESS_RULE', 'PROCESS_PLAYBOOK', 'AI_SPEC')");
+                            t.HasCheckConstraint("ck_rag_document_chunk_source_type", "source_type IN ('GLOSSARY', 'BUSINESS_RULE', 'PROCESS_PLAYBOOK', 'AI_SPEC', 'RESTAURANT_KNOWLEDGE')");
                         });
                 });
 

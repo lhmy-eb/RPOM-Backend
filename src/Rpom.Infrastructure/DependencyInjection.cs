@@ -138,6 +138,7 @@ public static class DependencyInjection
             Ai.LockSuggestionAdvisor>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.ILockSuggestionTools, Ai.LockSuggestionTools>();
         services.AddHttpClient<Ai.Chat.AzureChatCompletionClient>();
+        services.AddHttpClient<Rpom.Application.Abstraction.Ai.IEmbeddingService, Ai.Chat.AzureEmbeddingClient>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.IAgentService, Ai.Chat.AgentService>();
         services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
         services.ConfigureOptions<ConfigureAutoUnlockAllItemsJob>();

@@ -29,6 +29,9 @@ internal static class AssistantTools
         Tool("getCashVariance",
             "Chênh lệch quỹ tiền mặt theo ca đã đóng trong khoảng ngày: quầy, ca, nhân viên, đầu ca, cuối ca thực tế, kỳ vọng, chênh lệch (variance), doanh thu. Dùng cho 'chênh lệch quỹ' / 'ca nào lệch tiền'. Ngày ISO yyyy-MM-dd.",
             """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
+        Tool("explainConcept",
+            "Tra cứu TRI THỨC/QUY TRÌNH nghiệp vụ của nhà hàng (không phải số liệu). Dùng cho câu hỏi về 'quy trình', 'cách xử lý', 'quy định', 'hướng dẫn' — ví dụ 'quy trình mở ca', 'xử lý khiếu nại khách'. Trả về các đoạn tài liệu liên quan kèm nguồn để trả lời có căn cứ.",
+            """{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"""),
         Tool("presentReport",
             "Yêu cầu giao diện HIỂN THỊ dữ liệu. KHÔNG lấy dữ liệu. Mỗi visualization trỏ tới dữ liệu một tool đã gọi qua 'dataRef' (vd 'r1.daily', 'r2' cho mảng gốc); KHÔNG tự chép số. Chọn kind+chartType hợp ngữ cảnh: chuỗi thời gian→chart line; xếp hạng→chart bar; tỉ trọng→chart pie; danh sách chi tiết→table (kèm columns); vài con số tổng→kpi (kèm metrics, dùng inlineData). series/columns tham chiếu tên field trong data.",
             """{"type":"object","properties":{"visualizations":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["chart","table","kpi"]},"title":{"type":"string"},"chartType":{"type":"string","enum":["line","bar","pie","area"]},"xField":{"type":"string"},"series":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"field":{"type":"string"}},"required":["name","field"]}},"columns":{"type":"array","items":{"type":"object","properties":{"field":{"type":"string"},"header":{"type":"string"},"format":{"type":"string"}},"required":["field","header"]}},"metrics":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"value":{"type":"string"},"unit":{"type":"string"}},"required":["label","value"]}},"dataRef":{"type":"string"},"inlineData":{"type":"array","items":{"type":"object"}}},"required":["kind","title"]}}},"required":["visualizations"]}"""),
@@ -68,7 +71,8 @@ internal static class AssistantTools
             1. Luôn lấy SỐ LIỆU từ công cụ (tool) — TUYỆT ĐỐI không tự bịa con số.
             2. Chọn đúng công cụ: doanh thu tổng/theo ngày → getSalesByPeriod; món bán chạy → getTopSellers;
                so sánh 2 kỳ → compareSalesPeriods; hiệu suất từng món → analyzeItemPerformance; tồn kho → getStockLevel;
-               tiêu hao nguyên liệu → getIngredientConsumption; chênh lệch quỹ ca → getCashVariance.
+               tiêu hao nguyên liệu → getIngredientConsumption; chênh lệch quỹ ca → getCashVariance;
+               câu hỏi về quy trình/nghiệp vụ/quy định/hướng dẫn → explainConcept.
             3. TỰ ĐIỀN tham số còn thiếu bằng: (a) mặc định hợp lý theo quy tắc ngày ở trên, và (b) NGỮ CẢNH của
                các câu hỏi/đáp TRƯỚC trong cùng cuộc trò chuyện này. Ưu tiên tự suy hơn là hỏi lại.
                CHỈ hỏi ngược người dùng khi thật sự KHÔNG thể suy ra VÀ có nhiều tham số bắt buộc còn mơ hồ —
@@ -79,6 +83,8 @@ internal static class AssistantTools
                - Bảng chi tiết nhiều cột → 'table' kèm 'columns'. Vài chỉ số tổng → 'kpi' kèm 'metrics' + 'inlineData'.
                Sau đó viết một đoạn nhận định NGẮN GỌN.
             5. Ngoài phạm vi (doanh thu, bán hàng, tồn kho, tiêu hao nguyên liệu, chênh lệch quỹ) thì nói rõ chưa hỗ trợ.
+            6. Với câu hỏi khái niệm/quy trình: gọi explainConcept và trả lời DỰA TRÊN các đoạn trả về; nếu không có
+               đoạn phù hợp, nói rõ "chưa có thông tin trong tri thức nhà hàng" (đừng bịa). Nêu nguồn (source) khi có.
             """;
     }
 
