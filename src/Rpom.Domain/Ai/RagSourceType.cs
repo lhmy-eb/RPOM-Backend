@@ -7,4 +7,5 @@ public static class RagSourceType
     public const string BusinessRule = "BUSINESS_RULE";
     public const string ProcessPlaybook = "PROCESS_PLAYBOOK";
     public const string AiSpec = "AI_SPEC";
+    public const string RestaurantKnowledge = "RESTAURANT_KNOWLEDGE";
 }

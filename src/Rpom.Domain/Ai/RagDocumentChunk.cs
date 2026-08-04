@@ -19,6 +19,10 @@ public class RagDocumentChunk : Entity
     /// <summary>Human-readable source pointer: "Glossary §3.10", "BR-INV5", "Process Playbook E.4 step 3".</summary>
     public string SourceRef { get; set; } = null!;
 
+    /// <summary>FK-by-convention to the owning source record (e.g. RestaurantKnowledge.Id) so chunks
+    /// can be re-embedded/deleted as a set. NULL for sources without a DB record (system docs).</summary>
+    public long? SourceId { get; set; }
+
     /// <summary>The actual content chunk fed into LLM context.</summary>
     public string ChunkText { get; set; } = null!;
 

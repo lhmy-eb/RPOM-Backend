@@ -1026,6 +1026,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
+                    b.Property<long?>("SourceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_id");
+
                     b.Property<string>("SourceRef")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -1059,6 +1063,9 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.HasIndex("IsActive")
                         .HasDatabaseName("ix_rag_document_chunks_is_active");
+
+                    b.HasIndex("SourceId")
+                        .HasDatabaseName("ix_rag_document_chunks_source_id");
 
                     b.HasIndex("SourceType")
                         .HasDatabaseName("ix_rag_document_chunks_source_type");
