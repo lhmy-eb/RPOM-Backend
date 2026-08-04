@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -67,20 +68,33 @@ internal sealed class AgentService(
         var visualizations = new List<AiVisualization>();
         string narrative = "";
         int rid = 0;
+        int totalTokens = 0; // accumulated across all round trips of this turn
 
         for (int round = 0; round < MaxRounds; round++)
         {
             ChatCompletion? completion = await client.CompleteAsync(messages, AssistantTools.Defs, ct);
             if (completion is null)
                 return new AgentTurnResult(convo.Id, "AI chưa được cấu hình (Azure OpenAI).", visualizations);
+            totalTokens += completion.TotalTokens;
 
             var calls = completion.Message.ToolCalls;
             if (completion.FinishReason == "tool_calls" && calls is { Count: > 0 })
             {
                 messages.Add(new Msg { Role = "assistant", Content = completion.Message.Content, ToolCalls = calls });
+
+                // Persist a TOOL_CALL message so the AI monitor screen can show what the model
+                // requested this round; each individual tool run is logged against it below.
+                var toolMsg = NewMessage(convo, AiMessageRole.ToolCall,
+                    JsonSerializer.Serialize(calls.Select(c => new { c.Function.Name, c.Function.Arguments })),
+                    ++seq, clock.UtcNow);
+                db.AiMessages.Add(toolMsg);
+
                 foreach (var call in calls)
                 {
+                    var callSw = Stopwatch.StartNew();
                     string output;
+                    string status = AiToolCallStatus.Success;
+                    string? error = null;
                     try
                     {
                         (output, rid) = await DispatchToolAsync(call.Function.Name, call.Function.Arguments,
@@ -95,6 +109,8 @@ internal sealed class AgentService(
                         // One failing tool must not kill the whole turn: log the real error and hand the
                         // model a generic failure note so it can respond gracefully or try another path.
                         logger.LogError(ex, "AI tool {Tool} failed", call.Function.Name);
+                        status = AiToolCallStatus.Error;
+                        error = ex.Message;
                         output = JsonSerializer.Serialize(new
                         {
                             error = "tool_execution_failed",
@@ -102,6 +118,20 @@ internal sealed class AgentService(
                             note = "Không lấy được dữ liệu từ công cụ này. Hãy nói rõ với người dùng nếu không thể trả lời.",
                         });
                     }
+                    callSw.Stop();
+
+                    db.AiToolCallLogs.Add(new AiToolCallLog
+                    {
+                        Message = toolMsg,
+                        ToolName = call.Function.Name,
+                        InputJson = call.Function.Arguments,
+                        OutputJson = status == AiToolCallStatus.Success ? output : null,
+                        Status = status,
+                        ErrorMessage = error,
+                        LatencyMs = (int)callSw.ElapsedMilliseconds,
+                        CreatedAt = clock.UtcNow,
+                    });
+
                     messages.Add(new Msg { Role = "tool", ToolCallId = call.Id, Content = output });
                 }
                 continue;
@@ -113,6 +143,7 @@ internal sealed class AgentService(
 
         var assistantMsg = NewMessage(convo, AiMessageRole.Assistant, narrative, ++seq, clock.UtcNow);
         assistantMsg.VisualizationsJson = visualizations.Count > 0 ? JsonSerializer.Serialize(visualizations) : null;
+        assistantMsg.TokenCount = totalTokens > 0 ? totalTokens : null; // whole-turn token cost, for the monitor screen
         db.AiMessages.Add(assistantMsg);
         convo.MessageCount = seq;
         convo.UpdatedAt = clock.UtcNow;
