@@ -125,9 +125,11 @@ public static class CreateCashPayment
             // nên KHÔNG ràng buộc theo ticket.RefundAmount. Dòng payment âm sẽ làm giảm
             // PaidAmount tương ứng.
 
-            // Tiền thối tại quầy = phần khách đưa dư so với số cấn trừ (chỉ tính khi > 0).
-            var changeAmount = request.ReceivedAmount - request.Amount;
-            ticket.ChangeAmount = changeAmount;
+            // Tiền thối của RIÊNG giao dịch này — chỉ dùng để tạo dòng payment âm và trả về cho
+            // client. Ticket.ChangeAmount (tổng tiền trả lại khách của cả hoá đơn) do
+            // RefreshPaymentTotalsService dẫn xuất từ các dòng payment âm, không gán tay ở đây:
+            // gán tay sẽ ghi đè lẫn nhau khi hoá đơn trả nhiều lần và để lại số sai khi xoá phiếu.
+            long changeAmount = isRefund ? 0L : request.ReceivedAmount - request.Amount;
 
             var method = await dbContext.PaymentMethods
                 .FirstOrDefaultAsync(x => x.Code == PaymentMethodCodes.Cash && x.IsActive, ct);

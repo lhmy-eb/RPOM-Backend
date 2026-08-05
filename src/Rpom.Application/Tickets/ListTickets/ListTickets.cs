@@ -144,7 +144,7 @@ public static class ListTickets
                     t.Id, t.Code, t.TableId, t.TableCode, t.AreaId, t.AreaName,
                     t.CounterId, t.CounterName, t.Status, t.GuestCount, t.WaiterName,
                     t.OpenedAt, t.ClosedAt, t.TotalAmount, t.PaidAmount,
-                    t.TotalAmount - t.PaidAmount,
+                    Math.Max(0m, t.TotalAmount - t.PaidAmount),   // overpay belongs to RefundAmount
                     string.Join(" + ", payByTicket.GetValueOrDefault(t.Id, [])),
                     0, // OrderItemCount = 0 simplified for performance
                     t.Subtotal, t.DiscountAmount, t.DiscountPercent,

@@ -143,7 +143,7 @@ public static class GetTicketsOnTable
                     t.VatAmount,
                     t.TotalAmount,
                     t.PaidAmount,
-                    t.TotalAmount - t.PaidAmount,
+                    Math.Max(0m, t.TotalAmount - t.PaidAmount),   // overpay belongs to RefundAmount
                     cartCount > 0,
                     pendingPaymentSet.Contains(t.Id),
                     t.HasGuestQrToken,

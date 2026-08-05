@@ -53,6 +53,10 @@ public static class TicketErrors
         "Ticket.NotFullyPaid",
         "Hoá đơn chưa thanh toán đủ — không thể đóng.");
 
+    public static readonly Error RefundOutstanding = Error.Conflict(
+        "Ticket.RefundOutstanding",
+        "Khách đã trả thừa so với tổng tiền hoá đơn — hãy hoàn lại phần chênh lệch cho khách trước khi đóng.");
+
     public static readonly Error HasProcessingOrder = Error.Conflict(
         "Ticket.HasProcessingOrder",
         "Hoá đơn còn item đợt gọi món đang chế biến (PROCESSING). Hãy hoàn tất (DONE) hoặc huỷ các món/đợt đó trước khi đóng.");

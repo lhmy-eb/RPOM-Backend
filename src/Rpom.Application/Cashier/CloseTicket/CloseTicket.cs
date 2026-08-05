@@ -66,6 +66,12 @@ public static class CloseTicket
             if (ticket.TotalAmount - ticket.PaidAmount > 0)
                 return Result.Failure<Response>(TicketErrors.NotFullyPaid);
 
+            // Overpaid — e.g. a discount was applied after the customer already settled in full.
+            // Closing here would strand the refund: the obligation only lives in PaidAmount vs
+            // TotalAmount, so once the ticket closes nothing records that money is owed back.
+            if (ticket.PaidAmount - ticket.TotalAmount > 0)
+                return Result.Failure<Response>(TicketErrors.RefundOutstanding);
+
             var openOrders = await db.Orders
                 .Where(o => o.TicketId == ticket.Id
                             && o.Status != OrderStatus.Done
