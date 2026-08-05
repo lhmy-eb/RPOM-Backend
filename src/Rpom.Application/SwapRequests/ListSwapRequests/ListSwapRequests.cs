@@ -17,9 +17,14 @@ public static class ListSwapRequests
 
     public sealed record Response(
         int Id,
-        int RequesterStaffAccountId, string RequesterName,
+        int RequesterStaffAccountId, string RequesterName, string RequesterRoleName,
         int TargetStaffAccountId, string TargetName,
-        DateTime EarliestShiftStartAt, string Status, DateTime CreatedAt);
+        DateOnly RequesterWorkDate, string RequesterShiftName,
+        TimeOnly RequesterBeginTime, TimeOnly RequesterEndTime,
+        DateOnly TargetWorkDate, string TargetShiftName,
+        TimeOnly TargetBeginTime, TimeOnly TargetEndTime,
+        DateTime EarliestShiftStartAt, string Status, DateTime CreatedAt,
+        string? ReviewNote);
 
     internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff)
         : IQueryHandler<Query, IReadOnlyList<Response>>
@@ -44,12 +49,20 @@ public static class ListSwapRequests
                 from r in q
                 join requester in db.StaffAccounts on r.RequesterStaffAccountId equals requester.Id
                 join target in db.StaffAccounts on r.TargetStaffAccountId equals target.Id
+                join role in db.Roles on requester.RoleId equals role.Id
+                join reqAsn in db.ScheduleAssignments on r.RequesterAssignmentId equals reqAsn.Id
+                join tgtAsn in db.ScheduleAssignments on r.TargetAssignmentId equals tgtAsn.Id
+                join reqShift in db.Shifts on reqAsn.ShiftId equals reqShift.Id
+                join tgtShift in db.Shifts on tgtAsn.ShiftId equals tgtShift.Id
                 orderby r.CreatedAt descending
                 select new Response(
                     r.Id,
-                    r.RequesterStaffAccountId, requester.FullName,
+                    r.RequesterStaffAccountId, requester.FullName, role.Name,
                     r.TargetStaffAccountId, target.FullName,
-                    r.EarliestShiftStartAt, r.Status, r.CreatedAt))
+                    reqAsn.WorkDate, reqShift.Name, reqShift.BeginTime, reqShift.EndTime,
+                    tgtAsn.WorkDate, tgtShift.Name, tgtShift.BeginTime, tgtShift.EndTime,
+                    r.EarliestShiftStartAt, r.Status, r.CreatedAt,
+                    r.ReviewNote))
                 .ToListAsync(ct);
 
             return Result.Success<IReadOnlyList<Response>>(rows);
