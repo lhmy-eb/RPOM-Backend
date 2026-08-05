@@ -22,6 +22,9 @@ public class ShiftSwapRequest : Entity
     /// <summary>MIN shift-start of the two assignments — drives lead-time, escalation, expiry.</summary>
     public DateTime EarliestShiftStartAt { get; set; }
 
+    /// <summary>Requester's reason for wanting the swap (shown to the target and the reviewing manager).</summary>
+    public string? Reason { get; set; }
+
     public string Status { get; set; } = SwapStatus.Pending;
     public int? ReviewedByStaffAccountId { get; set; }
     public string? ReviewNote { get; set; }

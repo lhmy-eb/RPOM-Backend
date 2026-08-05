@@ -1,3 +1,4 @@
+using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
@@ -17,9 +18,17 @@ namespace Rpom.Application.SwapRequests.CreateSwapRequest;
 /// </summary>
 public static class CreateSwapRequest
 {
-    public sealed record Command(int RequesterAssignmentId, int TargetAssignmentId) : ICommand<Response>;
+    public sealed record Command(int RequesterAssignmentId, int TargetAssignmentId, string? Reason = null) : ICommand<Response>;
 
     public sealed record Response(int Id, string Status, DateTime EarliestShiftStartAt);
+
+    internal sealed class Validator : AbstractValidator<Command>
+    {
+        public Validator()
+        {
+            RuleFor(x => x.Reason).MaximumLength(500);
+        }
+    }
 
     internal sealed class Handler(
         IDbContext db,
@@ -81,6 +90,7 @@ public static class CreateSwapRequest
                 TargetStaffAccountId = target.StaffAccountId!.Value,
                 TargetAssignmentVersion = target.Version,
                 EarliestShiftStartAt = earliest,
+                Reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim(),
                 Status = SwapStatus.Pending,
                 CreatedAt = now,
                 UpdatedAt = now

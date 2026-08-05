@@ -24,7 +24,8 @@ public static class ListSwapRequests
         DateOnly TargetWorkDate, string TargetShiftName,
         TimeOnly TargetBeginTime, TimeOnly TargetEndTime,
         DateTime EarliestShiftStartAt, string Status, DateTime CreatedAt,
-        string? ReviewNote);
+        string? Reason, string? ReviewNote,
+        int? ReviewedByStaffAccountId, string? ReviewedByStaffAccountName);
 
     internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff)
         : IQueryHandler<Query, IReadOnlyList<Response>>
@@ -54,6 +55,8 @@ public static class ListSwapRequests
                 join tgtAsn in db.ScheduleAssignments on r.TargetAssignmentId equals tgtAsn.Id
                 join reqShift in db.Shifts on reqAsn.ShiftId equals reqShift.Id
                 join tgtShift in db.Shifts on tgtAsn.ShiftId equals tgtShift.Id
+                join rvw in db.StaffAccounts on r.ReviewedByStaffAccountId equals rvw.Id into rvwJoin
+                from reviewer in rvwJoin.DefaultIfEmpty()
                 orderby r.CreatedAt descending
                 select new Response(
                     r.Id,
@@ -62,7 +65,8 @@ public static class ListSwapRequests
                     reqAsn.WorkDate, reqShift.Name, reqShift.BeginTime, reqShift.EndTime,
                     tgtAsn.WorkDate, tgtShift.Name, tgtShift.BeginTime, tgtShift.EndTime,
                     r.EarliestShiftStartAt, r.Status, r.CreatedAt,
-                    r.ReviewNote))
+                    r.Reason, r.ReviewNote,
+                    r.ReviewedByStaffAccountId, reviewer != null ? reviewer.FullName : null))
                 .ToListAsync(ct);
 
             return Result.Success<IReadOnlyList<Response>>(rows);
