@@ -201,6 +201,81 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
         second.Error.Code.Should().Be("Swap.AlreadyPending");
     }
 
+    [Fact]
+    public async Task Create_RequesterAlreadyHasOverlappingShift_Fails()
+    {
+        // A already works Tue 06:00-14:00 under a different role — the exact same day+time as B's slot
+        // (the slot A would move INTO). Approving the swap would double-book A that hour.
+        var mgrRole = await _ctx.Roles.FirstAsync(r => r.Code == "MANAGER");
+        var shift = await _ctx.Shifts.FirstAsync();
+        var schedule = await _ctx.Schedules.FirstAsync();
+        DateTime now = DateTime.UtcNow;
+        _ctx.ScheduleAssignments.Add(new ScheduleAssignment
+        {
+            ScheduleId = schedule.Id, WorkDate = Week.AddDays(1), ShiftId = shift.Id, RoleId = mgrRole.Id,
+            StaffAccountId = _staffA, CreatedAt = now, UpdatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var result = await Create(_staffA).Handle(
+            new CreateSwapRequest.Command(_assignA, _assignB), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Swap.RequesterScheduleConflict");
+    }
+
+    [Fact]
+    public async Task Create_TargetAlreadyHasOverlappingShift_Fails()
+    {
+        // B already works Mon 06:00-14:00 under a different role — the exact same day+time as A's slot
+        // (the slot B would move INTO). Approving the swap would double-book B that hour.
+        var mgrRole = await _ctx.Roles.FirstAsync(r => r.Code == "MANAGER");
+        var shift = await _ctx.Shifts.FirstAsync();
+        var schedule = await _ctx.Schedules.FirstAsync();
+        DateTime now = DateTime.UtcNow;
+        _ctx.ScheduleAssignments.Add(new ScheduleAssignment
+        {
+            ScheduleId = schedule.Id, WorkDate = Week, ShiftId = shift.Id, RoleId = mgrRole.Id,
+            StaffAccountId = _staffB, CreatedAt = now, UpdatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var result = await Create(_staffA).Handle(
+            new CreateSwapRequest.Command(_assignA, _assignB), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Swap.TargetScheduleConflict");
+    }
+
+    [Fact]
+    public async Task Create_RequesterHasAdjacentNonOverlappingShift_Succeeds()
+    {
+        // A also works Tue 15:00-23:00 — starts right after B's slot ends (14:00), so there's no real
+        // time clash (only the advisory MIN_REST policy would fire) — must NOT block creation.
+        var eveningShift = new Shift
+        {
+            Code = "S2", Name = "Ca chiều", BeginTime = new TimeOnly(15, 0), EndTime = new TimeOnly(23, 0),
+            IsActive = true, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
+        };
+        _ctx.Shifts.Add(eveningShift);
+        await _ctx.SaveChangesAsync();
+
+        var mgrRole = await _ctx.Roles.FirstAsync(r => r.Code == "MANAGER");
+        var schedule = await _ctx.Schedules.FirstAsync();
+        DateTime now = DateTime.UtcNow;
+        _ctx.ScheduleAssignments.Add(new ScheduleAssignment
+        {
+            ScheduleId = schedule.Id, WorkDate = Week.AddDays(1), ShiftId = eveningShift.Id, RoleId = mgrRole.Id,
+            StaffAccountId = _staffA, CreatedAt = now, UpdatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var result = await Create(_staffA).Handle(
+            new CreateSwapRequest.Command(_assignA, _assignB), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+    }
+
     // ---------- Cancel ----------
 
     [Fact]
@@ -341,6 +416,52 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
         await CreatePendingAsync();
         var after = await handler.Handle(new ListSwapCandidates.Query(_assignA), CancellationToken.None);
         after.Value.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Candidates_ExcludesWhenRequesterAlreadyOverlapsCandidateSlot()
+    {
+        // A already works Tue 06:00-14:00 (B's slot) under a different role — swapping in would
+        // double-book A, so B must not appear as a candidate.
+        var mgrRole = await _ctx.Roles.FirstAsync(r => r.Code == "MANAGER");
+        var shift = await _ctx.Shifts.FirstAsync();
+        var schedule = await _ctx.Schedules.FirstAsync();
+        DateTime now = DateTime.UtcNow;
+        _ctx.ScheduleAssignments.Add(new ScheduleAssignment
+        {
+            ScheduleId = schedule.Id, WorkDate = Week.AddDays(1), ShiftId = shift.Id, RoleId = mgrRole.Id,
+            StaffAccountId = _staffA, CreatedAt = now, UpdatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var result = await new ListSwapCandidates.Handler(_ctx, StaffAs(_staffA), ClockAt(Now), Config())
+            .Handle(new ListSwapCandidates.Query(_assignA), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Candidates_ExcludesWhenCandidateStaffAlreadyOverlapsRequesterSlot()
+    {
+        // B already works Mon 06:00-14:00 (A's slot) under a different role — swapping in would
+        // double-book B, so B must not appear as a candidate.
+        var mgrRole = await _ctx.Roles.FirstAsync(r => r.Code == "MANAGER");
+        var shift = await _ctx.Shifts.FirstAsync();
+        var schedule = await _ctx.Schedules.FirstAsync();
+        DateTime now = DateTime.UtcNow;
+        _ctx.ScheduleAssignments.Add(new ScheduleAssignment
+        {
+            ScheduleId = schedule.Id, WorkDate = Week, ShiftId = shift.Id, RoleId = mgrRole.Id,
+            StaffAccountId = _staffB, CreatedAt = now, UpdatedAt = now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var result = await new ListSwapCandidates.Handler(_ctx, StaffAs(_staffA), ClockAt(Now), Config())
+            .Handle(new ListSwapCandidates.Query(_assignA), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Should().BeEmpty();
     }
 
     [Fact]
