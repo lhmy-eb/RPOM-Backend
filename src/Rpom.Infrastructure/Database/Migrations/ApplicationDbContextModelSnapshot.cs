@@ -6378,6 +6378,11 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("escalation_email_sent_at");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
                     b.Property<int>("RequesterAssignmentId")
                         .HasColumnType("integer")
                         .HasColumnName("requester_assignment_id");
