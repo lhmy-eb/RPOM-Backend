@@ -10,8 +10,8 @@ using Testcontainers.PostgreSql;
 namespace Rpom.Application.Tests.Access;
 
 /// <summary>
-///     The assignable-role list must hide the elevated roles (MANAGER, ADMIN_VENDOR) while still
-///     offering every other active role, including custom ones the Owner creates.
+///     The assignable-role list must hide the elevated roles (OWNER, MANAGER, ADMIN_VENDOR) while
+///     still offering every other active role, including custom ones the Owner creates.
 /// </summary>
 public sealed class ListAssignableRolesTests : IAsyncLifetime
 {
@@ -74,10 +74,11 @@ public sealed class ListAssignableRolesTests : IAsyncLifetime
     }
 
     [Fact] // the whole point of the endpoint
-    public async Task ExcludesManagerAndAdminVendor()
+    public async Task ExcludesTheElevatedRoles()
     {
         var codes = await AssignableCodesAsync();
 
+        codes.Should().NotContain(Roles.Owner);
         codes.Should().NotContain(Roles.Manager);
         codes.Should().NotContain(Roles.AdminVendor);
     }
@@ -87,7 +88,6 @@ public sealed class ListAssignableRolesTests : IAsyncLifetime
     {
         var codes = await AssignableCodesAsync();
 
-        codes.Should().Contain(Roles.Owner);
         codes.Should().Contain(Roles.Cashier);
         codes.Should().Contain(Roles.OrderStaff);
         codes.Should().Contain(Roles.KitchenStaff);
@@ -113,7 +113,7 @@ public sealed class ListAssignableRolesTests : IAsyncLifetime
         var codes = await AssignableCodesAsync();
 
         codes.Should().BeEquivalentTo([
-            Roles.Owner, Roles.Cashier, Roles.OrderStaff, Roles.KitchenStaff, "SHIFT_LEAD"
+            Roles.Cashier, Roles.OrderStaff, Roles.KitchenStaff, "SHIFT_LEAD"
         ]);
     }
 

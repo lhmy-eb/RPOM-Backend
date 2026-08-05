@@ -51,8 +51,9 @@ public static class RevenueReport
         decimal AverageServiceDurationMinutes);
 
     /// <summary>
-    ///     One day-slot for the revenue trend chart. <see cref="Label" /> is the day
-    ///     number only (no month). <see cref="PreviousRevenue" /> is the revenue of the
+    ///     One day-slot for the revenue trend chart. <see cref="Label" /> is the real
+    ///     date as dd/MM, so slots stay unique when the range spans months.
+    ///     <see cref="PreviousRevenue" /> is the revenue of the
     ///     day at the same offset in the immediately-preceding period of equal length,
     ///     so the two series align 1-to-1 by position on the X axis.
     /// </summary>
