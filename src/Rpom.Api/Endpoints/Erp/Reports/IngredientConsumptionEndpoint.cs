@@ -12,15 +12,16 @@ internal sealed class IngredientConsumptionEndpoint : IEndpoint
     {
         app.MapGet("api/reports/ingredient-consumption",
                 async (DateTime? fromDate, DateTime? toDate, int? itemId,
-                    int? counterId, ISender sender, CancellationToken ct) =>
+                    ISender sender, CancellationToken ct) =>
                 {
-                    var filter = new ReportFilter(fromDate, toDate, counterId, null, null, null);
+                    // Stock/ledger is restaurant-wide (no per-counter stock) → no counterId filter.
+                    var filter = new ReportFilter(fromDate, toDate, null, null, null, null);
                     var result = await sender.Send(new IngredientConsumption.Query(filter, itemId), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.ReportItemConsumption)
             .WithTags("Reports").WithName("IngredientConsumption")
             .Produces<ApiResult<IReadOnlyList<IngredientConsumption.Response>>>()
-            .WithSummary("Ingredient consumption via BOM over date range");
+            .WithSummary("Actual ingredient consumption from the StockMovement ledger over a date range");
     }
 }

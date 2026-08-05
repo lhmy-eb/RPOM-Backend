@@ -180,6 +180,34 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         final.TotalAmount.Should().Be(108_000m);
     }
 
+    [Fact] // ticket already settled, then the total moves down → the overpayment must surface
+    public async Task TotalDropsBelowPaidAmount_SurfacesRefundDue_WithoutMovingMoney()
+    {
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 1, "bàn 1");
+        await AddItem(ticket, _phoId, 1, "bàn 2");
+        var send = await Send(ticket);
+        send.Value.TotalAmount.Should().Be(108_000m);   // 2 * 50000 + 8% VAT
+
+        // Customer settles in full, ticket stays OPEN.
+        var settled = await _ctx.Tickets.FirstAsync(x => x.Id == ticket);
+        settled.PaidAmount = 108_000m;
+        await _ctx.SaveChangesAsync();
+
+        // Something afterwards drops the total below what was already paid — here a cancelled
+        // dish; a discount attaching later lands on the same recompute path.
+        var item = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket && o.Status == OrderItemStatus.Pending);
+        var cancel = await new CancelOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new CancelOrderItem.Command(ticket, _reasonActiveId, [new CancelOrderItem.CancelLine(item.Id)]), CancellationToken.None);
+        cancel.IsSuccess.Should().BeTrue();
+
+        var t = await _ctx.Tickets.AsNoTracking().FirstAsync(x => x.Id == ticket);
+        t.TotalAmount.Should().Be(54_000m);
+        t.PaidAmount.Should().Be(108_000m);    // untouched — recompute never settles anything
+        t.RefundAmount.Should().Be(54_000m);   // the obligation the cashier now has to pay back
+    }
+
     [Fact]
     public async Task CancelOrderItem_FullCancel_RecordsReasonActorAndTime()
     {

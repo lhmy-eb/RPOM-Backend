@@ -62,6 +62,9 @@ public sealed class TicketRecomputeIntegrationTests : IAsyncLifetime
         return rc;
     }
 
+    private TicketRecomputeService BuildService(IDateTimeProvider clock) =>
+        new(_ctx, DefaultRc(), clock);
+
     [Fact]
     public async Task Recompute_RollsUpTicketHeader_FromOrderItems()
     {
@@ -70,7 +73,7 @@ public sealed class TicketRecomputeIntegrationTests : IAsyncLifetime
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(new DateTime(2026, 6, 6, 8, 0, 0, DateTimeKind.Utc));
 
-        var svc = new TicketRecomputeService(_ctx, DefaultRc(), clock);
+        var svc = BuildService(clock);
 
         // Act
         await svc.RecomputeAsync(ticketId, CancellationToken.None);
@@ -86,6 +89,75 @@ public sealed class TicketRecomputeIntegrationTests : IAsyncLifetime
         var buckets = await _ctx.TicketItemSums.AsNoTracking()
             .Where(s => s.TicketId == ticketId).ToListAsync();
         buckets.Should().HaveCount(2);
+    }
+
+    [Fact] // a discount applied after the customer already paid must surface the overpayment
+    public async Task Recompute_WhenPaidExceedsTotal_SetsRefundAmountToTheOverpayment()
+    {
+        long ticketId = await SeedTicketWithTwoLinesAsync();
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(new DateTime(2026, 6, 6, 8, 0, 0, DateTimeKind.Utc));
+
+        // Customer settles 300000 against a ticket that rolls up to 216200.
+        await SeedSuccessfulPaymentAsync(ticketId, 300000m);
+
+        await BuildService(clock).RecomputeAsync(ticketId, CancellationToken.None);
+        await _ctx.SaveChangesAsync();
+
+        var ticket = await _ctx.Tickets.AsNoTracking().FirstAsync(t => t.Id == ticketId);
+        ticket.TotalAmount.Should().Be(216200m);
+        ticket.PaidAmount.Should().Be(300000m);
+        ticket.RefundAmount.Should().Be(83800m);
+    }
+
+    [Fact] // the common case must stay untouched — no phantom refund on an exactly-settled ticket
+    public async Task Recompute_WhenPaidMatchesTotal_LeavesRefundAmountAtZero()
+    {
+        long ticketId = await SeedTicketWithTwoLinesAsync();
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(new DateTime(2026, 6, 6, 8, 0, 0, DateTimeKind.Utc));
+
+        await SeedSuccessfulPaymentAsync(ticketId, 216200m);
+
+        await BuildService(clock).RecomputeAsync(ticketId, CancellationToken.None);
+        await _ctx.SaveChangesAsync();
+
+        var ticket = await _ctx.Tickets.AsNoTracking().FirstAsync(t => t.Id == ticketId);
+        ticket.PaidAmount.Should().Be(216200m);
+        ticket.RefundAmount.Should().Be(0m);
+    }
+
+    private async Task SeedSuccessfulPaymentAsync(long ticketId, decimal amount)
+    {
+        var now = new DateTime(2026, 6, 6, 7, 30, 0, DateTimeKind.Utc);
+        int staffId = await _ctx.StaffAccounts.Select(s => s.Id).FirstAsync();
+
+        var method = new PaymentMethod
+        {
+            Code = PaymentMethodCodes.Cash, Name = "Tiền mặt", IsActive = true,
+            CreatedAt = now, UpdatedAt = now,
+        };
+        _ctx.PaymentMethods.Add(method);
+        await _ctx.SaveChangesAsync();
+
+        _ctx.TicketPaymentDetails.Add(new TicketPaymentDetail
+        {
+            TicketId = ticketId,
+            PaymentMethodId = method.Id,
+            Amount = amount,
+            Status = TicketPaymentStatus.Success,
+            ProcessedAt = now,
+            ProcessedByStaffId = staffId,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+
+        // The payment handlers always write the row AND roll PaidAmount forward
+        // (RefreshPaymentTotalsService / the webhook's PaidAmount +=). Mirror both here, or the
+        // ticket would claim nothing was ever paid.
+        Ticket ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        ticket.PaidAmount = amount;
+        await _ctx.SaveChangesAsync();
     }
 
     /// <summary>

@@ -111,6 +111,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<AiToolCallLog> AiToolCallLogs => Set<AiToolCallLog>();
     public DbSet<AiNotification> AiNotifications => Set<AiNotification>();
     public DbSet<RagDocumentChunk> RagDocumentChunks => Set<RagDocumentChunk>();
+    public DbSet<LockSuggestion> LockSuggestions => Set<LockSuggestion>();
+    public DbSet<LockSuggestionIngredient> LockSuggestionIngredients => Set<LockSuggestionIngredient>();
+    public DbSet<LockSuggestionItem> LockSuggestionItems => Set<LockSuggestionItem>();
+    public DbSet<AiRestaurantContext> AiRestaurantContexts => Set<AiRestaurantContext>();
+    public DbSet<RestaurantKnowledge> RestaurantKnowledge => Set<RestaurantKnowledge>();
 
     // --- Cross-cutting: Audit ---
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();

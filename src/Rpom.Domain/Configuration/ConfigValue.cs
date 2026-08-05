@@ -19,6 +19,9 @@ public class ConfigValue : Entity
     /// <summary>Render/validation hint for the config UI: BOOL | TEXT | NUMBER | TIME.</summary>
     public string ValueType { get; set; } = null!;
 
+    /// <summary>Functional group for UI display (e.g. RestaurantProfile, Kitchen).</summary>
+    public ConfigGroup Group { get; set; }
+
     public string? Description { get; set; }
     public DateTime UpdatedAt { get; set; }
 

@@ -7,7 +7,7 @@ namespace Rpom.Application.Access.ListAssignableRoles;
 
 /// <summary>
 ///     Roles offered when assigning one to a staff account, with the elevated roles removed:
-///     MANAGER and ADMIN_VENDOR. Kept separate from ListRoles because that one drives the role tree
+///     OWNER, MANAGER and ADMIN_VENDOR. Kept separate from ListRoles because that one drives the role tree
 ///     in the account window, which must keep showing every role (a Manager account still has to
 ///     appear somewhere).
 ///     Custom roles created by the Owner are included — only the two elevated system roles are held

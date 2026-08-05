@@ -115,6 +115,11 @@ public interface IDbContext
     DbSet<AiToolCallLog> AiToolCallLogs { get; }
     DbSet<AiNotification> AiNotifications { get; }
     DbSet<RagDocumentChunk> RagDocumentChunks { get; }
+    DbSet<LockSuggestion> LockSuggestions { get; }
+    DbSet<LockSuggestionIngredient> LockSuggestionIngredients { get; }
+    DbSet<LockSuggestionItem> LockSuggestionItems { get; }
+    DbSet<AiRestaurantContext> AiRestaurantContexts { get; }
+    DbSet<RestaurantKnowledge> RestaurantKnowledge { get; }
 
     // --- Cross-cutting: Audit ---
     DbSet<AuditLog> AuditLogs { get; }

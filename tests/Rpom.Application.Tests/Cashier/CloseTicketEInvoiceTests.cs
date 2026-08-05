@@ -107,6 +107,29 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
         eInvoices.Should().BeEmpty();
     }
 
+    [Fact] // overpaid ticket must not close — the refund obligation dies with the OPEN status
+    public async Task CloseTicket_WhenCustomerOverpaid_IsRejected()
+    {
+        var ticket = await SeedOpenTicketAsync();
+
+        // Mirrors "paid in full, then a discount lowered the total".
+        ticket.PaidAmount = ticket.TotalAmount + 115950m;
+        await _ctx.SaveChangesAsync();
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("false");
+
+        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config);
+        var result = await handler.Handle(new CloseTicket.Command(ticket.Id), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.RefundOutstanding");
+
+        var persisted = await _ctx.Tickets.AsNoTracking().FirstAsync(t => t.Id == ticket.Id);
+        persisted.Status.Should().Be(TicketStatus.Open);
+        persisted.ClosedAt.Should().BeNull();
+    }
+
     // ==================== Seed helpers ====================
 
     private async Task<Ticket> SeedOpenTicketAsync()

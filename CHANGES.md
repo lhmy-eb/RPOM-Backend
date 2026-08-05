@@ -4,6 +4,37 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## AI Operations Assistant — sub-project 1.2: revenue tools + rich visualizations + floating dock (2026-08-03)
+
+- Three new data tools alongside `getSalesByPeriod`: `getTopSellers` (item ranking by revenue/quantity), `compareSalesPeriods` (two-period revenue comparison with `changePct`), `analyzeItemPerformance` (per-item quantity/revenue/discount breakdown) — each wraps an existing report query and caches its result for `presentReport` to reference, same grounding mechanism as 1.1.
+- `presentReport` schema grows from chart-only to `chart`/`table`/`kpi`, with `bar`/`pie`/`area` chart types alongside `line`, plus `columns`/`metrics`/`inlineData` — the system prompt now routes each question shape to the right tool and the right visualization kind.
+- FE `VisualizationRenderer` now actually renders all five kinds (bar/pie/area charts, tables, KPI metric cards), not just line charts; `AiChatPanel` gained empty-state suggested questions.
+- New `AiAssistantDock` — a floating button + slide-out chat panel mounted globally on the desktop shell — replaces the 1.1 desktop window as the assistant's entry point (the window still exists in the registry but no longer appears on the desktop).
+- SSE streaming is now permanently out of scope (product doesn't need it), superseding 1.1's "deferred, maybe later" framing. Still deferred: stock/schedule/staff tool clusters, RAG, proactive triggers, the eval harness, and source citation in the FE.
+
+---
+
+## AI Operations Assistant — vertical spine 1.1: sales tool + generative visualization (2026-08-03)
+
+- New `POST /api/ai/chat` (`ai:ask`) drives a bounded Azure OpenAI tool-calling loop (`AgentService`, max 6 rounds) with one data tool (`getSalesByPeriod`) and a presentation-only tool (`presentReport`) — the model asks the UI to render a chart, it never re-emits the numbers.
+- Generative visualization ("Cách 1"): `presentReport` args reference prior tool data by `dataRef` (e.g. `r1.daily`); the backend resolves it against a per-turn tool-result cache and injects the real rows before returning, so the chart can never show a hallucinated figure.
+- `AzureChatCompletionClient` generalizes the REST shape already proven by `LockSuggestionAdvisor` into a reusable client (same `api-version`, same config codes) — no new Azure infra, and confirms Azure OpenAI (not Anthropic) as the assistant's provider going forward.
+- FE: a minimal `WinAiAssistant` desktop window with a chat panel and a line-chart renderer (Syncfusion, reusing existing report charts) — non-streaming, single chart type, no sidebar yet.
+- Deferred to later sub-projects: remaining tool clusters (stock/schedule/staff), RAG, proactive triggers, SSE streaming, more chart kinds, and per-tool RBAC gating.
+
+---
+
+## AI lock suggestion — OR pipeline shipped, LLM advisor stubbed (2026-08-01)
+
+- New OR→LLM pipeline (`RunLockSuggestionPipeline`, Quartz every 60s + `POST /api/erp/ai-lock-suggestions/run-now`): forecasts per-dish demand from `TicketItemSums`, detects ingredient scarcity, runs a fractional-knapsack allocation, and gates on enabled/dedup-supersede/min-gain before ever waking an LLM.
+- KDS review flow (`GET .../lock-suggestions/pending`, `POST .../approve`, `POST .../reject`) locks approved lines through the existing `LockItemArea` command — never a direct table write; an already ingredient-locked dish counts as success, not failure.
+- `ILockSuggestionAdvisor` is registered as `NullLockSuggestionAdvisor` (returns null = "chưa qua AI") — no LLM provider is wired up yet, so every suggestion ships as pure-OR with `LlmVerdict = null`.
+- Data model: `LockSuggestion` / `LockSuggestionIngredient` / `LockSuggestionItem` + reused `AiRestaurantContext`/`AiConversation` trace tables — no separate benchmark table; `InOrRecommendation`/`InLlmRecommendation` per line are the benchmark.
+- The six `ai_lock_suggestion.*` config codes are defined but not yet seeded, so the feature is disabled out of the box until those rows are added.
+- 46 new tests across engine units (22), pipeline gates (11), approve/reject (6), and context/trace (7).
+
+---
+
 ## Assignable-roles endpoint (2026-07-31)
 
 - `GET /api/access/roles/assignable` (`staff_account:manage`) returns active roles **without** `MANAGER` and `ADMIN_VENDOR`, for role pickers on staff-account screens. Custom roles are included, so a new role becomes assignable with no code change.

@@ -70,6 +70,27 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
         ticket.DiscountPercent.Should().Be(10m);
     }
 
+    [Fact] // repro of LIVE-006: settled in full, then a discount drops the total below PaidAmount
+    public async Task Apply_AfterTicketWasPaidInFull_SetsRefundAmount()
+    {
+        var ticketId = await OpenAndSendAsync();
+
+        var paid = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        decimal settled = paid.TotalAmount;
+        paid.PaidAmount = settled;
+        await _ctx.SaveChangesAsync();
+
+        var apply = await new ApplyDiscountPolicy.Handler(
+            _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new ApplyDiscountPolicy.Command(ticketId, _policyId), CancellationToken.None);
+        apply.IsSuccess.Should().BeTrue();
+
+        var ticket = await _ctx.Tickets.AsNoTracking().FirstAsync(t => t.Id == ticketId);
+        ticket.TotalAmount.Should().BeLessThan(settled);
+        ticket.PaidAmount.Should().Be(settled);
+        ticket.RefundAmount.Should().Be(settled - ticket.TotalAmount);
+    }
+
     [Fact]
     public async Task Apply_PolicyNotActive_NotFound()
     {

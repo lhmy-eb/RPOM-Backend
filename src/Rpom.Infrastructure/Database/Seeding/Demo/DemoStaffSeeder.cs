@@ -282,6 +282,9 @@ public sealed class DemoStaffSeeder(IServiceScopeFactory serviceScopeFactory)
                 Permissions.OrderItemProcessReturn,
                 // Item availability toggle
                 Permissions.ItemToggleAvailability,
+                // AI lock suggestion
+                Permissions.AiLockSuggestionView,
+                Permissions.AiLockSuggestionReview,
                 // Notifications
                 Permissions.NotificationView,
                 // Schedule
@@ -353,6 +356,9 @@ public sealed class DemoStaffSeeder(IServiceScopeFactory serviceScopeFactory)
                 Permissions.PageAccessAssign,
                 // Notifications
                 Permissions.NotificationView,
+                // AI lock suggestion
+                Permissions.AiLockSuggestionView,
+                Permissions.AiLockSuggestionManage,
                 // Print
                 Permissions.PrintTrigger,
                 Permissions.PrintConfigManage,

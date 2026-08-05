@@ -11,6 +11,7 @@ using Rpom.Application.Reports.TopSellerReport;
 using Rpom.Application.Reports.ShiftReport;
 using Rpom.Application.Reports.ItemSalesDetail;
 using Rpom.Application.Reports.StockAlertReport;
+using Rpom.Application.Reports.IngredientConsumption;
 using Rpom.Application.Tickets.ListTickets;
 using Rpom.Application.Tickets.GetTicketAuditLog;
 using Rpom.Domain.Menu;
@@ -424,6 +425,64 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().Contain(r => r.ItemCode == "BEEF" && r.Status == "LOW" && r.CurrentQty == 5);
+    }
+
+    [Fact]
+    public async Task StockAlertReport_NoThreshold_ButOutOfStock_IsNegative()
+    {
+        var uom = await SeedUomAsync("KG", "Kilogram");
+        var item = new Item
+        {
+            Code = "SALT", Name = "Muoi", IsActive = true, IsStockable = true,
+            BaseUomId = uom.Id, LowStockThreshold = null,   // no threshold configured
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.Items.Add(item);
+        await _ctx.SaveChangesAsync();
+        _ctx.ItemStocks.Add(new ItemStock { ItemId = item.Id, CurrentQty = 0m, LastMovementAt = _now, UpdatedAt = _now });
+        await _ctx.SaveChangesAsync();
+
+        var handler = new StockAlertReport.Handler(_ctx);
+        var result = await handler.Handle(new StockAlertReport.Query(null, true), CancellationToken.None);
+
+        // Out of stock must alert even with no threshold (was wrongly "OK" before the fix).
+        result.Value.Should().Contain(r => r.ItemCode == "SALT" && r.Status == "NEGATIVE");
+    }
+
+    // ==================== Ingredient Consumption (ledger-based) ====================
+
+    [Fact]
+    public async Task IngredientConsumption_SumsDeductMovementsFromLedger()
+    {
+        var uom = await SeedUomAsync("GR", "Gram");
+        var staff = await SeedStaffAsync("cook_ic", "Cook IC");
+        var beef = new Item
+        {
+            Code = "BEEF-IC", Name = "Thit bo", IsActive = true, IsStockable = true,
+            BaseUomId = uom.Id, CreatedAt = _now, UpdatedAt = _now
+        };
+        _ctx.Items.Add(beef);
+        await _ctx.SaveChangesAsync();
+        _ctx.ItemStocks.Add(new ItemStock { ItemId = beef.Id, CurrentQty = 700m, LastMovementAt = _now, UpdatedAt = _now });
+
+        // Two DEDUCT rows in-period (−200, −100) and one out-of-period (−999) that must be excluded.
+        _ctx.StockMovements.Add(new StockMovement { ItemId = beef.Id, MovementType = StockMovementType.Deduct, QtyInBase = -200m, BalanceAfter = 800m, ReferenceType = StockMovementReferenceType.OrderDish, ReferenceId = 1, CreatedByStaffId = staff.Id, CreatedAt = _now.AddHours(-2) });
+        _ctx.StockMovements.Add(new StockMovement { ItemId = beef.Id, MovementType = StockMovementType.Deduct, QtyInBase = -100m, BalanceAfter = 700m, ReferenceType = StockMovementReferenceType.OrderDish, ReferenceId = 2, CreatedByStaffId = staff.Id, CreatedAt = _now.AddHours(-1) });
+        _ctx.StockMovements.Add(new StockMovement { ItemId = beef.Id, MovementType = StockMovementType.Deduct, QtyInBase = -999m, BalanceAfter = 0m, ReferenceType = StockMovementReferenceType.OrderDish, ReferenceId = 3, CreatedByStaffId = staff.Id, CreatedAt = _now.AddDays(-40) });
+        // A STOCK_IN row must NOT count as consumption.
+        _ctx.StockMovements.Add(new StockMovement { ItemId = beef.Id, MovementType = StockMovementType.StockIn, QtyInBase = 500m, BalanceAfter = 1200m, ReferenceType = StockMovementReferenceType.Manual, CreatedByStaffId = staff.Id, CreatedAt = _now.AddHours(-3) });
+        await _ctx.SaveChangesAsync();
+        _ctx.ChangeTracker.Clear();
+
+        var handler = new IngredientConsumption.Handler(_ctx);
+        var result = await handler.Handle(new IngredientConsumption.Query(
+            new ReportFilter(_now.Date.AddDays(-1), _now.Date.AddDays(1), null, null, null, null)), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var row = result.Value.Should().ContainSingle(r => r.IngredientCode == "BEEF-IC").Subject;
+        row.TotalConsumedQty.Should().Be(300m);   // 200 + 100, excludes out-of-period + STOCK_IN
+        row.CurrentStock.Should().Be(700m);
+        row.PercentUsed.Should().BeApproximately(300m / (700m + 300m) * 100, 0.01m);
     }
 
     // ==================== Ticket Management ====================

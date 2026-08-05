@@ -60,6 +60,8 @@ public static class Permissions
     /// </summary>
     public const string CashDrawerClose = "cash_drawer:close";
 
+    public const string CashDrawerViewSummary = "cash_drawer:view_summary";
+
     public const string PaymentCash = "payment:cash";
     public const string PaymentQr = "payment:qr";
     public const string PaymentCancelPending = "payment:cancel_pending";
@@ -100,6 +102,13 @@ public static class Permissions
     // ============ AI Operations Assistant ============
     public const string AiAsk = "ai:ask";
     public const string AiViewNotifications = "ai:view_notifications";
+    public const string AiKnowledgeManage = "ai:knowledge_manage";
+    public const string AiMonitor = "ai:monitor";
+
+    // ============ AI Lock Suggestion — Kitchen Staff / Manager / Owner ============
+    public const string AiLockSuggestionView = "ai_lock_suggestion:view";
+    public const string AiLockSuggestionReview = "ai_lock_suggestion:review";
+    public const string AiLockSuggestionManage = "ai_lock_suggestion:manage";
 
     // ============ Access Control — Owner ============
     public const string StaffAccountManage = "staff_account:manage";

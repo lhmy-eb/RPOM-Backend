@@ -118,11 +118,15 @@ public sealed class AccessSeeder(
             (Permissions.OrderItemMarkReady, "Mark dish READY", PermissionGroups.Kds),
             (Permissions.OrderItemProcessReturn, "Process a return line + optional restock", PermissionGroups.Kds),
             (Permissions.ItemToggleAvailability, "Toggle item out-of-stock availability", PermissionGroups.Kds),
+            (Permissions.AiLockSuggestionView, "View AI lock-suggestion queue", PermissionGroups.Kds),
+            (Permissions.AiLockSuggestionReview, "Approve/reject AI lock suggestions", PermissionGroups.Kds),
+            (Permissions.AiLockSuggestionManage, "Manage AI lock-suggestion config + run-now", PermissionGroups.Kds),
             (Permissions.NotificationView, "View operational notifications", PermissionGroups.Pos),
             (Permissions.OrderItemMarkDone, "Mark dish DONE (served)", PermissionGroups.Pos),
 
             (Permissions.CashDrawerOpen, "Open cash drawer at counter", PermissionGroups.Cashier),
             (Permissions.CashDrawerClose, "Close cash drawer (any opener)", PermissionGroups.Cashier),
+            (Permissions.CashDrawerViewSummary, "View cash drawer session summary", PermissionGroups.Cashier),
             (Permissions.CashDocumentCreateReceive, "Create cash receive voucher (phiếu thu)", PermissionGroups.Cashier),
             (Permissions.CashDocumentCreatePayment, "Create cash payment voucher (phiếu chi)", PermissionGroups.Cashier),
             (Permissions.CashDocumentVoid, "Void a cash voucher", PermissionGroups.Cashier),
@@ -145,6 +149,8 @@ public sealed class AccessSeeder(
 
             (Permissions.AiAsk, "Ask AI Operations Assistant", PermissionGroups.Ai),
             (Permissions.AiViewNotifications, "View AI notifications", PermissionGroups.Ai),
+            (Permissions.AiKnowledgeManage, "Manage restaurant knowledge articles for the AI assistant", PermissionGroups.Ai),
+            (Permissions.AiMonitor, "Monitor AI conversations, tool-call traces and usage stats", PermissionGroups.Ai),
 
             (Permissions.StaffAccountManage, "Manage staff accounts", PermissionGroups.Access),
             (Permissions.RoleManage, "Manage roles", PermissionGroups.Access),
@@ -264,9 +270,11 @@ public sealed class AccessSeeder(
             // NextERP — Future (uncomment khi window được build):
             // (Pages.NextErpFloorPlan, "Sơ đồ bàn", Modules.NextErp),
             // (Pages.NextErpSchedule, "Lịch làm việc", Modules.NextErp),
-            // (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
+            (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
             (Pages.NextErpReports, "Báo cáo & Phân tích", Modules.NextErp),
-            // (Pages.NextErpAi, "AI Conversational", Modules.NextErp),
+            (Pages.NextErpAi, "Trợ lý AI", Modules.NextErp),
+            (Pages.NextErpAiKnowledge, "Tri thức nghiệp vụ (AI)", Modules.NextErp),
+            (Pages.NextErpAiMonitor, "Nhật ký AI", Modules.NextErp),
 
             (Pages.CashierFloorPlan, "Floor Plan", Modules.Cashier),
             (Pages.CashierTickets, "Tickets", Modules.Cashier),

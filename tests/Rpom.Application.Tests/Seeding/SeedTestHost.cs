@@ -6,11 +6,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Rpom.Application.Abstraction.Authentication;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Infrastructure.Authentication;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Database.Seeding;
 using Rpom.Infrastructure.Database.Seeding.Demo;
 using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Inventory;
 using Testcontainers.PostgreSql;
 
 namespace Rpom.Application.Tests.Seeding;
@@ -57,6 +60,13 @@ public class SeedTestHost : IAsyncDisposable
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IDateTimeProvider, Rpom.Infrastructure.Clock.DateTimeProvider>();
 
+        // DemoInventorySeeder resolves IStockMovementService, which in turn needs IDbContext
+        // (the same scoped ApplicationDbContext instance) and IUomConverter — none of these
+        // were previously required by any seeder, so they must be registered here too.
+        services.AddScoped<IDbContext>(sp => sp.GetRequiredService<ApplicationDbContext>());
+        services.AddScoped<IUomConverter, UomConverter>();
+        services.AddScoped<IStockMovementService, StockMovementService>();
+
         services.AddScoped<AccessSeeder>();
         services.AddScoped<SystemLookupSeeder>();
         services.AddScoped<ConfigValueSeeder>();
@@ -68,6 +78,7 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<DemoPricingSeeder>();
         services.AddScoped<DemoStaffSeeder>();
         services.AddScoped<DemoOperationsSeeder>();
+        services.AddScoped<DemoInventorySeeder>();
 
         _provider = services.BuildServiceProvider();
 

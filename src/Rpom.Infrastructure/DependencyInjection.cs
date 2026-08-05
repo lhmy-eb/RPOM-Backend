@@ -104,6 +104,7 @@ public static class DependencyInjection
         services.AddSingleton<DemoPricingSeeder>();
         services.AddSingleton<DemoStaffSeeder>();
         services.AddSingleton<DemoOperationsSeeder>();
+        services.AddSingleton<DemoInventorySeeder>();
         services.AddSingleton<DemoDataSeeder>();
 
         return services;
@@ -130,6 +131,17 @@ public static class DependencyInjection
         services.Configure<OutboxOptions>(configuration.GetSection("Rpom:Outbox"));
         services.ConfigureOptions<ConfigureProcessOutboxJob>();
         services.ConfigureOptions<ConfigureMarkLateOrderItemsJob>();
+        // NullLockSuggestionAdvisor stays in the codebase as the documented "LLM unavailable"
+        // fallback contract, but LockSuggestionAdvisor (real Azure OpenAI advisor) is what's wired
+        // up — it already returns null itself when azure_openai.* config is missing/empty.
+        services.AddHttpClient<Rpom.Application.Ai.LockSuggestions.RunLockSuggestionPipeline.ILockSuggestionAdvisor,
+            Ai.LockSuggestionAdvisor>();
+        services.AddScoped<Rpom.Application.Abstraction.Ai.ILockSuggestionTools, Ai.LockSuggestionTools>();
+        services.AddHttpClient<Ai.Chat.AzureChatCompletionClient>();
+        services.AddHttpClient<Rpom.Application.Abstraction.Ai.IEmbeddingService, Ai.Chat.AzureEmbeddingClient>();
+        services.AddScoped<Rpom.Application.Abstraction.Ai.IAgentService, Ai.Chat.AgentService>();
+        services.AddScoped<Rpom.Application.Abstraction.Ai.IRestaurantKnowledgeIndexer, Ai.Chat.RestaurantKnowledgeIndexer>();
+        services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
         services.ConfigureOptions<ConfigureAutoUnlockAllItemsJob>();
         services.ConfigureOptions<ConfigureAutoGenerateScheduleJob>();
         services.ConfigureOptions<ConfigureAutoPublishScheduleJob>();

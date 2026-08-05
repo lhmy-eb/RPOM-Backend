@@ -111,7 +111,13 @@ public class Ticket : Entity
     /// <summary>MAX(0, PaidAmount − TotalAmount) — overpay to be refunded.</summary>
     public decimal RefundAmount { get; set; }
 
-    /// <summary>Cash change given back (only relevant when overpaid in cash).</summary>
+    /// <summary>
+    ///     Total cash handed back to the customer across the whole ticket — change from an
+    ///     overpayment plus refunds of an overpaid bill. Derived by RefreshPaymentTotalsService as
+    ///     |Σ negative SUCCESS payment rows|, never assigned per transaction.
+    ///     On a closed ticket PaidAmount == TotalAmount, so it satisfies
+    ///     (Σ positive rows) − TotalAmount == ChangeAmount — the identity the printed bill relies on.
+    /// </summary>
     public decimal ChangeAmount { get; set; }
 
     /// <summary>Set when this ticket was opened by seating a reservation (UC-R3). NULL for walk-ins.</summary>

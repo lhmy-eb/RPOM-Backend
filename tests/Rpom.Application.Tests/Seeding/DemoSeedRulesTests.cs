@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
 
@@ -512,6 +513,61 @@ public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<
         (await _host.Db.Tables.CountAsync()).Should().Be(tables);
         (await _host.Db.StaffAccounts.CountAsync()).Should().Be(staff);
         (await _host.Db.Shifts.CountAsync()).Should().Be(shifts);
+    }
+
+    // ── R13: inventory demo data ──────────────────────────────────────────────
+
+    [Fact] // every HasRecipe dish must have at least one BOM line (232 fake flags shipped once)
+    public async Task R13_EveryRecipeDish_HasBomLines()
+    {
+        var recipeIds = await _host.Db.Items.Where(i => i.HasRecipe).Select(i => i.Id).ToListAsync();
+        var withBom = await _host.Db.BomLines.Select(b => b.SellableItemId).Distinct().ToListAsync();
+        recipeIds.Except(withBom).Should().BeEmpty("HasRecipe=true without BOM is a lie the AI would trip on");
+    }
+
+    [Fact] // BOM must reference stockable materials, positive qty, in the material's base uom
+    public async Task R13_BomLines_AreWellFormed()
+    {
+        var rows = await _host.Db.BomLines
+            .Select(b => new { b.Quantity, b.UomId, MatStockable = b.MaterialItem.IsStockable, MatBase = b.MaterialItem.BaseUomId })
+            .ToListAsync();
+        rows.Should().NotBeEmpty();
+        rows.Should().OnlyContain(r => r.Quantity > 0m, "BOM quantity must be positive");
+        rows.Should().OnlyContain(r => r.MatStockable, "BOM references only stockable materials");
+        rows.Should().OnlyContain(r => r.UomId == r.MatBase, "BOM must use material's base UOM");
+    }
+
+    [Fact] // ItemStock must equal the movement ledger's last balance — it is DERIVED
+    public async Task R13_ItemStock_MatchesLedgerBalance()
+    {
+        var stocks = await _host.Db.ItemStocks.Select(s => new { s.ItemId, s.CurrentQty }).ToListAsync();
+        stocks.Should().NotBeEmpty();
+        foreach (var s in stocks)
+        {
+            decimal ledger = await _host.Db.StockMovements
+                .Where(m => m.ItemId == s.ItemId).SumAsync(m => m.QtyInBase);
+            s.CurrentQty.Should().Be(ledger, $"item {s.ItemId} stock must be the ledger sum");
+        }
+    }
+
+    [Fact] // DEDUCT history exists on multiple days — the forecaster needs a curve, not a point
+    public async Task R13_DeductHistory_SpansMultipleDays()
+    {
+        var days = await _host.Db.StockMovements
+            .Where(m => m.MovementType == StockMovementType.Deduct)
+            .Select(m => m.CreatedAt.Date).Distinct().CountAsync();
+        days.Should().BeGreaterThanOrEqualTo(5);
+    }
+
+    [Fact] // no material may already sit below its block floor — demo must start healthy-but-tight
+    public async Task R13_NoMaterial_StartsBelowItsFloor()
+    {
+        var rows = await _host.Db.ItemStocks
+            .Join(_host.Db.Items, s => s.ItemId, i => i.Id,
+                (s, i) => new { i.Code, s.CurrentQty, Floor = i.LowStockThreshold ?? 0m })
+            .ToListAsync();
+        rows.Should().NotBeEmpty();
+        rows.Should().OnlyContain(r => r.CurrentQty >= r.Floor);
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────

@@ -420,7 +420,7 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("message_count");
 
-                    b.Property<int>("OwnerStaffId")
+                    b.Property<int?>("OwnerStaffId")
                         .HasColumnType("integer")
                         .HasColumnName("owner_staff_id");
 
@@ -504,6 +504,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int?>("TokenCount")
                         .HasColumnType("integer")
                         .HasColumnName("token_count");
+
+                    b.Property<string>("VisualizationsJson")
+                        .HasColumnType("text")
+                        .HasColumnName("visualizations_json");
 
                     b.HasKey("Id")
                         .HasName("pk_ai_messages");
@@ -611,6 +615,48 @@ namespace Rpom.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Ai.AiRestaurantContext", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int?>("UpdatedByStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("updated_by_staff_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_restaurant_contexts");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_ai_restaurant_contexts_is_active");
+
+                    b.HasIndex("UpdatedByStaffId")
+                        .HasDatabaseName("ix_ai_restaurant_contexts_updated_by_staff_id");
+
+                    b.ToTable("ai_restaurant_contexts", "public");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Ai.AiToolCallLog", b =>
                 {
                     b.Property<long>("Id")
@@ -680,6 +726,259 @@ namespace Rpom.Infrastructure.Database.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Ai.LockSuggestion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long?>("AiConversationId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("ai_conversation_id");
+
+                    b.Property<int?>("AiLatencyMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_latency_ms");
+
+                    b.Property<string>("AiModel")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("ai_model");
+
+                    b.Property<int?>("AiTokenCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_token_count");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("HorizonBasis")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("horizon_basis");
+
+                    b.Property<string>("HorizonSource")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("DEFAULT")
+                        .HasColumnName("horizon_source");
+
+                    b.Property<DateTime>("HorizonUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("horizon_until");
+
+                    b.Property<bool>("IsBelowOrBaseline")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_below_or_baseline");
+
+                    b.Property<decimal?>("LlmProjectedGain")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("llm_projected_gain");
+
+                    b.Property<string>("LlmReasoning")
+                        .HasColumnType("text")
+                        .HasColumnName("llm_reasoning");
+
+                    b.Property<string>("LlmVerdict")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("llm_verdict");
+
+                    b.Property<decimal>("OrProjectedGain")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("or_projected_gain");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<int?>("ReviewedByStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("reviewed_by_staff_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("PENDING")
+                        .HasColumnName("status");
+
+                    b.Property<long?>("SupersededById")
+                        .HasColumnType("bigint")
+                        .HasColumnName("superseded_by_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lock_suggestions");
+
+                    b.HasIndex("AiConversationId")
+                        .HasDatabaseName("ix_lock_suggestions_ai_conversation_id");
+
+                    b.HasIndex("ReviewedByStaffId")
+                        .HasDatabaseName("ix_lock_suggestions_reviewed_by_staff_id");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_lock_suggestions_status");
+
+                    b.HasIndex("SupersededById")
+                        .HasDatabaseName("ix_lock_suggestions_superseded_by_id");
+
+                    b.ToTable("lock_suggestions", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_lock_suggestion_horizon_source", "horizon_source IN ('CONTEXT', 'DEFAULT')");
+
+                            t.HasCheckConstraint("ck_lock_suggestion_llm_verdict", "llm_verdict IS NULL OR llm_verdict IN ('ACCEPT', 'MODIFY', 'REJECT')");
+
+                            t.HasCheckConstraint("ck_lock_suggestion_status", "status IN ('PENDING', 'READY', 'APPROVED', 'REJECTED', 'EXPIRED', 'SUPERSEDED')");
+                        });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.LockSuggestionIngredient", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("IngredientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("ingredient_id");
+
+                    b.Property<long>("LockSuggestionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lock_suggestion_id");
+
+                    b.Property<decimal>("RequiredQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("required_qty");
+
+                    b.Property<decimal>("ShortfallQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("shortfall_qty");
+
+                    b.Property<decimal>("UsableQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("usable_qty");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lock_suggestion_ingredients");
+
+                    b.HasIndex("IngredientId")
+                        .HasDatabaseName("ix_lock_suggestion_ingredients_ingredient_id");
+
+                    b.HasIndex("LockSuggestionId", "IngredientId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_lock_suggestion_ingredient");
+
+                    b.ToTable("lock_suggestion_ingredients", "public");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.LockSuggestionItem", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AiReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("ai_reason");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("InLlmRecommendation")
+                        .HasColumnType("boolean")
+                        .HasColumnName("in_llm_recommendation");
+
+                    b.Property<bool>("InOrRecommendation")
+                        .HasColumnType("boolean")
+                        .HasColumnName("in_or_recommendation");
+
+                    b.Property<bool?>("IsApproved")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_approved");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("integer")
+                        .HasColumnName("item_id");
+
+                    b.Property<long>("LockSuggestionId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("lock_suggestion_id");
+
+                    b.Property<int>("PrimaryIngredientId")
+                        .HasColumnType("integer")
+                        .HasColumnName("primary_ingredient_id");
+
+                    b.Property<decimal>("ProjectedConsumption")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("projected_consumption");
+
+                    b.Property<decimal>("RevenueShare")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("numeric(9,6)")
+                        .HasColumnName("revenue_share");
+
+                    b.Property<int>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_order");
+
+                    b.Property<decimal>("ValueDensity")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("value_density");
+
+                    b.HasKey("Id")
+                        .HasName("pk_lock_suggestion_items");
+
+                    b.HasIndex("ItemId")
+                        .HasDatabaseName("ix_lock_suggestion_items_item_id");
+
+                    b.HasIndex("LockSuggestionId")
+                        .HasDatabaseName("ix_lock_suggestion_items_lock_suggestion_id");
+
+                    b.HasIndex("PrimaryIngredientId")
+                        .HasDatabaseName("ix_lock_suggestion_items_primary_ingredient_id");
+
+                    b.ToTable("lock_suggestion_items", "public");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Ai.RagDocumentChunk", b =>
                 {
                     b.Property<long>("Id")
@@ -727,6 +1026,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
+                    b.Property<long?>("SourceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("source_id");
+
                     b.Property<string>("SourceRef")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -761,6 +1064,9 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.HasIndex("IsActive")
                         .HasDatabaseName("ix_rag_document_chunks_is_active");
 
+                    b.HasIndex("SourceId")
+                        .HasDatabaseName("ix_rag_document_chunks_source_id");
+
                     b.HasIndex("SourceType")
                         .HasDatabaseName("ix_rag_document_chunks_source_type");
 
@@ -769,8 +1075,50 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.ToTable("rag_document_chunks", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_rag_document_chunk_source_type", "source_type IN ('GLOSSARY', 'BUSINESS_RULE', 'PROCESS_PLAYBOOK', 'AI_SPEC')");
+                            t.HasCheckConstraint("ck_rag_document_chunk_source_type", "source_type IN ('GLOSSARY', 'BUSINESS_RULE', 'PROCESS_PLAYBOOK', 'AI_SPEC', 'RESTAURANT_KNOWLEDGE')");
                         });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.RestaurantKnowledge", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id")
+                        .HasName("pk_restaurant_knowledge");
+
+                    b.ToTable("restaurant_knowledge", "public");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Audit.AuditLog", b =>
@@ -927,6 +1275,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
+
+                    b.Property<string>("Group")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("group");
 
                     b.Property<DateTime>("UpdatedAt")
                         .ValueGeneratedOnAdd()
@@ -6186,7 +6540,6 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerStaffId")
                         .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
                         .HasConstraintName("fk_ai_conversations_staff_accounts_owner_staff_id");
 
                     b.Navigation("OwnerStaff");
@@ -6216,6 +6569,17 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("RecipientStaff");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Ai.AiRestaurantContext", b =>
+                {
+                    b.HasOne("Rpom.Domain.Access.StaffAccount", "UpdatedByStaff")
+                        .WithMany()
+                        .HasForeignKey("UpdatedByStaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ai_restaurant_contexts_staff_accounts_updated_by_staff_id");
+
+                    b.Navigation("UpdatedByStaff");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Ai.AiToolCallLog", b =>
                 {
                     b.HasOne("Rpom.Domain.Ai.AiMessage", "Message")
@@ -6226,6 +6590,84 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasConstraintName("fk_ai_tool_call_logs_ai_messages_message_id");
 
                     b.Navigation("Message");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.LockSuggestion", b =>
+                {
+                    b.HasOne("Rpom.Domain.Ai.AiConversation", "AiConversation")
+                        .WithMany()
+                        .HasForeignKey("AiConversationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_lock_suggestions_ai_conversations_ai_conversation_id");
+
+                    b.HasOne("Rpom.Domain.Access.StaffAccount", "ReviewedByStaff")
+                        .WithMany()
+                        .HasForeignKey("ReviewedByStaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_lock_suggestions_staff_accounts_reviewed_by_staff_id");
+
+                    b.HasOne("Rpom.Domain.Ai.LockSuggestion", "SupersededBy")
+                        .WithMany()
+                        .HasForeignKey("SupersededById")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_lock_suggestions_lock_suggestions_superseded_by_id");
+
+                    b.Navigation("AiConversation");
+
+                    b.Navigation("ReviewedByStaff");
+
+                    b.Navigation("SupersededBy");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.LockSuggestionIngredient", b =>
+                {
+                    b.HasOne("Rpom.Domain.Menu.Item", "Ingredient")
+                        .WithMany()
+                        .HasForeignKey("IngredientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lock_suggestion_ingredients_items_ingredient_id");
+
+                    b.HasOne("Rpom.Domain.Ai.LockSuggestion", "LockSuggestion")
+                        .WithMany("Ingredients")
+                        .HasForeignKey("LockSuggestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lock_suggestion_ingredients_lock_suggestions_lock_suggestio");
+
+                    b.Navigation("Ingredient");
+
+                    b.Navigation("LockSuggestion");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.LockSuggestionItem", b =>
+                {
+                    b.HasOne("Rpom.Domain.Menu.Item", "Item")
+                        .WithMany()
+                        .HasForeignKey("ItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lock_suggestion_items_items_item_id");
+
+                    b.HasOne("Rpom.Domain.Ai.LockSuggestion", "LockSuggestion")
+                        .WithMany("Items")
+                        .HasForeignKey("LockSuggestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_lock_suggestion_items_lock_suggestions_lock_suggestion_id");
+
+                    b.HasOne("Rpom.Domain.Menu.Item", "PrimaryIngredient")
+                        .WithMany()
+                        .HasForeignKey("PrimaryIngredientId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_lock_suggestion_items_items_primary_ingredient_id");
+
+                    b.Navigation("Item");
+
+                    b.Navigation("LockSuggestion");
+
+                    b.Navigation("PrimaryIngredient");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Documents.Document", b =>
@@ -7422,6 +7864,13 @@ namespace Rpom.Infrastructure.Database.Migrations
             modelBuilder.Entity("Rpom.Domain.Ai.AiMessage", b =>
                 {
                     b.Navigation("ToolCalls");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.LockSuggestion", b =>
+                {
+                    b.Navigation("Ingredients");
+
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Documents.Document", b =>

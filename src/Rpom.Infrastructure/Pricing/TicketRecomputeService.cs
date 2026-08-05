@@ -126,6 +126,14 @@ internal sealed class TicketRecomputeService(
         ticket.VatAmount = h.VatAmount;
         ticket.TotalAmount = h.TotalAmount;
         ticket.RoundingAdjustment = h.RoundingAdjustment;
+
+        // RefundAmount is what the restaurant still owes back, derived from PaidAmount vs
+        // TotalAmount — so it goes stale the moment TotalAmount moves. Discounting an
+        // already-settled ticket drops TotalAmount below PaidAmount; without this the
+        // overpayment stays invisible (pinned at 0) and the cashier gets no signal to refund.
+        // Same formula as RefreshPaymentTotalsService; PaidAmount is maintained by the payment
+        // handlers and is never touched here, so reading it directly is safe.
+        ticket.RefundAmount = Math.Max(0m, ticket.PaidAmount - ticket.TotalAmount);
         ticket.UpdatedAt = now;
     }
 

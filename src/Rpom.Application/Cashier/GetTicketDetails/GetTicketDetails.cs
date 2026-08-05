@@ -266,7 +266,10 @@ public static class GetTicketDetails
                 t.Subtotal, t.LineDiscountTotal, t.TicketDiscountTotal,
                 t.DiscountAmount, t.ServiceChargeAmount, t.VatAmount,
                 t.TotalAmount, t.RoundingAdjustment,
-                t.PaidAmount, t.TotalAmount - t.PaidAmount, t.RefundAmount,
+                // Clamped, matching CreateCashPayment: an overpaid ticket owes nothing more, and
+                // the excess belongs to RefundAmount. Unclamped this went negative and the
+                // cashier screen rendered "còn phải thu −115.950" as if money were still due.
+                t.PaidAmount, Math.Max(0m, t.TotalAmount - t.PaidAmount), t.RefundAmount,
                 t.HasEInvoiceRequest, t.HasGuestQrToken,
                 t.Version, t.UpdatedAt);
 
