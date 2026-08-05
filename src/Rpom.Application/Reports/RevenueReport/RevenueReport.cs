@@ -3,6 +3,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Reports;
 using Rpom.Domain.Common;
+using Rpom.Domain.Documents;
 using Rpom.Domain.Sales;
 
 namespace Rpom.Application.Reports.RevenueReport;
@@ -34,8 +35,12 @@ public static class RevenueReport
         decimal PrevPeriodRevenue, decimal PrevPeriodChangePct,
         decimal SameDowLastWeekRevenue, decimal SameDowChangePct,
         decimal ThirtyDayAvgRevenue, decimal VsThirtyDayAvgPct,
+        // G. Vouchers (phiếu thu / phiếu chi)
+        decimal TotalReceive, decimal TotalPayment,
         // Breakdown
-        IReadOnlyList<BreakdownRow> Breakdown);
+        IReadOnlyList<BreakdownRow> Breakdown,
+        // Daily current-vs-previous trend for the 2-line chart
+        IReadOnlyList<TrendPoint> RevenueTrend);
 
     public sealed record BreakdownRow(
         string Label,
@@ -44,6 +49,14 @@ public static class RevenueReport
         decimal AverageBill, int BillCount, int TotalGuests,
         decimal CashAmount, decimal QrAmount, decimal TotalPaidAmount,
         decimal AverageServiceDurationMinutes);
+
+    /// <summary>
+    ///     One day-slot for the revenue trend chart. <see cref="Label" /> is the day
+    ///     number only (no month). <see cref="PreviousRevenue" /> is the revenue of the
+    ///     day at the same offset in the immediately-preceding period of equal length,
+    ///     so the two series align 1-to-1 by position on the X axis.
+    /// </summary>
+    public sealed record TrendPoint(string Label, decimal CurrentRevenue, decimal PreviousRevenue);
 
     /// <summary>
     ///     Flattened payment row. Payment method Code is projected via an explicit
@@ -182,8 +195,51 @@ public static class RevenueReport
             decimal vsThirtyDayPct = thirtyDayAvgRevenue > 0
                 ? (totalRevenue - thirtyDayAvgRevenue) / thirtyDayAvgRevenue * 100 : 0;
 
+            // --- Vouchers: total cash-in (Receive) / cash-out (Payment) in the period ---
+            // Filtered by the voucher's DocumentDate; only ACTIVE documents count.
+            // Counter filter applies (vouchers carry CounterId); Area/Shift do not apply.
+            var docFrom = DateOnly.FromDateTime(from);
+            var docTo = DateOnly.FromDateTime(to);
+
+            var receiveQuery = db.Receives.Where(r => r.Document.Status == DocumentStatus.Active
+                && r.Document.DocumentDate >= docFrom && r.Document.DocumentDate <= docTo);
+            if (q.Filter.CounterId.HasValue)
+                receiveQuery = receiveQuery.Where(r => r.CounterId == q.Filter.CounterId.Value);
+            decimal totalReceive = await receiveQuery.SumAsync(r => (decimal?)r.Amount, ct) ?? 0m;
+
+            var paymentQuery = db.Payments.Where(p => p.Document.Status == DocumentStatus.Active
+                && p.Document.DocumentDate >= docFrom && p.Document.DocumentDate <= docTo);
+            if (q.Filter.CounterId.HasValue)
+                paymentQuery = paymentQuery.Where(p => p.CounterId == q.Filter.CounterId.Value);
+            decimal totalPayment = await paymentQuery.SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
+
             // --- Breakdown ---
             var breakdown = BuildBreakdown(q.GroupBy ?? "day", invoices, payments);
+
+            // --- Daily trend: current period vs the immediately-preceding period of
+            //     equal length, one slot per calendar day, aligned by offset. ---
+            int dayCount = (to.Date - from.Date).Days + 1;
+            var trendPrevFrom = from.Date.AddDays(-dayCount);
+            var trendPrevTo = from.Date.AddTicks(-1);
+            var prevDailyRevenue = (await FilteredInvoices(trendPrevFrom, trendPrevTo)
+                    .GroupBy(i => i.ClosedAt.Date)
+                    .Select(g => new { Day = g.Key, Revenue = g.Sum(i => i.TotalAmount) })
+                    .ToListAsync(ct))
+                .ToDictionary(x => x.Day, x => x.Revenue);
+            var curDailyRevenue = invoices
+                .GroupBy(i => i.ClosedAt.Date)
+                .ToDictionary(g => g.Key, g => g.Sum(i => i.TotalAmount));
+
+            var revenueTrend = new List<TrendPoint>(dayCount);
+            for (int d = 0; d < dayCount; d++)
+            {
+                var curDay = from.Date.AddDays(d);
+                var prevDay = curDay.AddDays(-dayCount);
+                revenueTrend.Add(new TrendPoint(
+                    curDay.ToString("dd/MM"),                     // real date from the filter — unique even across months
+                    curDailyRevenue.GetValueOrDefault(curDay, 0m),
+                    prevDailyRevenue.GetValueOrDefault(prevDay, 0m)));
+            }
 
             return Result.Success(new Response(
                 totalRevenue, totalSubtotal, totalDiscount, totalSc, totalVat, totalRounding,
@@ -195,7 +251,8 @@ public static class RevenueReport
                 openTicketCount, cancelledTicketCount,
                 prevPeriodRevenue, prevChangePct, sameDowRevenue, sameDowChangePct,
                 thirtyDayAvgRevenue, vsThirtyDayPct,
-                breakdown));
+                totalReceive, totalPayment,
+                breakdown, revenueTrend));
         }
 
         private static IReadOnlyList<BreakdownRow> BuildBreakdown(
