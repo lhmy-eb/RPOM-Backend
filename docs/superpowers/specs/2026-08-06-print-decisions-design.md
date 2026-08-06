@@ -21,6 +21,35 @@ never written and several decisions were never made. Those decisions are made he
 | FE Operations | Prints in-browser via `window.print()` — `ProvisionalBillPrintModal.tsx:32`, `FoodCheckPrintModal.tsx:32`. Never calls the print API. |
 | NextERP | No printing UI beyond a "Printing" config group (`WinConfig.tsx:22`). |
 
+### 1.1 The flow this design targets
+
+Approved 2026-08-06. Everything in §2 serves this.
+
+**Install.** A Print Service is installed on one machine at one counter, and its `appsettings.json`
+records that counter's id. A kitchen install records a kitchen-station id instead. On startup the
+service enumerates every Windows printer on its machine and pushes the list to the API against that
+scope. This is the only thing the service ever volunteers; it reports what exists and decides nothing.
+
+**Configure.** The cashier screen shows a dropdown of the printers registered for that counter — the
+ones the service just inserted — and the cashier assigns one to each counter print type. The KDS does
+the same for `BEP`, against the station the user logged into.
+
+**Enqueue.** Two sources:
+
+- `SendOrder` — one kitchen slip **per order item**, because items route to different stations and
+  cannot share a slip. Each slip still carries its order context: order number, ticket code, table,
+  area.
+- Cashier buttons — food check, provisional bill, final receipt — insert one job each.
+
+Either way the job is stamped at enqueue time with its scope and the resolved `printerName`.
+
+**Print.** The service polls for pending jobs matching the scope in its `appsettings.json`. Each job
+already carries everything needed. For each one it fetches the dataset, binds it into the matching
+`.repx`, and sends it to the Windows spooler through DevExpress using the job's `printerName`.
+
+The division of labour: **the backend decides which printer**; the service reports available printers
+once at startup and thereafter only obeys. Scope in `appsettings.json` exists solely to filter the poll.
+
 ---
 
 ## 2. Decisions
