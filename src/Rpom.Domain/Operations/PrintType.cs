@@ -11,4 +11,7 @@ public static class PrintType
 
     /// <summary>Kitchen order slip (in bếp) — auto on SendOrder.</summary>
     public const string Bep = "BEP";
+
+    /// <summary>Item-check slip (phiếu kiểm món) — cashier-triggered, no money on it.</summary>
+    public const string KiemMon = "KIEM_MON";
 }

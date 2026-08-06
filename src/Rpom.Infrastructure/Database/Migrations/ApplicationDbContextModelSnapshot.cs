@@ -3155,7 +3155,7 @@ namespace Rpom.Infrastructure.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_print_config_scope", "(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_print_config_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                            t.HasCheckConstraint("ck_print_config_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP', 'KIEM_MON')");
                         });
                 });
 
@@ -3242,7 +3242,7 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                             t.HasCheckConstraint("ck_print_job_status", "status IN ('PENDING', 'PRINTED', 'FAILED')");
 
-                            t.HasCheckConstraint("ck_print_job_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                            t.HasCheckConstraint("ck_print_job_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP', 'KIEM_MON')");
                         });
                 });
 
