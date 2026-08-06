@@ -61,6 +61,7 @@ public static class GetPrintData
         private async Task<Shop> LoadShopAsync(CancellationToken ct)
         {
             var configs = await db.ConfigValues
+                .AsNoTracking()
                 .Where(cv => cv.Code == "restaurant.name"
                           || cv.Code == "restaurant.address"
                           || cv.Code == "restaurant.phone"
@@ -81,6 +82,7 @@ public static class GetPrintData
             if (entityType == PrintEntityType.OrderItem)
             {
                 var oi = await db.OrderItems
+                    .AsNoTracking()
                     .Include(x => x.Order)
                         .ThenInclude(o => o.Ticket)
                             .ThenInclude(t => t.Table)
@@ -127,6 +129,7 @@ public static class GetPrintData
             if (entityType == PrintEntityType.OrderItemDetail)
             {
                 var detail = await db.OrderItemDetails
+                    .AsNoTracking()
                     .Include(d => d.OrderItem)
                         .ThenInclude(oi => oi.Order)
                             .ThenInclude(o => o.Ticket)
@@ -183,6 +186,7 @@ public static class GetPrintData
                 return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
 
             var ticket = await db.Tickets
+                .AsNoTracking()
                 .Include(t => t.Table)
                 .Include(t => t.Area)
                 .Include(t => t.WaiterStaff)
@@ -210,6 +214,7 @@ public static class GetPrintData
             );
 
             var items = await db.TicketItemSums
+                .AsNoTracking()
                 .Where(s => s.TicketId == ticket.Id)
                 .OrderBy(s => s.DisplayOrder)
                 .Select(s => new ItemLine(
@@ -240,6 +245,7 @@ public static class GetPrintData
                 return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
 
             var ticket = await db.Tickets
+                .AsNoTracking()
                 .Include(t => t.Table)
                 .Include(t => t.Area)
                 .Include(t => t.WaiterStaff)
@@ -266,6 +272,7 @@ public static class GetPrintData
             );
 
             var items = await db.TicketItemSums
+                .AsNoTracking()
                 .Where(s => s.TicketId == ticket.Id)
                 .OrderBy(s => s.DisplayOrder)
                 .Select(s => new ItemLine(
@@ -306,6 +313,7 @@ public static class GetPrintData
 
             // TicketInvoice snapshots TableCode but only AreaId.
             string areaName = await db.Areas
+                .AsNoTracking()
                 .Where(a => a.Id == invoice.AreaId)
                 .Select(a => a.Name)
                 .FirstOrDefaultAsync(ct) ?? "";
