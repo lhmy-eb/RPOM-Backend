@@ -8,7 +8,7 @@ using Rpom.Domain.Operations;
 namespace Rpom.Application.Printing.EnqueuePrintJob;
 
 /// <summary>
-///     Cashier-facing enqueue for TAM_TINH / KET_THUC. Derives the counter from the
+///     Cashier-facing enqueue for TAM_TINH / KET_THUC / KIEM_MON. Derives the counter from the
 ///     target Ticket (Ticket.CounterId), looks up the PrintConfig printer for the type,
 ///     and inserts a PENDING PrintJob. Does NOT close the ticket -- the "In ket thuc"
 ///     endpoint runs CloseTicket first, then calls this.
@@ -27,7 +27,8 @@ public static class EnqueuePrintJob
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             if (request.PrintType != Domain.Operations.PrintType.TamTinh &&
-                request.PrintType != Domain.Operations.PrintType.KetThuc)
+                request.PrintType != Domain.Operations.PrintType.KetThuc &&
+                request.PrintType != Domain.Operations.PrintType.KiemMon)
             {
                 return Result.Failure<Response>(PrintJobErrors.InvalidPrintType);
             }

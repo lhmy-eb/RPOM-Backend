@@ -132,4 +132,34 @@ public sealed class EnqueuePrintJobTests : IAsyncLifetime
         result.IsFailure.Should().BeTrue();
         result.Error.Should().Be(PrintJobErrors.EntityNotFound);
     }
+
+    [Fact]
+    public async Task Enqueues_KiemMon_job_for_the_tickets_counter()
+    {
+        _ctx.PrintConfigs.Add(new PrintConfig
+        {
+            CounterId = _counterId,
+            PrintType = PrintType.KiemMon,
+            PrinterName = "EPSON_CHECK",
+            UpdatedAt = Now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(Now);
+        var handler = new EnqueuePrintJob.Handler(_ctx, clock);
+
+        var result = await handler.Handle(
+            new EnqueuePrintJob.Command(PrintType.KiemMon, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        PrintJob job = await _ctx.PrintJobs.SingleAsync(j => j.PrintType == PrintType.KiemMon);
+        job.CounterId.Should().Be(_counterId);
+        job.KitchenStationId.Should().BeNull();
+        job.PrinterName.Should().Be("EPSON_CHECK");
+        job.Status.Should().Be(PrintJobStatus.Pending);
+        job.EntityId.Should().Be(_ticketId);
+    }
 }
