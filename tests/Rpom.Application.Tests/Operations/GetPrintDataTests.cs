@@ -358,6 +358,39 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         result.Value.Payments.Should().BeNull();
     }
 
+    // ─────────── KIEM_MON test ───────────
+
+    [Fact]
+    public async Task KiemMon_returns_items_and_quantities_without_money()
+    {
+        var handler = new GetPrintData.Handler(_ctx);
+
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.KiemMon, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        GetPrintData.Response payload = result.Value;
+
+        payload.Ticket.Should().NotBeNull();
+        payload.Ticket!.Code.Should().NotBeNullOrEmpty();
+        payload.Ticket.TableCode.Should().Be("T01");
+        payload.Items.Should().ContainSingle();
+
+        GetPrintData.ItemLine line = payload.Items!.Single();
+        line.ItemName.Should().Be("Bia Saigon");
+        line.Quantity.Should().Be(3m);
+        line.UomCode.Should().Be("cai");
+
+        // An item-check slip carries no money anywhere — not on the lines,
+        // not in the header, and no payment block.
+        line.UnitPrice.Should().Be(0m);
+        line.TotalAmount.Should().Be(0m);
+        payload.Ticket.TotalAmount.Should().Be(0m);
+        payload.Ticket.VatAmount.Should().Be(0m);
+        payload.Payments.Should().BeNull();
+    }
+
     // ─────────── Entity not found ───────────
 
     [Fact]

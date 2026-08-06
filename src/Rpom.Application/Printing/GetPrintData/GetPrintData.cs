@@ -46,6 +46,9 @@ public static class GetPrintData
             if (q.PrintType == PrintType.Bep)
                 return await HandleBepAsync(q.EntityType, q.EntityId, shop, ct);
 
+            if (q.PrintType == PrintType.KiemMon)
+                return await HandleKiemMonAsync(q.EntityType, q.EntityId, shop, ct);
+
             if (q.PrintType == PrintType.TamTinh || q.PrintType == PrintType.KetThuc)
                 return await HandleFinalBillAsync(q.PrintType, q.EntityType, q.EntityId, shop, ct);
 
@@ -168,6 +171,63 @@ public static class GetPrintData
             }
 
             return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+        }
+
+        private async Task<Result<Response>> HandleKiemMonAsync(
+            string entityType, long entityId, Shop shop, CancellationToken ct)
+        {
+            if (entityType != PrintEntityType.Ticket)
+                return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+            var ticket = await db.Tickets
+                .Include(t => t.Table)
+                .Include(t => t.Area)
+                .Include(t => t.WaiterStaff)
+                .FirstOrDefaultAsync(t => t.Id == entityId, ct);
+
+            if (ticket is null)
+                return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+            // Header only — an item-check slip shows no money, so every amount is zero.
+            var ticketInfo = new TicketInfo(
+                Code: ticket.Code,
+                TableCode: ticket.Table.Code,
+                AreaName: ticket.Area.Name,
+                GuestCount: ticket.GuestCount,
+                OpenedAt: ticket.OpenedAt,
+                WaiterName: ticket.WaiterStaff?.FullName,
+                Subtotal: 0m,
+                DiscountAmount: 0m,
+                ServiceChargeAmount: 0m,
+                VatAmount: 0m,
+                TotalAmount: 0m,
+                RoundingAdjustment: 0m,
+                PaidAmount: 0m,
+                ChangeAmount: 0m
+            );
+
+            var items = await db.TicketItemSums
+                .Where(s => s.TicketId == ticket.Id)
+                .OrderBy(s => s.DisplayOrder)
+                .Select(s => new ItemLine(
+                    ItemName: s.ItemName,
+                    Quantity: s.TotalQuantity,
+                    UomCode: s.UomCode,
+                    UnitPrice: 0m,
+                    TotalAmount: 0m,
+                    DisplayOrder: s.DisplayOrder,
+                    SetMenuName: (string?)null,
+                    Notes: (string?)null
+                ))
+                .ToListAsync(ct);
+
+            return Result.Success(new Response(
+                Shop: shop,
+                Order: null,
+                Ticket: ticketInfo,
+                Items: items,
+                Payments: null
+            ));
         }
 
         private async Task<Result<Response>> HandleFinalBillAsync(
