@@ -4,6 +4,35 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Print rework: KIEM_MON, invoice-snapshot receipt, templates off the DB (2026-08-06)
+
+- **`PrintType.KiemMon = "KIEM_MON"`** — a fourth print type, the item-check slip (phiếu kiểm món): items and
+  quantities, every money field zeroed, no payments. Previously FE-only (`FoodCheckPrintModal.tsx`) with no
+  backend counterpart. `EnqueuePrintJob` now accepts it alongside `TAM_TINH`/`KET_THUC`; `GetPrintData` serves
+  it from `TicketItemSum`. `ck_print_job_type` / `ck_print_config_type` widened
+  (`20260806151719_AddKiemMonPrintType`).
+- **`KET_THUC` now renders from the immutable close-time snapshot** — `TicketInvoice` + `TicketInvoiceLine` —
+  instead of live `TicketItemSum`/`Ticket` rows, so a reprint always matches what reports show. `TAM_TINH` and
+  the new `KIEM_MON` still read live rows since the ticket is still open. `GetPrintData`'s old single
+  `HandleFinalBillAsync` split into `HandleProvisionalBillAsync` (live) and `HandleFinalBillAsync` (snapshot);
+  payments still come from live `TicketPaymentDetails`. All `GetPrintData` reads are now `.AsNoTracking()`.
+- **New `GET /api/kitchen/printers`** (`GetKitchenStationPrinters`, `print:config_manage`) mirrors
+  `GetCounterPrinters` for the KDS printer picker, kept as its own use case per the CQRS rule rather than
+  generalizing `GetCounterPrinters`. Granted `print:config_manage` to the `KitchenStaff` demo role
+  (`DemoStaffSeeder.cs:286`).
+- **Deleted the whole DB-side template subsystem**: `PrintTemplate` entity/config/DbSet/errors, the
+  `UploadPrintTemplate`/`ListPrintTemplates`/`DeletePrintTemplate`/`GetUpdatedTemplates` use cases, their four
+  endpoints, the `print:template_manage` permission, and the `print_templates` table
+  (`20260806153513_DropPrintTemplates`). The four `.repx` files now ship on disk with the Windows Print
+  Service instead of syncing through the ERP — see design spec §2.8 for the rationale.
+- Seeded a `print-service` `StaffAccount` holding exactly one permission, `print:service_access`
+  (`AccessSeeder.cs`), so the Print Service has a real account to authenticate as.
+- Full rationale for every decision above, plus the accepted trade-offs (duplicate prints on a failed status
+  report, no job-state visibility for cashiers, self-declared scope, DevExpress trial watermark): see
+  `docs/superpowers/specs/2026-08-06-print-decisions-design.md`.
+
+---
+
 ## AI Operations Assistant — sub-project 1.2: revenue tools + rich visualizations + floating dock (2026-08-03)
 
 - Three new data tools alongside `getSalesByPeriod`: `getTopSellers` (item ranking by revenue/quantity), `compareSalesPeriods` (two-period revenue comparison with `changePct`), `analyzeItemPerformance` (per-item quantity/revenue/discount breakdown) — each wraps an existing report query and caches its result for `presentReport` to reference, same grounding mechanism as 1.1.
@@ -148,26 +177,34 @@ Branch: `feature/cashier-pricing`
 - `print_templates` — .repx template catalog managed via ERP.
 
 ### 1.2 New Endpoints
+Corrected 2026-08-06 — the list below is verified against `src/Rpom.Api/Endpoints/`. The routes
+originally recorded here (`POST /api/print/jobs/poll`, `POST /api/print/printers/sync`,
+`GET/POST/PUT/DELETE /api/erp/print-templates`) never existed; this was drift from an earlier draft
+of the design.
+
 | Area | Route | Permission |
 |---|---|---|
-| Print Service (internal) | `POST /api/print/jobs/poll` | `print:service_access` |
+| Print Service (internal) | `GET /api/print/jobs` | `print:service_access` |
 | Print Service (internal) | `POST /api/print/jobs/{id}/status` | `print:service_access` |
-| Print Service (internal) | `POST /api/print/printers/sync` | `print:service_access` |
 | Print Service (internal) | `POST /api/print/printers/register` | `print:service_access` |
-| Cashier | `GET/PUT /api/cashier/printers` | `print:config_manage` |
-| Cashier | `GET/PUT /api/cashier/print-config` | `print:config_manage` |
-| ERP | `GET/POST/PUT/DELETE /api/erp/print-templates` | `print:template_manage` |
+| Print Service (internal) | `GET /api/print/data` | `print:service_access` |
+| Cashier | `POST /api/print/jobs` | `print:trigger` |
+| Cashier | `PUT /api/cashier/print-config` | `print:config_manage` |
+| Cashier | `GET /api/cashier/printers` | `print:config_manage` |
+| Kitchen | `GET /api/kitchen/printers` | `print:config_manage` |
 
 ### 1.3 Triggers
 - **SendOrder** → enqueue BEP (kitchen) print job for each kitchen station that has items in the order.
-- **CloseTicket** (`POST /api/cashier/tickets/{id}/payment`) → enqueue KET_THUC (bill) print job. Auto-print configurable via `print.auto_close_after_payment` system config (default `true`).
+- **CloseTicket** (`POST /api/cashier/tickets/{id}/payment`) → enqueue KET_THUC (bill) print job. Auto-print
+  configurable via `print.auto_close_after_payment` system config — **defaults to `false`**
+  (`ConfigValueSeeder.cs:68`), not `true` as this entry previously claimed. Off by default, the cashier
+  triggers `KET_THUC` manually.
 
 ### 1.4 New Permissions
 | Code | Group | Assigned To |
 |---|---|---|
 | `print:trigger` | Cashier | Cashier role |
 | `print:config_manage` | Cashier | Cashier role |
-| `print:template_manage` | MasterData | Owner role (via `allPermissions`) |
 | `print:service_access` | Access | Owner role (internal service account only) |
 
 Seeded in `AccessSeeder` + granted to demo Cashier accounts in `CashierDemoSeeder`.
