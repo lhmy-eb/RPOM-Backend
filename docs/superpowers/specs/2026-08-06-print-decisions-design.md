@@ -122,38 +122,34 @@ authentication handler and storing a never-expiring secret in `appsettings.json`
 any counter's jobs — accepted at capstone scale, recorded here as a deliberate trade-off. Only the
 permission catalogue entry exists today (`AccessSeeder.cs:163`); the account itself must be seeded.
 
-### 2.7 One printer per counter — `PrintConfig` is dropped
+### 2.7 Printer discovery and per-type mapping stay in the database
 
-**Chosen:** each Counter and each KitchenStation has exactly one active printer. `PrinterName` resolves
-directly from `Printer` by scope.
-**Rejected:** keeping `PrintConfig` and its per-type mapping; moving the mapping into the service's
-`appsettings.json`.
+The July design is kept as-is. A scope may have several printers, and which one serves which print
+type is chosen by staff and stored centrally.
 
-`PrintConfig` existed to answer "which of this counter's printers gets this print type". With one
-printer per scope the question disappears, and with it the table, its two cashier endpoints, and the
-NextERP configuration window that would have driven them.
+**Discovery.** On startup the Print Service enumerates **every** Windows printer visible on its machine
+and pushes the whole list to `POST /api/print/printers/register`, tagged with the scope from its
+`appsettings.json`. `RegisterPrinters` upserts them and marks any previously registered printer absent
+from the list as `IsActive = false`, which is how an unplugged printer is detected. The service never
+decides which printer to use — it only reports what exists.
 
-Multiple copies of a document are still possible without a second printer: `Printer.PrintCopy` already
-carries the copy count.
+**Mapping.** `PrintConfig` holds one row per `(scope, PrintType)` giving the `PrinterName`. Staff pick
+from a dropdown populated by the registered printers for their scope:
 
-`Printer` and `RegisterPrinters` are **kept**, with one behavioural change.
+- **Cashier** — a print-configuration screen in the Operations FE lists the counter's printers and lets
+  the cashier assign one to each of `KIEM_MON`, `TAM_TINH`, `KET_THUC`.
+- **Kitchen** — the KDS needs the same thing for `BEP`, scoped to the station the user logged into.
+  The station is already known client-side: `authStore.ts` writes `SELECTED_KITCHEN` via
+  `persistKitchenStationContext` at login, and `readKitchenStationContext()` reads it back.
 
-The July design had the service enumerate **every** Windows printer it could see and push the whole
-list up, so that a cashier could pick from a dropdown. That dropdown no longer exists, and enumerating
-everything would break the one-printer-per-scope rule immediately: a Windows machine reports
-"Microsoft Print to PDF", "OneNote" and similar alongside the real device, so `Printer WHERE
-CounterId = @id AND IsActive` would return several rows and the resolution would be ambiguous.
+**Resolution.** `PrinterName` is resolved from `PrintConfig` at enqueue time and stamped onto the
+`PrintJob`, exactly as the current code does. `PrintJob.PrinterName` stays `NOT NULL`. The Print
+Service never resolves a printer — it reads `job.printerName` and hands that string to the spooler.
 
-**Rule:** `appsettings.json` names the single Windows printer this service drives, and
-`RegisterPrinters` is called with **only that printer**. The existing deactivation logic is unchanged —
-any previously registered printer absent from the pushed list is marked `IsActive = false` — so
-exactly one active `Printer` row per scope is guaranteed, and the lookup in §4.1 is unambiguous.
-
-Swapping a printer therefore still works remotely-ish: point `appsettings.json` at the new device and
-restart; the service re-registers and the old row deactivates on its own.
-
-`PrintJob.PrinterName` stays `NOT NULL` and is still stamped at enqueue time — only the lookup source
-changes, from `PrintConfig` to `Printer`. No migration is needed for that column.
+Nothing in this section changes in the backend. `PrintConfig`, `Printer`, `RegisterPrinters`,
+`SavePrintConfig` and `GetCounterPrinters` all stay. The gaps are two: there is **no kitchen equivalent
+of `GetCounterPrinters`** (`GetCounterPrinters.cs:18` filters on `CounterId` only), and **neither
+configuration screen exists in the FE**.
 
 ### 2.8 Templates live inside the Print Service
 
@@ -162,9 +158,10 @@ and the ERP upload/list/delete endpoints are deleted.
 **Rejected:** keeping templates in the DB and syncing them by `Version`.
 
 This splits cleanly against §2.7 rather than contradicting it: **operational configuration lives in the
-DB, static assets live with the service.** Printer registration changes as hardware changes and must be
-visible centrally. A bill layout is drawn once, and editing it requires opening DevExpress Report
-Designer on a Windows machine — the same machine the file already sits on.
+DB, static assets live with the service.** Printer registration and per-type mapping change as hardware
+and staffing change, and must be visible and editable centrally. A bill layout is drawn once, and
+editing it requires opening DevExpress Report Designer on a Windows machine — the same machine the file
+already sits on.
 
 Cost: changing a layout means copying a file and restarting the service, not uploading through the ERP.
 
@@ -212,29 +209,47 @@ token instead of the query string.
 
 ### 4.1 Backend
 
-- Add `PrintType.KiemMon = "KIEM_MON"`.
-- `EnqueuePrintJob.cs:29-33` rejects anything that is not `TAM_TINH` / `KET_THUC` — allow `KIEM_MON`.
-- `EnqueuePrintJob.cs:45-53` — resolve `PrinterName` from `Printer` (by `CounterId`, `IsActive`)
-  instead of `PrintConfig`. Exactly one row is expected per §2.7; if none, fail with the reworded
-  `PrintJobErrors.ConfigMissing`.
-- `PrintJobEnqueuer.cs:22-30` — same swap, by `KitchenStationId`. Note the current behaviour silently
-  skips an item whose station has no config; after the change every item with a station enqueues.
-- `GetPrintData` — add the `KIEM_MON` branch; repoint `KET_THUC` at `TicketInvoice` /
-  `TicketInvoiceLine`, joining `Area` for the area name.
-- Delete `PrintConfig` (entity, EF config, DbSet) and `PrintTemplate` (entity, EF config, DbSet,
-  `PrintTemplateErrors`).
-- Delete use cases: `SavePrintConfig`, `GetCounterPrinters`, `UploadPrintTemplate`,
-  `ListPrintTemplates`, `DeletePrintTemplate`, `GetUpdatedTemplates` — and their six endpoints.
-- Keep `PrintConfigErrors.InvalidScope`; `RegisterPrinters.cs:25` still uses it. The class is now
-  misnamed and should move to a printer-scoped errors file. `PrintJobErrors.ConfigMissing` now means
-  "no active printer registered for this scope" — reword its message.
-- Migration: drop `print_configs`, drop `print_templates`, extend `ck_print_job_type` with `KIEM_MON`.
-- Seed the print-service `StaffAccount` with `print:service_access`.
-- Tests: delete `SavePrintConfigTests`, `PrintTemplateTests`; update `EnqueuePrintJobTests`,
-  `KitchenPrintEnqueueTests`, `GetPrintDataTests`, `RegisterPrintersTests`.
+**Add `KIEM_MON`:**
 
-Untouched: `RegisterPrinters`, `GetPrintJobs`, `UpdatePrintJobStatus`, `CloseTicket` auto-enqueue,
-`SendOrder` enqueue hook, `Printer`, `PrintJob`.
+- `PrintType.KiemMon = "KIEM_MON"`.
+- `EnqueuePrintJob.cs:29-33` rejects anything that is not `TAM_TINH` / `KET_THUC` — allow `KIEM_MON`.
+- `GetPrintData` — new `KIEM_MON` branch: items and quantities from `TicketItemSum`, no money.
+- Migration: extend `ck_print_job_type` and `ck_print_config_type` with `KIEM_MON`.
+
+**Repoint the final bill:**
+
+- `GetPrintData` — `KET_THUC` reads `TicketInvoice` + `TicketInvoiceLine` instead of
+  `TicketItemSum` (`:205`), joining `Area` for the area name since `TicketInvoice` stores only `AreaId`.
+
+**Kitchen printer picker needs a backend query:**
+
+- New use case `GetKitchenStationPrinters` mirroring `GetCounterPrinters` but filtering on
+  `KitchenStationId`. Per the CQRS rule, a separate use case with its own `Response` — do not
+  generalise `GetCounterPrinters`.
+- `SavePrintConfig` already accepts either scope, so no change there. Check that kitchen staff hold
+  `print:config_manage`; grant it, or introduce a kitchen-scoped permission.
+
+**Drop templates from the DB (§2.8):**
+
+- Delete `PrintTemplate` (entity, EF config, DbSet, `PrintTemplateErrors`).
+- Delete use cases `UploadPrintTemplate`, `ListPrintTemplates`, `DeletePrintTemplate`,
+  `GetUpdatedTemplates` and their four endpoints.
+- Migration: drop `print_templates`.
+- Delete `PrintTemplateTests`.
+
+**Service account:**
+
+- Seed a `StaffAccount` holding `print:service_access`. The permission itself already exists
+  (`AccessSeeder.cs:163`); only the account is missing.
+
+**Tests:** update `EnqueuePrintJobTests` and `GetPrintDataTests` for the two changes above; add
+coverage for `GetKitchenStationPrinters`.
+
+**Untouched:** `PrintConfig`, `Printer`, `RegisterPrinters`, `SavePrintConfig`, `GetCounterPrinters`,
+`GetPrintJobs`, `UpdatePrintJobStatus`, `PrintJobEnqueuer`, `PrintJob`, the `SendOrder` and
+`CloseTicket` enqueue hooks, and the whole `BEP` payload — `GetPrintData.HandleBepAsync` already
+returns order number, sent time, ticket code, table code, area name and the single item with its notes,
+which is exactly what a kitchen slip needs.
 
 ### 4.2 Print Service (new)
 
@@ -243,21 +258,34 @@ Follow `2026-07-01-print-service-windows-plan.md`, minus the template-sync phase
 files. Print sequentially on an STA thread.
 
 `appsettings.json` holds: API base URL, service credentials, scope (exactly one of `CounterId` /
-`KitchenStationId`), **the Windows printer name this service drives** (§2.7), poll interval, batch size,
-and the template directory.
+`KitchenStationId`), poll interval, batch size, and the template directory. No printer name — the
+service enumerates and reports all printers (§2.7), and every job tells it where to print.
 
-The plan's startup step "enumerate installed printers and register them all" changes to "register the
-single configured printer" per §2.7.
+Startup and loop, unchanged from the July plan minus template sync:
+
+1. Log in, cache the JWT.
+2. Enumerate Windows printers → `POST /api/print/printers/register` with the configured scope.
+3. Loop: `GET /api/print/jobs?{scope}&take=N` → for each job, `GET /api/print/data?type=&entityType=&entityId=`
+   → load `{printType}.repx` from disk → bind the payload → set `report.PrinterName = job.printerName`
+   → `report.Print()` on an STA thread → `POST /api/print/jobs/{id}/status`.
 
 ### 4.3 FE Operations
 
-Delete `ProvisionalBillPrintModal`, `FoodCheckPrintModal`, `TicketPrint/printStyles.ts`. Wire the
-cashier print buttons — provisional bill, food check, final receipt — to `POST /api/print/jobs`. No
-job-status UI.
+**Cashier printing.** Delete `ProvisionalBillPrintModal`, `FoodCheckPrintModal` and
+`TicketPrint/printStyles.ts`. Wire the three print buttons — food check, provisional bill, final
+receipt — to `POST /api/print/jobs`. No job-status UI (§3).
+
+**Cashier print configuration.** New screen: for each of `KIEM_MON`, `TAM_TINH`, `KET_THUC`, pick a
+printer from a dropdown fed by `GET /api/cashier/printers?counterId=`, save via
+`PUT /api/cashier/print-config`.
+
+**Kitchen print configuration.** Same idea in the KDS for `BEP`, scoped to the station from
+`readKitchenStationContext()`. Fed by the new `GetKitchenStationPrinters` query, saved through the same
+`PUT /api/cashier/print-config`.
 
 ### 4.4 NextERP
 
-No work. The print-configuration window is unnecessary once `PrintConfig` is gone.
+No work.
 
 ### 4.5 Documentation
 
