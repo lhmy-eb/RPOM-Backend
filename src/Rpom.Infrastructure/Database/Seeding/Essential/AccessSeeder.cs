@@ -17,6 +17,7 @@ namespace Rpom.Infrastructure.Database.Seeding.Essential;
 ///     3. 6 system Roles (labels only)
 ///     4. 1 bootstrap Owner StaffAccount (creds from <see cref="BootstrapOptions" />)
 ///     5. Grants ALL permissions to the bootstrap Owner
+///     6. 1 Print Service StaffAccount holding exactly the print:service_access permission
 /// </summary>
 public sealed class AccessSeeder(
     IServiceScopeFactory serviceScopeFactory,
@@ -38,6 +39,7 @@ public sealed class AccessSeeder(
         await SeedPagesAsync(db, cancellationToken);
         await SeedRolesAsync(db, clock, cancellationToken);
         await SeedBootstrapOwnerAsync(db, passwordHasher, clock, cancellationToken);
+        await SeedPrintServiceAccountAsync(db, passwordHasher, clock, cancellationToken);
 
         logger.LogInformation("AccessSeeder finished.");
     }
@@ -434,6 +436,71 @@ public sealed class AccessSeeder(
             "Bootstrap Owner created: username='{Username}', granted {Count} permissions. "
             + "→ Login with provided password, then change it ASAP.",
             _bootstrap.OwnerUsername, allPermissionIds.Count);
+    }
+
+    // ----- Step 5: Print Service account (single permission) ------------------
+
+    private async Task SeedPrintServiceAccountAsync(
+        ApplicationDbContext db,
+        IPasswordHasher passwordHasher,
+        IDateTimeProvider clock,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_bootstrap.PrintServicePassword))
+        {
+            logger.LogWarning(
+                "Bootstrap.PrintServicePassword is empty — skipping Print Service account seed.");
+            return;
+        }
+
+        bool exists = await db.StaffAccounts
+            .AnyAsync(x => x.Username == _bootstrap.PrintServiceUsername, ct);
+        if (exists)
+        {
+            return;
+        }
+
+        Role adminRole = await db.Roles
+                             .FirstOrDefaultAsync(x => x.Code == Roles.AdminVendor, ct)
+                         ?? throw new InvalidOperationException(
+                             "ADMIN_VENDOR role not seeded — seed order broken.");
+
+        int permissionId = await db.Permissions
+            .Where(p => p.Code == Permissions.PrintServiceAccess)
+            .Select(p => p.Id)
+            .FirstOrDefaultAsync(ct);
+        if (permissionId == 0)
+        {
+            throw new InvalidOperationException(
+                "print:service_access permission not seeded — seed order broken.");
+        }
+
+        DateTime now = clock.UtcNow;
+        var account = new StaffAccount
+        {
+            Username = _bootstrap.PrintServiceUsername,
+            PasswordHash = passwordHasher.Hash(_bootstrap.PrintServicePassword),
+            FullName = "Print Service",
+            RoleId = adminRole.Id,
+            IsActive = true,
+            IsLocked = false,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        db.StaffAccounts.Add(account);
+        await db.SaveChangesAsync(ct);
+
+        // Exactly one permission — this account must never reach anything else.
+        db.StaffAccountPermissions.Add(new StaffAccountPermission
+        {
+            StaffAccountId = account.Id,
+            PermissionId = permissionId,
+            CreatedAt = now
+        });
+        await db.SaveChangesAsync(ct);
+
+        logger.LogInformation("Seeded Print Service account '{Username}'.",
+            _bootstrap.PrintServiceUsername);
     }
 
     /// <summary>

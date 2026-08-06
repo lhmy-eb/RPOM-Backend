@@ -14,4 +14,9 @@ public sealed class BootstrapOptions
     public string OwnerFullName { get; set; } = "Restaurant Owner";
     public string? OwnerEmail { get; set; }
     public string? OwnerPhone { get; set; }
+
+    /// <summary>Print Service login. Blank password skips the seed.</summary>
+    public string PrintServiceUsername { get; set; } = "print-service";
+
+    public string? PrintServicePassword { get; set; }
 }
