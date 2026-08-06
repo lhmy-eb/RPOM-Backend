@@ -61,7 +61,6 @@ public interface IDbContext
     DbSet<Printer> Printers { get; }
     DbSet<PrintJob> PrintJobs { get; }
     DbSet<PrintConfig> PrintConfigs { get; }
-    DbSet<PrintTemplate> PrintTemplates { get; }
     DbSet<StaffNotification> StaffNotifications { get; }
     DbSet<NotificationReadState> NotificationReadStates { get; }
     DbSet<KitchenNotification> KitchenNotifications { get; }

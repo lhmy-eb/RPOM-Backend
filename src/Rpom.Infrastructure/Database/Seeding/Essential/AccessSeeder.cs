@@ -159,7 +159,6 @@ public sealed class AccessSeeder(
 
             (Permissions.PrintTrigger, "Trigger print jobs", PermissionGroups.Cashier),
             (Permissions.PrintConfigManage, "Manage printer/auto-print configuration", PermissionGroups.Cashier),
-            (Permissions.PrintTemplateManage, "Manage print templates (.repx)", PermissionGroups.MasterData),
             (Permissions.PrintServiceAccess, "Print service internal API access", PermissionGroups.Access),
 
             (Permissions.ConfigView, "View configuration values", PermissionGroups.Access),

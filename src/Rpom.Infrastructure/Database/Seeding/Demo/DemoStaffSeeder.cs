@@ -364,7 +364,6 @@ public sealed class DemoStaffSeeder(IServiceScopeFactory serviceScopeFactory)
                 // Print
                 Permissions.PrintTrigger,
                 Permissions.PrintConfigManage,
-                Permissions.PrintTemplateManage,
                 // Schedule
                 Permissions.ScheduleTemplateManage,
                 Permissions.ScheduleManage,

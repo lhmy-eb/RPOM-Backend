@@ -3246,55 +3246,6 @@ namespace Rpom.Infrastructure.Database.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Rpom.Domain.Operations.PrintTemplate", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasColumnName("id");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<byte[]>("FileContent")
-                        .IsRequired()
-                        .HasColumnType("bytea")
-                        .HasColumnName("file_content");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("name");
-
-                    b.Property<string>("PrintType")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("print_type");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<int>("Version")
-                        .HasColumnType("integer")
-                        .HasColumnName("version");
-
-                    b.HasKey("Id")
-                        .HasName("pk_print_templates");
-
-                    b.HasIndex("PrintType")
-                        .IsUnique()
-                        .HasDatabaseName("ix_print_templates_print_type");
-
-                    b.ToTable("print_templates", "public", t =>
-                        {
-                            t.HasCheckConstraint("ck_print_template_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
-                        });
-                });
-
             modelBuilder.Entity("Rpom.Domain.Operations.Printer", b =>
                 {
                     b.Property<int>("Id")
