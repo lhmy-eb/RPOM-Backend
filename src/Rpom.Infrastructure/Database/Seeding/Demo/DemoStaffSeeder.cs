@@ -282,6 +282,8 @@ public sealed class DemoStaffSeeder(IServiceScopeFactory serviceScopeFactory)
                 Permissions.OrderItemProcessReturn,
                 // Item availability toggle
                 Permissions.ItemToggleAvailability,
+                // Printing — pick the station's BEP printer from the KDS
+                Permissions.PrintConfigManage,
                 // AI lock suggestion
                 Permissions.AiLockSuggestionView,
                 Permissions.AiLockSuggestionReview,
