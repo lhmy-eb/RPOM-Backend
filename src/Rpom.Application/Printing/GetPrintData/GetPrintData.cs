@@ -49,8 +49,11 @@ public static class GetPrintData
             if (q.PrintType == PrintType.KiemMon)
                 return await HandleKiemMonAsync(q.EntityType, q.EntityId, shop, ct);
 
-            if (q.PrintType == PrintType.TamTinh || q.PrintType == PrintType.KetThuc)
-                return await HandleFinalBillAsync(q.PrintType, q.EntityType, q.EntityId, shop, ct);
+            if (q.PrintType == PrintType.TamTinh)
+                return await HandleProvisionalBillAsync(q.EntityType, q.EntityId, shop, ct);
+
+            if (q.PrintType == PrintType.KetThuc)
+                return await HandleFinalBillAsync(q.EntityType, q.EntityId, shop, ct);
 
             return Result.Failure<Response>(PrintJobErrors.InvalidPrintType);
         }
@@ -230,8 +233,8 @@ public static class GetPrintData
             ));
         }
 
-        private async Task<Result<Response>> HandleFinalBillAsync(
-            string printType, string entityType, long entityId, Shop shop, CancellationToken ct)
+        private async Task<Result<Response>> HandleProvisionalBillAsync(
+            string entityType, long entityId, Shop shop, CancellationToken ct)
         {
             if (entityType != PrintEntityType.Ticket)
                 return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
@@ -277,20 +280,79 @@ public static class GetPrintData
                 ))
                 .ToListAsync(ct);
 
-            IReadOnlyList<PaymentLine>? payments = null;
+            return Result.Success(new Response(
+                Shop: shop,
+                Order: null,
+                Ticket: ticketInfo,
+                Items: items,
+                Payments: null
+            ));
+        }
 
-            if (printType == PrintType.KetThuc)
-            {
-                payments = await db.TicketPaymentDetails
-                    .Where(p => p.TicketId == ticket.Id && p.Status == TicketPaymentStatus.Success)
-                    .Include(p => p.PaymentMethod)
-                    .OrderBy(p => p.CreatedAt)
-                    .Select(p => new PaymentLine(
-                        MethodName: p.PaymentMethod.Name,
-                        Amount: p.Amount
-                    ))
-                    .ToListAsync(ct);
-            }
+        private async Task<Result<Response>> HandleFinalBillAsync(
+            string entityType, long entityId, Shop shop, CancellationToken ct)
+        {
+            if (entityType != PrintEntityType.Ticket)
+                return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+            // The receipt renders the immutable close-time snapshot, never the live
+            // rows — so a reprint always matches what the reports show.
+            var invoice = await db.TicketInvoices
+                .AsNoTracking()
+                .FirstOrDefaultAsync(i => i.TicketId == entityId, ct);
+
+            if (invoice is null)
+                return Result.Failure<Response>(PrintJobErrors.EntityNotFound);
+
+            // TicketInvoice snapshots TableCode but only AreaId.
+            string areaName = await db.Areas
+                .Where(a => a.Id == invoice.AreaId)
+                .Select(a => a.Name)
+                .FirstOrDefaultAsync(ct) ?? "";
+
+            var ticketInfo = new TicketInfo(
+                Code: invoice.TicketCode,
+                TableCode: invoice.TableCode,
+                AreaName: areaName,
+                GuestCount: invoice.GuestCount,
+                OpenedAt: invoice.OpenedAt,
+                WaiterName: invoice.WaiterName,
+                Subtotal: invoice.Subtotal,
+                DiscountAmount: invoice.DiscountAmount,
+                ServiceChargeAmount: invoice.ServiceChargeAmount,
+                VatAmount: invoice.VatAmount,
+                TotalAmount: invoice.TotalAmount,
+                RoundingAdjustment: invoice.RoundingAdjustment,
+                PaidAmount: invoice.PaidAmount,
+                ChangeAmount: invoice.ChangeAmount
+            );
+
+            var items = await db.TicketInvoiceLines
+                .AsNoTracking()
+                .Where(l => l.TicketInvoiceId == invoice.Id)
+                .OrderBy(l => l.DisplayOrder)
+                .Select(l => new ItemLine(
+                    ItemName: l.ItemName,
+                    Quantity: l.Quantity,
+                    UomCode: l.UomCode,
+                    UnitPrice: l.UnitPrice,
+                    TotalAmount: l.TotalAmount,
+                    DisplayOrder: l.DisplayOrder,
+                    SetMenuName: (string?)null,
+                    Notes: (string?)null
+                ))
+                .ToListAsync(ct);
+
+            var payments = await db.TicketPaymentDetails
+                .AsNoTracking()
+                .Where(p => p.TicketId == entityId && p.Status == TicketPaymentStatus.Success)
+                .Include(p => p.PaymentMethod)
+                .OrderBy(p => p.CreatedAt)
+                .Select(p => new PaymentLine(
+                    MethodName: p.PaymentMethod.Name,
+                    Amount: p.Amount
+                ))
+                .ToListAsync(ct);
 
             return Result.Success(new Response(
                 Shop: shop,
