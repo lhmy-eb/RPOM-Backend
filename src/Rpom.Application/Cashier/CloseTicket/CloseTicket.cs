@@ -235,7 +235,7 @@ public static class CloseTicket
 
             // Auto-print final bill if configured.
             bool autoClose = await db.ConfigValues
-                .Where(c => c.Code == ConfigCodes.PrintAutoCloseAfterPayment)
+                .Where(c => c.Code == ConfigCodes.PrintAutoPrintOnClose)
                 .Select(c => c.Value)
                 .FirstOrDefaultAsync(ct) == "true";
             if (autoClose)

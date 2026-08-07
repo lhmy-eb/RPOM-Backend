@@ -47,7 +47,14 @@ public static class ConfigCodes
     public const string KdsPrintCopiesDefault = "printer.copies_default";
 
     /// <summary>BOOL — true (default): CloseTicket also enqueues the KET_THUC print job; false: cashier must trigger the print separately.</summary>
-    public const string PrintAutoCloseAfterPayment = "print.auto_close_after_payment";
+    public const string PrintAutoPrintOnClose = "print.auto_print_on_close";
+
+    /// <summary>
+    ///     BOOL — false (default). Read by the POS via GET /api/cashier/pos-settings: when a ticket
+    ///     becomes fully paid the FE closes it automatically instead of waiting for "Kết thúc".
+    ///     Nothing on the server acts on this; closing stays an explicit call.
+    /// </summary>
+    public const string PosAutoCloseOnFullPayment = "pos.auto_close_on_full_payment";
 
     // ============ Table operation lock ============
     public const string TableLockTtlSeconds = "table.lock_ttl_seconds";
