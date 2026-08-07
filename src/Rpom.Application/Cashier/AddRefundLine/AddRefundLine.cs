@@ -13,10 +13,11 @@ using Rpom.Domain.Sales;
 namespace Rpom.Application.Cashier.AddRefundLine;
 
 /// <summary>
-///     Add a refund (return) line for an already-cooked order item. Creates a negative-quantity
-///     DRAFT cart line snapshotted from the original OrderItem and linked via OriginalOrderItemId.
-///     The cashier then sends it through the normal SendOrder path. PENDING originals use Cancel,
-///     not refund. Reason is required.
+///     Add a refund (return) line for an order item that has already been served (DONE). Creates a
+///     negative-quantity DRAFT cart line snapshotted from the original OrderItem and linked via
+///     OriginalOrderItemId. The cashier then sends it through the normal SendOrder path. PENDING/
+///     PROCESSING/READY originals aren't refundable yet — PENDING uses Cancel; PROCESSING/READY must
+///     reach DONE first. Reason is required.
 /// </summary>
 public static class AddRefundLine
 {
@@ -65,9 +66,7 @@ public static class AddRefundLine
             if (original.Quantity <= 0m || original.OriginalOrderItemId is not null)
                 return Result.Failure<Response>(OrderItemErrors.CannotRefundRefund);
 
-            if (original.Status != OrderItemStatus.Processing
-                && original.Status != OrderItemStatus.Ready
-                && original.Status != OrderItemStatus.Done)
+            if (original.Status != OrderItemStatus.Done)
                 return Result.Failure<Response>(OrderItemErrors.NotRefundable);
 
             var reason = await db.CancellationReasons

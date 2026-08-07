@@ -535,8 +535,12 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         var original = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket);
         await new StartCookOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Stock())
             .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+        await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+            .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
+            .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
 
-        // Refund 1 (negative draft line for pho, note-free).
+        // Refund 1 (negative draft line for pho, note-free) — original must be DONE.
         await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
             .Handle(new AddRefundLine.Command(ticket, original.Id, 1, _reasonActiveId, null), CancellationToken.None);
 
@@ -632,6 +636,10 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         var original = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket);
         await new StartCookOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Stock())
             .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+        await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+            .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
+            .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
 
         var r = await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
             .Handle(new AddRefundLine.Command(ticket, original.Id, 3, _reasonActiveId, null), CancellationToken.None);
@@ -649,11 +657,51 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         var original = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket);
         await new StartCookOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Stock())
             .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+        await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+            .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
+            .Handle(new MarkDoneOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
 
         var r = await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
             .Handle(new AddRefundLine.Command(ticket, original.Id, 1, _reasonInactiveId, null), CancellationToken.None);
         r.IsFailure.Should().BeTrue();
         r.Error.Code.Should().Be("Ticket.InvalidCancellationReason");
+    }
+
+    [Fact]
+    public async Task AddRefundLine_ProcessingOriginal_Fails()
+    {
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 2);
+        await Send(ticket);
+        var original = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket);
+        await new StartCookOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Stock())
+            .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+
+        var r = await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
+            .Handle(new AddRefundLine.Command(ticket, original.Id, 1, _reasonActiveId, null), CancellationToken.None);
+        r.IsFailure.Should().BeTrue();
+        r.Error.Code.Should().Be("OrderItem.NotRefundable");
+    }
+
+    [Fact]
+    public async Task AddRefundLine_ReadyOriginal_Fails()
+    {
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 2);
+        await Send(ticket);
+        var original = await _ctx.OrderItems.FirstAsync(o => o.TicketId == ticket);
+        await new StartCookOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Stock())
+            .Handle(new StartCookOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+        await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+            .Handle(new MarkReadyOrderItem.Command(ticket, new List<long> { original.Id }), CancellationToken.None);
+
+        var r = await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
+            .Handle(new AddRefundLine.Command(ticket, original.Id, 1, _reasonActiveId, null), CancellationToken.None);
+        r.IsFailure.Should().BeTrue();
+        r.Error.Code.Should().Be("OrderItem.NotRefundable");
     }
 
     [Fact]
