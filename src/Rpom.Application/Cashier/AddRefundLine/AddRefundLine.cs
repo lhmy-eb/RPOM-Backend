@@ -13,10 +13,14 @@ using Rpom.Domain.Sales;
 namespace Rpom.Application.Cashier.AddRefundLine;
 
 /// <summary>
-///     Add a refund (return) line for an already-cooked order item. Creates a negative-quantity
-///     DRAFT cart line snapshotted from the original OrderItem and linked via OriginalOrderItemId.
-///     The cashier then sends it through the normal SendOrder path. PENDING originals use Cancel,
-///     not refund. Reason is required.
+///     Add a refund (return) line for an order item that has already been served (DONE). If a draft
+///     (not-yet-sent) refund line already exists for this original, the requested quantity is MERGED
+///     into it — only Quantity accumulates, the existing line's reason/note from its first creation is
+///     kept — instead of creating a second row. Otherwise creates a new negative-quantity DRAFT cart line
+///     snapshotted from the original OrderItem and linked via OriginalOrderItemId. The cashier then sends
+///     it through the normal SendOrder path. PENDING/PROCESSING/READY originals aren't refundable yet —
+///     PENDING uses Cancel; PROCESSING/READY must reach DONE first. Total refunded (already-sent +
+///     draft) across all rounds is capped at the original's quantity.
 /// </summary>
 public static class AddRefundLine
 {
@@ -65,9 +69,7 @@ public static class AddRefundLine
             if (original.Quantity <= 0m || original.OriginalOrderItemId is not null)
                 return Result.Failure<Response>(OrderItemErrors.CannotRefundRefund);
 
-            if (original.Status != OrderItemStatus.Processing
-                && original.Status != OrderItemStatus.Ready
-                && original.Status != OrderItemStatus.Done)
+            if (original.Status != OrderItemStatus.Done)
                 return Result.Failure<Response>(OrderItemErrors.NotRefundable);
 
             var reason = await db.CancellationReasons
@@ -91,82 +93,105 @@ public static class AddRefundLine
 
             DateTime now = clock.UtcNow;
 
-            Order? order = await db.Orders
-                .FirstOrDefaultAsync(o => o.TicketId == ticket.Id && o.Status == OrderStatus.Draft, ct);
-            if (order is null)
+            // Merge into an existing draft refund line for the same original (if any) instead of
+            // creating a second one — accumulate Quantity only, keep that line's original reason/note.
+            CartItem? existingDraft = await db.CartItems
+                .FirstOrDefaultAsync(c => c.OriginalOrderItemId == original.Id, ct);
+
+            CartItem cartItem;
+            long orderId;
+
+            if (existingDraft is not null)
             {
-                short maxNo = await db.Orders.Where(o => o.TicketId == ticket.Id)
-                    .Select(o => (short?)o.OrderNumber).MaxAsync(ct) ?? 0;
-                order = new Order
+                existingDraft.Quantity -= request.Quantity;
+                existingDraft.UpdatedAt = now;
+                cartItem = existingDraft;
+                orderId = existingDraft.OrderId;
+                await db.SaveChangesAsync(ct);
+            }
+            else
+            {
+                Order? order = await db.Orders
+                    .FirstOrDefaultAsync(o => o.TicketId == ticket.Id && o.Status == OrderStatus.Draft, ct);
+                if (order is null)
                 {
-                    TicketId = ticket.Id,
-                    OrderNumber = (short)(maxNo + 1),
-                    Status = OrderStatus.Draft,
-                    CreatedByStaffId = currentStaff.StaffAccountId,
+                    short maxNo = await db.Orders.Where(o => o.TicketId == ticket.Id)
+                        .Select(o => (short?)o.OrderNumber).MaxAsync(ct) ?? 0;
+                    order = new Order
+                    {
+                        TicketId = ticket.Id,
+                        OrderNumber = (short)(maxNo + 1),
+                        Status = OrderStatus.Draft,
+                        CreatedByStaffId = currentStaff.StaffAccountId,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+                    db.Orders.Add(order);
+                    await db.SaveChangesAsync(ct);
+                }
+
+                cartItem = new CartItem
+                {
+                    OrderId = order.Id,
+                    ItemId = original.ItemId,
+                    ItemCode = original.ItemCode,
+                    ItemName = original.ItemName,
+                    UomId = original.UomId,
+                    UomCode = original.UomCode,
+                    UomName = original.UomName,
+                    Quantity = -request.Quantity,
+                    UnitPrice = original.UnitPrice,
+                    ChoicePricePerUnit = original.ChoicePricePerUnit,
+                    VatPercent = original.VatPercent,
+                    ServiceChargePercent = original.ServiceChargePercent,
+                    ServiceChargeVatPercent = original.ServiceChargeVatPercent,
+                    OriginalOrderItemId = original.Id,
+                    CancellationReasonId = request.CancellationReasonId,
+                    CancellationNote = request.CancellationNote,
                     CreatedAt = now,
                     UpdatedAt = now
                 };
-                db.Orders.Add(order);
+                db.CartItems.Add(cartItem);
                 await db.SaveChangesAsync(ct);
-            }
 
-            var cartItem = new CartItem
-            {
-                OrderId = order.Id,
-                ItemId = original.ItemId,
-                ItemCode = original.ItemCode,
-                ItemName = original.ItemName,
-                UomId = original.UomId,
-                UomCode = original.UomCode,
-                UomName = original.UomName,
-                Quantity = -request.Quantity,
-                UnitPrice = original.UnitPrice,
-                ChoicePricePerUnit = original.ChoicePricePerUnit,
-                VatPercent = original.VatPercent,
-                ServiceChargePercent = original.ServiceChargePercent,
-                ServiceChargeVatPercent = original.ServiceChargeVatPercent,
-                OriginalOrderItemId = original.Id,
-                CancellationReasonId = request.CancellationReasonId,
-                CancellationNote = request.CancellationNote,
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            db.CartItems.Add(cartItem);
-            await db.SaveChangesAsync(ct);
-
-            // Set menu/combo: mirror the original's components onto the refund line so SendOrder creates
-            // refund OrderItemDetails (each with its station snapshot). The kitchen then processes the
-            // return per-component; the set's status flips only when every component is returned. Pricing
-            // is unaffected — the parent line already carries ChoicePricePerUnit; components add no money.
-            var originalDetails = await db.OrderItemDetails
-                .Where(d => d.OrderItemId == original.Id)
-                .ToListAsync(ct);
-            if (originalDetails.Count > 0)
-            {
-                foreach (var d in originalDetails)
+                // Set menu/combo: mirror the original's components onto the refund line so SendOrder creates
+                // refund OrderItemDetails (each with its station snapshot). The kitchen then processes the
+                // return per-component; the set's status flips only when every component is returned. Pricing
+                // is unaffected — the parent line already carries ChoicePricePerUnit; components add no money.
+                // Detail Quantity is a PER-UNIT ratio (scaled by the parent's Quantity at usage time), so a
+                // later merge that only bumps the parent's Quantity needs no change here.
+                var originalDetails = await db.OrderItemDetails
+                    .Where(d => d.OrderItemId == original.Id)
+                    .ToListAsync(ct);
+                if (originalDetails.Count > 0)
                 {
-                    db.CartItemDetails.Add(new CartItemDetail
+                    foreach (var d in originalDetails)
                     {
-                        CartItemId = cartItem.Id,
-                        ChoiceCategoryId = d.ChoiceCategoryId,
-                        ItemId = d.ItemId,
-                        ItemName = d.ItemName,
-                        ComponentType = d.ComponentType,
-                        Quantity = d.Quantity,
-                        ExtraPrice = d.ExtraPrice,
-                        Notes = d.Notes,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    });
+                        db.CartItemDetails.Add(new CartItemDetail
+                        {
+                            CartItemId = cartItem.Id,
+                            ChoiceCategoryId = d.ChoiceCategoryId,
+                            ItemId = d.ItemId,
+                            ItemName = d.ItemName,
+                            ComponentType = d.ComponentType,
+                            Quantity = d.Quantity,
+                            ExtraPrice = d.ExtraPrice,
+                            Notes = d.Notes,
+                            CreatedAt = now,
+                            UpdatedAt = now
+                        });
+                    }
+                    await db.SaveChangesAsync(ct);
                 }
-                await db.SaveChangesAsync(ct);
+
+                orderId = order.Id;
             }
 
-            await cartRecompute.RecomputeAsync(order.Id, ct);
+            await cartRecompute.RecomputeAsync(orderId, ct);
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Refund.AddLine(ticketId={ticket.Id})", ct);
 
-            return Result.Success(new Response(cartItem.Id, order.Id, cartItem.Quantity));
+            return Result.Success(new Response(cartItem.Id, orderId, cartItem.Quantity));
         }
     }
 }

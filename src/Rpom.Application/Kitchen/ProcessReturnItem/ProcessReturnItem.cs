@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Cashier;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -119,8 +120,14 @@ public static class ProcessReturnItem
             if (!string.IsNullOrWhiteSpace(request.Note))
                 refund.CancellationNote = request.Note.Trim();
 
-            await RollupOrdersAsync(refund.TicketId, now, ct);
             await AddAuditAsync(refund.Id, $"Bếp xử lý trả hàng món {refund.ItemCode} x{-refund.Quantity}", request.Note, staffId, now, ct);
+
+            // Persist the DONE transition FIRST: the rollup reads item status via projection
+            // (server-side SQL), which does not see unsaved tracked changes.
+            await db.SaveChangesAsync(ct);
+
+            // Per affected order (not the whole ticket): if all its own items are terminal, roll it up to DONE.
+            await OrderRollup.BumpFullyTerminalOrdersAsync(db, [refund.OrderId], now, ct);
             await db.SaveChangesAsync(ct);
 
             await stockMovement.RestockReturnLinesAsync(refund.Id, lines, staffId, ct);
@@ -169,12 +176,12 @@ public static class ProcessReturnItem
             var kitchenComps = components.Where(d => d.KitchenStationId != null).ToList();
             int processed = kitchenComps.Count(d => d.Status == OrderItemStatus.Done);
             int remaining = kitchenComps.Count - processed;
+            bool fullyDone = remaining == 0;
 
-            if (remaining == 0)
+            if (fullyDone)
             {
                 refund.Status = OrderItemStatus.Done;
                 refund.DoneAt = now;
-                await RollupOrdersAsync(refund.TicketId, now, ct);
             }
             else
             {
@@ -187,7 +194,17 @@ public static class ProcessReturnItem
             await AddAuditAsync(refund.Id,
                 $"Bếp xử lý trả hàng set {refund.ItemCode}: {stationActionable.Count} component (còn {remaining})",
                 request.Note, staffId, now, ct);
+
+            // Persist the status transitions FIRST: the rollup reads item status via projection
+            // (server-side SQL), which does not see unsaved tracked changes.
             await db.SaveChangesAsync(ct);
+
+            if (fullyDone)
+            {
+                // Per affected order (not the whole ticket): if all its own items are terminal, roll it up to DONE.
+                await OrderRollup.BumpFullyTerminalOrdersAsync(db, [refund.OrderId], now, ct);
+                await db.SaveChangesAsync(ct);
+            }
 
             foreach (var (detailId, lines) in plan)
                 await stockMovement.RestockReturnComponentLinesAsync(detailId, lines, staffId, ct);
@@ -218,25 +235,6 @@ public static class ProcessReturnItem
                 result.Add(new ReturnIngredient(g.Key, qty));
             }
             return (null, result);
-        }
-
-        private async Task RollupOrdersAsync(long ticketId, DateTime now, CancellationToken ct)
-        {
-            // Load TRACKED so the just-set refund.Status (not yet saved) is reflected via identity resolution.
-            var allItems = await db.OrderItems
-                .Where(oi => oi.TicketId == ticketId)
-                .ToListAsync(ct);
-            bool allTerminal = allItems.All(x =>
-                x.Status == OrderItemStatus.Done || x.Status == OrderItemStatus.Cancelled);
-            if (!allTerminal) return;
-
-            var orderIds = allItems.Select(x => x.OrderId).Distinct().ToList();
-            var orders = await db.Orders.Where(o => orderIds.Contains(o.Id)).ToListAsync(ct);
-            foreach (var o in orders.Where(o => o.Status != OrderStatus.Done && o.Status != OrderStatus.Deleted))
-            {
-                o.Status = OrderStatus.Done;
-                o.UpdatedAt = now;
-            }
         }
 
         private async Task AddAuditAsync(long refundId, string summary, string? note, int staffId, DateTime now, CancellationToken ct)

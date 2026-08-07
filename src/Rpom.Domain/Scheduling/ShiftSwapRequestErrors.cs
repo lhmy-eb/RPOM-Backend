@@ -31,6 +31,12 @@ public static class ShiftSwapRequestErrors
     public static readonly Error AlreadyPending = Error.Conflict(
         "Swap.AlreadyPending", "Đã có yêu cầu đổi ca đang chờ cho ca này.");
 
+    public static readonly Error RequesterScheduleConflict = Error.Conflict(
+        "Swap.RequesterScheduleConflict", "Bạn đã có ca khác trùng/chồng giờ với ca cần đổi đến.");
+
+    public static readonly Error TargetScheduleConflict = Error.Conflict(
+        "Swap.TargetScheduleConflict", "Đồng nghiệp đã có ca khác trùng/chồng giờ với ca của bạn.");
+
     public static readonly Error NotPending = Error.Conflict(
         "Swap.NotPending", "Yêu cầu không còn ở trạng thái chờ.");
 

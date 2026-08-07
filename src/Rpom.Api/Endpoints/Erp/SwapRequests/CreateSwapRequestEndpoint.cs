@@ -15,7 +15,7 @@ internal sealed class CreateSwapRequestEndpoint : IEndpoint
                 async ([FromBody] Request request, ISender sender, CancellationToken ct) =>
                 {
                     Result<CreateSwapRequest.Response> result = await sender.Send(
-                        new CreateSwapRequest.Command(request.RequesterAssignmentId, request.TargetAssignmentId), ct);
+                        new CreateSwapRequest.Command(request.RequesterAssignmentId, request.TargetAssignmentId, request.Reason), ct);
                     return result.MatchCreated(u => $"/api/swap-requests/{u.Id}");
                 })
             .RequireAuthorization(Permissions.SwapRequest)
@@ -29,5 +29,5 @@ internal sealed class CreateSwapRequestEndpoint : IEndpoint
                 + "Must be created at least schedule.swap_request_lead_time_hours before the earlier shift.");
     }
 
-    internal sealed record Request(int RequesterAssignmentId, int TargetAssignmentId);
+    internal sealed record Request(int RequesterAssignmentId, int TargetAssignmentId, string? Reason);
 }

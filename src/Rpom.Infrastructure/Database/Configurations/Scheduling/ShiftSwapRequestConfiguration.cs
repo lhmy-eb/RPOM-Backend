@@ -11,6 +11,7 @@ internal sealed class ShiftSwapRequestConfiguration : IEntityTypeConfiguration<S
         builder.HasKey(x => x.Id);
 
         builder.Property(x => x.Status).IsRequired().HasMaxLength(20).HasDefaultValue(SwapStatus.Pending);
+        builder.Property(x => x.Reason).HasMaxLength(500);
         builder.Property(x => x.ReviewNote).HasMaxLength(500);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");

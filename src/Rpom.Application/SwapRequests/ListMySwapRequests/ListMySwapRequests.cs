@@ -24,7 +24,9 @@ public static class ListMySwapRequests
         int Id,
         int RequesterStaffAccountId, string RequesterName,
         int TargetStaffAccountId, string TargetName,
-        DateTime EarliestShiftStartAt, string Status, DateTime CreatedAt);
+        DateTime EarliestShiftStartAt, string Status, DateTime CreatedAt,
+        string? Reason,
+        int? ReviewedByStaffAccountId, string? ReviewedByStaffAccountName);
 
     internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff)
         : IQueryHandler<Query, Response>
@@ -46,12 +48,16 @@ public static class ListMySwapRequests
                 from r in q
                 join requester in db.StaffAccounts on r.RequesterStaffAccountId equals requester.Id
                 join target in db.StaffAccounts on r.TargetStaffAccountId equals target.Id
+                join rvw in db.StaffAccounts on r.ReviewedByStaffAccountId equals rvw.Id into rvwJoin
+                from reviewer in rvwJoin.DefaultIfEmpty()
                 orderby r.CreatedAt descending
                 select new Item(
                     r.Id,
                     r.RequesterStaffAccountId, requester.FullName,
                     r.TargetStaffAccountId, target.FullName,
-                    r.EarliestShiftStartAt, r.Status, r.CreatedAt))
+                    r.EarliestShiftStartAt, r.Status, r.CreatedAt,
+                    r.Reason,
+                    r.ReviewedByStaffAccountId, reviewer != null ? reviewer.FullName : null))
                 .ToListAsync(ct);
 
             List<Item> created = rows.Where(x => x.RequesterStaffAccountId == me).ToList();
