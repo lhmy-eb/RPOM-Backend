@@ -15,6 +15,7 @@
     <PackageReference Include="AspNetCore.HealthChecks.NpgSql"/>
     <PackageReference Include="Azure.AI.OpenAI"/>
     <PackageReference Include="BCrypt.Net-Next"/>
+    <PackageReference Include="CloudinaryDotNet"/>
     <PackageReference Include="EFCore.NamingConventions"/>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer"/>
     <PackageReference Include="Microsoft.AspNetCore.Authorization"/>

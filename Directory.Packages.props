@@ -64,6 +64,7 @@
     <PackageVersion Include="Scrutor" Version="6.1.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageVersion Include="AspNetCore.HealthChecks.NpgSql" Version="9.0.0" />
+    <PackageVersion Include="CloudinaryDotNet" Version="1.27.5" />
   </ItemGroup>
   <ItemGroup Label="Transitive security pins (CVE patches)">
     <!--

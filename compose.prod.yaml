@@ -55,6 +55,9 @@ services:
       SePay__WebhookSecret: ${SePay__WebhookSecret:?SePay__WebhookSecret is required}
       SePay__AccountNumber: ${SePay__AccountNumber:?SePay__AccountNumber is required}
       SePay__AccountName: ${SePay__AccountName:?SePay__AccountName is required}
+      Cloudinary__CloudName: ${Cloudinary__CloudName:?Cloudinary__CloudName is required}
+      Cloudinary__ApiKey: ${Cloudinary__ApiKey:?Cloudinary__ApiKey is required}
+      Cloudinary__ApiSecret: ${Cloudinary__ApiSecret:?Cloudinary__ApiSecret is required}
       Serilog__WriteTo__1__Args__serverUrl: http://seq:5341
     ports:
       # Loopback only — for the runner's health check. Not reachable off-box.

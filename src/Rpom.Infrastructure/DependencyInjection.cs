@@ -59,7 +59,18 @@ public static class DependencyInjection
             .AddAuthorizationInternal()
             .AddPayments(configuration)
             .AddEInvoicing()
-            .AddSeeding(configuration);
+            .AddSeeding(configuration)
+            .AddCloudinary(configuration);
+    }
+
+    private static IServiceCollection AddCloudinary(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.Configure<Upload.CloudinarySettings>(
+            configuration.GetSection(Upload.CloudinarySettings.SectionName));
+        services.AddScoped<
+            Application.Abstraction.Upload.IMediaUploader,
+            Upload.CloudinaryMediaUploader>();
+        return services;
     }
 
     private static IServiceCollection AddPayments(this IServiceCollection services, IConfiguration configuration)
