@@ -42,7 +42,7 @@ public static class OrderItemErrors
 
     public static readonly Error NotRefundable = Error.Conflict(
         "OrderItem.NotRefundable",
-        "Chỉ có thể trả món đã/đang nấu (PROCESSING/READY/DONE). Món chưa nấu hãy dùng Huỷ.");
+        "Chỉ có thể trả món đã hoàn thành (DONE). Món chưa xong hãy dùng Huỷ hoặc chờ bếp hoàn tất.");
 
     public static readonly Error CannotRefundRefund = Error.Conflict(
         "OrderItem.CannotRefundRefund",
