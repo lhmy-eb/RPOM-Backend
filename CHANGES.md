@@ -195,10 +195,10 @@ of the design.
 
 ### 1.3 Triggers
 - **SendOrder** → enqueue BEP (kitchen) print job for each kitchen station that has items in the order.
-- **CloseTicket** (`POST /api/cashier/tickets/{id}/payment`) → enqueue KET_THUC (bill) print job. Auto-print
-  configurable via `print.auto_close_after_payment` system config — **defaults to `false`**
-  (`ConfigValueSeeder.cs:68`), not `true` as this entry previously claimed. Off by default, the cashier
-  triggers `KET_THUC` manually.
+- **CloseTicket** (`POST /api/cashier/tickets/{id}/close`) → enqueues the KET_THUC (final bill) print job,
+  gated on the `print.auto_close_after_payment` config. Seeded **`true`** since 2026-08-07
+  (`ConfigValueSeeder.cs:68`): closing a ticket prints its receipt, which is what the FE's "Kết thúc"
+  button relies on. Set it to `false` to make the cashier trigger `KET_THUC` explicitly instead.
 
 ### 1.4 New Permissions
 | Code | Group | Assigned To |
