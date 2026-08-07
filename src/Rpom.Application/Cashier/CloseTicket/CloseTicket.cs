@@ -195,11 +195,22 @@ public static class CloseTicket
             if (einvoiceEnabled)
             {
                 int delay = await config.GetIntAsync(ConfigCodes.EInvoicePublishDelayMinutes, 5, ct);
+
+                // Copy buyer info from ticket (pre-close) or default to walk-in
+                string buyerName = ticket.BuyerCustomerName ?? "Khách lẻ";
+                string? buyerTaxCode = ticket.BuyerTaxCode;
+                bool isCompany = !string.IsNullOrWhiteSpace(buyerTaxCode);
+
                 db.EInvoices.Add(new EInvoice
                 {
                     TicketId = ticket.Id,
-                    CustomerName = "Khách lẻ",
-                    BuyerType = EInvoiceBuyerType.Individual,
+                    CustomerName = buyerName,
+                    TaxCode = isCompany ? buyerTaxCode : null,
+                    Address = ticket.BuyerAddress,
+                    Email = ticket.BuyerEmail,
+                    PhoneNumber = ticket.BuyerPhoneNumber,
+                    Cccd = ticket.BuyerCccd,
+                    BuyerType = isCompany ? EInvoiceBuyerType.Company : EInvoiceBuyerType.Individual,
                     Status = EInvoiceStatus.Pending,
                     ScheduledPublishAt = now.AddMinutes(delay),
                     CreatedAt = now,
