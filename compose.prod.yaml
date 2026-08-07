@@ -51,6 +51,7 @@ services:
       ConnectionStrings__Database: Host=postgres;Database=rpom;Username=postgres;Password=${POSTGRES_PASSWORD}
       Jwt__Secret: ${Jwt__Secret:?Jwt__Secret is required}
       Bootstrap__OwnerPassword: ${Bootstrap__OwnerPassword:?Bootstrap__OwnerPassword is required}
+      Bootstrap__PrintServicePassword: ${Bootstrap__PrintServicePassword:?Bootstrap__PrintServicePassword is required}
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:?CORS_ORIGIN_0 is required}
       SePay__WebhookSecret: ${SePay__WebhookSecret:?SePay__WebhookSecret is required}
       SePay__AccountNumber: ${SePay__AccountNumber:?SePay__AccountNumber is required}

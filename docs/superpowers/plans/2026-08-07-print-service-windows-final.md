@@ -42,6 +42,34 @@ The division of labour: **the backend decides which printer**; the service repor
 | `TAM_TINH` | Counter | cashier button ("In tạm tính") | `TicketItemSum` + `Ticket` header | `TICKET` |
 | `KET_THUC` | Counter | on ticket close (config-gated), or cashier button / reprint | `TicketInvoice` + `TicketInvoiceLine` (frozen snapshot) | `TICKET` |
 
+### Prerequisite on the API side — check this before Task 1
+
+This service authenticates as the `print-service` account. **That account only exists if the API was
+started with `Bootstrap__PrintServicePassword` set**, because `AccessSeeder.SeedPrintServiceAccountAsync`
+skips the seed when the password is blank.
+
+The deployed API at `https://rpomapi.tuyetlangsa.com` did **not** have this variable when this plan was
+written — logging in returned `Access.InvalidCredentials`. `compose.prod.yaml` and `scripts/setup-env.sh`
+now pass it, but `setup-env.sh` refuses to overwrite an existing `/etc/rpom/prod.env`, so a server that
+was already provisioned needs the line added by hand:
+
+```bash
+# on the server
+echo "Bootstrap__PrintServicePassword=<pick-one>" | sudo tee -a /etc/rpom/prod.env
+# then redeploy so the API restarts and the seeder runs
+```
+
+Verify before starting, and use the same password in `appsettings.json` below:
+
+```bash
+curl -s -X POST https://rpomapi.tuyetlangsa.com/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"print-service","password":"<the-one-you-set>"}'
+```
+
+A token in the response means you are clear to proceed. `Access.InvalidCredentials` means the account is
+still missing — fix that first, or every task from 4 onward will fail against the real API.
+
 ### The four API endpoints this service calls
 
 All four require the `print:service_access` permission, which the `print-service` account holds and nothing else does.
@@ -1718,7 +1746,7 @@ host.Run();
 ```json
 {
   "Api": {
-    "BaseUrl": "https://api.example.com",
+    "BaseUrl": "https://rpomapi.tuyetlangsa.com",
     "Username": "print-service",
     "Password": ""
   },
