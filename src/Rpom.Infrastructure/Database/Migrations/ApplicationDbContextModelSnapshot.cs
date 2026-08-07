@@ -3155,7 +3155,7 @@ namespace Rpom.Infrastructure.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_print_config_scope", "(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)");
 
-                            t.HasCheckConstraint("ck_print_config_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                            t.HasCheckConstraint("ck_print_config_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP', 'KIEM_MON')");
                         });
                 });
 
@@ -3242,56 +3242,7 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                             t.HasCheckConstraint("ck_print_job_status", "status IN ('PENDING', 'PRINTED', 'FAILED')");
 
-                            t.HasCheckConstraint("ck_print_job_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
-                        });
-                });
-
-            modelBuilder.Entity("Rpom.Domain.Operations.PrintTemplate", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasColumnName("id");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<byte[]>("FileContent")
-                        .IsRequired()
-                        .HasColumnType("bytea")
-                        .HasColumnName("file_content");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("name");
-
-                    b.Property<string>("PrintType")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("print_type");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("now()");
-
-                    b.Property<int>("Version")
-                        .HasColumnType("integer")
-                        .HasColumnName("version");
-
-                    b.HasKey("Id")
-                        .HasName("pk_print_templates");
-
-                    b.HasIndex("PrintType")
-                        .IsUnique()
-                        .HasDatabaseName("ix_print_templates_print_type");
-
-                    b.ToTable("print_templates", "public", t =>
-                        {
-                            t.HasCheckConstraint("ck_print_template_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                            t.HasCheckConstraint("ck_print_job_type", "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP', 'KIEM_MON')");
                         });
                 });
 
@@ -5269,6 +5220,44 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Property<int>("AreaId")
                         .HasColumnType("integer")
                         .HasColumnName("area_id");
+
+                    b.Property<string>("BuyerAddress")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("buyer_address");
+
+                    b.Property<string>("BuyerCccd")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("buyer_cccd");
+
+                    b.Property<string>("BuyerCustomerName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("buyer_customer_name");
+
+                    b.Property<string>("BuyerEmail")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("buyer_email");
+
+                    b.Property<string>("BuyerPhoneNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("buyer_phone_number");
+
+                    b.Property<string>("BuyerTaxCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("buyer_tax_code");
+
+                    b.Property<string>("BuyerType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("INDIVIDUAL")
+                        .HasColumnName("buyer_type");
 
                     b.Property<string>("CancellationNote")
                         .HasMaxLength(500)

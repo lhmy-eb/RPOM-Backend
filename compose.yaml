@@ -46,6 +46,12 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Database: Host=postgres;Database=rpom;Username=postgres;Password=postgres
       Seed__Demo: "true"
+      # Without this the seeder skips the print-service account and the Windows
+      # Print Service cannot log in. Dev-only value; production reads it from env.
+      Bootstrap__PrintServicePassword: "ChangeMe_PrintSvc_2026"
+      Cloudinary__CloudName: "dfue5ovnv"
+      Cloudinary__ApiKey: "788197734977296"
+      Cloudinary__ApiSecret: "kl84fnK2_Ran3Du5vGJi_qkr-wg"
       Serilog__WriteTo__1__Args__serverUrl: http://seq:5341
     ports:
       - "5080:8080"  # host:container — port 5000 trên macOS thường bị AirPlay Receiver chiếm

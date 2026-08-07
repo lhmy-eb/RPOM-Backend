@@ -4,6 +4,75 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Close, auto-print and reprint split into three mechanisms (2026-08-07)
+
+Closing a ticket, printing its final bill, and reprinting a bill that is already closed used to be entangled
+behind one misnamed config and one endpoint that could never reprint. Full design:
+`docs/superpowers/specs/2026-08-07-final-bill-print-flow-design.md`.
+
+- **`print.auto_close_after_payment` retired, replaced by `print.auto_print_on_close`.** The old name read as
+  "auto-close the ticket once paid," but it never closed anything — its only consumer was, and remains,
+  **inside** `CloseTicket` (`CloseTicket.cs:238`), gating whether the `KET_THUC` job gets enqueued after the
+  ticket is already closing. Renamed to say what it does. Still seeded `true`
+  (`ConfigValueSeeder.cs:68-69`). On an existing database the old row survives as an unread orphan — the
+  seeder is additive, never destructive. A deployment that had deliberately set the old flag `false` will
+  find auto-print back on and must set `print.auto_print_on_close` to `false` to restore that.
+- **New config `pos.auto_close_on_full_payment`** (`ConfigCodes.cs:57`, seeded `false`,
+  `ConfigValueSeeder.cs:70-71`) — the flag that actually answers "should the ticket close itself when fully
+  paid." Read by the **FE**, not the backend: no payment handler closes a ticket. Seeded off because closing
+  is irreversible and there is no reopen handler.
+- **`POST /api/print/jobs` is now a pure enqueue.** Deleted the close-then-print branch in
+  `EnqueuePrintJobEndpoint.cs` that used to call `CloseTicket` before enqueueing `KET_THUC`. That branch had
+  no real caller and made reprint structurally impossible: `CloseTicket.cs:53` rejects any ticket that is not
+  `OPEN`, and a reprint target is by definition already `CLOSED`.
+- **New `GET /api/cashier/pos-settings`** (`GetPosSettings.cs`, `print:config_manage`) returns
+  `{ "autoCloseOnFullPayment": false }`. Exists because `GET /api/configs` needs `config:view`
+  (Manager/Owner) and returns all 69 rows, including `azure_openai.api_key`, `einvoice.password` and
+  `email.smtp_password` — a cashier reading one boolean should not see every secret in the table.
+- **Test**: `Enqueues_KetThuc_for_an_already_closed_ticket` added to `EnqueuePrintJobTests` — a `KET_THUC` job
+  against a `CLOSED` ticket now succeeds; this would have failed before the endpoint change.
+- **Verified live**: `GET /api/cashier/pos-settings` → `{"isSuccess":true,"data":{"autoCloseOnFullPayment":false}}`;
+  both new config rows present with documented defaults; `POST /api/print/jobs` with `KET_THUC` against
+  ticket 10029 (status `CLOSED`) → `{"printJobId":3,"printerName":"EPSON_QUAY1"}`, alongside the existing
+  auto-print job for the same ticket.
+- **FE (Operations, `aa2093c`)**: `printService.ts` gained `getPosSettings()`. The "In kết thúc" button on the
+  payment screen was previously dead — present in `PaymentActionBar`'s action list but with `onClick` falling
+  through to `undefined` — now wired to a new `onPrintFinal` prop, gated on `print:trigger`, relabelled from
+  "In & kết thúc". `TicketDetailPanel` (ticket history) gained an "In lại" reprint button using the same
+  enqueue call. Both payment screens auto-close on full payment when the flag is on
+  (`CashPaymentScreen.tsx:538`, `QrPaymentScreen.tsx:276` inside `showQrSuccess`).
+
+---
+
+## Print rework: KIEM_MON, invoice-snapshot receipt, templates off the DB (2026-08-06)
+
+- **`PrintType.KiemMon = "KIEM_MON"`** — a fourth print type, the item-check slip (phiếu kiểm món): items and
+  quantities, every money field zeroed, no payments. Previously FE-only (`FoodCheckPrintModal.tsx`) with no
+  backend counterpart. `EnqueuePrintJob` now accepts it alongside `TAM_TINH`/`KET_THUC`; `GetPrintData` serves
+  it from `TicketItemSum`. `ck_print_job_type` / `ck_print_config_type` widened
+  (`20260806151719_AddKiemMonPrintType`).
+- **`KET_THUC` now renders from the immutable close-time snapshot** — `TicketInvoice` + `TicketInvoiceLine` —
+  instead of live `TicketItemSum`/`Ticket` rows, so a reprint always matches what reports show. `TAM_TINH` and
+  the new `KIEM_MON` still read live rows since the ticket is still open. `GetPrintData`'s old single
+  `HandleFinalBillAsync` split into `HandleProvisionalBillAsync` (live) and `HandleFinalBillAsync` (snapshot);
+  payments still come from live `TicketPaymentDetails`. All `GetPrintData` reads are now `.AsNoTracking()`.
+- **New `GET /api/kitchen/printers`** (`GetKitchenStationPrinters`, `print:config_manage`) mirrors
+  `GetCounterPrinters` for the KDS printer picker, kept as its own use case per the CQRS rule rather than
+  generalizing `GetCounterPrinters`. Granted `print:config_manage` to the `KitchenStaff` demo role
+  (`DemoStaffSeeder.cs:286`).
+- **Deleted the whole DB-side template subsystem**: `PrintTemplate` entity/config/DbSet/errors, the
+  `UploadPrintTemplate`/`ListPrintTemplates`/`DeletePrintTemplate`/`GetUpdatedTemplates` use cases, their four
+  endpoints, the `print:template_manage` permission, and the `print_templates` table
+  (`20260806153513_DropPrintTemplates`). The four `.repx` files now ship on disk with the Windows Print
+  Service instead of syncing through the ERP — see design spec §2.8 for the rationale.
+- Seeded a `print-service` `StaffAccount` holding exactly one permission, `print:service_access`
+  (`AccessSeeder.cs`), so the Print Service has a real account to authenticate as.
+- Full rationale for every decision above, plus the accepted trade-offs (duplicate prints on a failed status
+  report, no job-state visibility for cashiers, self-declared scope, DevExpress trial watermark): see
+  `docs/superpowers/specs/2026-08-06-print-decisions-design.md`.
+
+---
+
 ## AI Operations Assistant — sub-project 1.2: revenue tools + rich visualizations + floating dock (2026-08-03)
 
 - Three new data tools alongside `getSalesByPeriod`: `getTopSellers` (item ranking by revenue/quantity), `compareSalesPeriods` (two-period revenue comparison with `changePct`), `analyzeItemPerformance` (per-item quantity/revenue/discount breakdown) — each wraps an existing report query and caches its result for `presentReport` to reference, same grounding mechanism as 1.1.
@@ -148,26 +217,37 @@ Branch: `feature/cashier-pricing`
 - `print_templates` — .repx template catalog managed via ERP.
 
 ### 1.2 New Endpoints
+Corrected 2026-08-06 — the list below is verified against `src/Rpom.Api/Endpoints/`. The routes
+originally recorded here (`POST /api/print/jobs/poll`, `POST /api/print/printers/sync`,
+`GET/POST/PUT/DELETE /api/erp/print-templates`) never existed; this was drift from an earlier draft
+of the design.
+
 | Area | Route | Permission |
 |---|---|---|
-| Print Service (internal) | `POST /api/print/jobs/poll` | `print:service_access` |
+| Print Service (internal) | `GET /api/print/jobs` | `print:service_access` |
 | Print Service (internal) | `POST /api/print/jobs/{id}/status` | `print:service_access` |
-| Print Service (internal) | `POST /api/print/printers/sync` | `print:service_access` |
 | Print Service (internal) | `POST /api/print/printers/register` | `print:service_access` |
-| Cashier | `GET/PUT /api/cashier/printers` | `print:config_manage` |
-| Cashier | `GET/PUT /api/cashier/print-config` | `print:config_manage` |
-| ERP | `GET/POST/PUT/DELETE /api/erp/print-templates` | `print:template_manage` |
+| Print Service (internal) | `GET /api/print/data` | `print:service_access` |
+| Cashier | `POST /api/print/jobs` | `print:trigger` |
+| Cashier | `PUT /api/cashier/print-config` | `print:config_manage` |
+| Cashier | `GET /api/cashier/printers` | `print:config_manage` |
+| Kitchen | `GET /api/kitchen/printers` | `print:config_manage` |
 
 ### 1.3 Triggers
 - **SendOrder** → enqueue BEP (kitchen) print job for each kitchen station that has items in the order.
-- **CloseTicket** (`POST /api/cashier/tickets/{id}/payment`) → enqueue KET_THUC (bill) print job. Auto-print configurable via `print.auto_close_after_payment` system config (default `true`).
+- **CloseTicket** (`POST /api/cashier/tickets/{id}/close`) → enqueues the KET_THUC (final bill) print job,
+  gated on the `print.auto_print_on_close` config (renamed 2026-08-07 from `print.auto_close_after_payment`
+  — the old name implied it closed the ticket; it only ever gated the print, see the 2026-08-07 entry above).
+  Seeded **`true`** (`ConfigValueSeeder.cs:68-69`): closing a ticket prints its receipt, which is what the
+  FE's "Kết thúc" button relies on. Set it to `false` to make the cashier trigger `KET_THUC` explicitly
+  instead — since 2026-08-07 that trigger (`POST /api/print/jobs`) is a pure enqueue and also works as a
+  reprint against an already-`CLOSED` ticket.
 
 ### 1.4 New Permissions
 | Code | Group | Assigned To |
 |---|---|---|
 | `print:trigger` | Cashier | Cashier role |
 | `print:config_manage` | Cashier | Cashier role |
-| `print:template_manage` | MasterData | Owner role (via `allPermissions`) |
 | `print:service_access` | Access | Owner role (internal service account only) |
 
 Seeded in `AccessSeeder` + granted to demo Cashier accounts in `CashierDemoSeeder`.

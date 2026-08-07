@@ -132,4 +132,71 @@ public sealed class EnqueuePrintJobTests : IAsyncLifetime
         result.IsFailure.Should().BeTrue();
         result.Error.Should().Be(PrintJobErrors.EntityNotFound);
     }
+
+    [Fact]
+    public async Task Enqueues_KiemMon_job_for_the_tickets_counter()
+    {
+        _ctx.PrintConfigs.Add(new PrintConfig
+        {
+            CounterId = _counterId,
+            PrintType = PrintType.KiemMon,
+            PrinterName = "EPSON_CHECK",
+            UpdatedAt = Now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(Now);
+        var handler = new EnqueuePrintJob.Handler(_ctx, clock);
+
+        var result = await handler.Handle(
+            new EnqueuePrintJob.Command(PrintType.KiemMon, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        PrintJob job = await _ctx.PrintJobs.SingleAsync(j => j.PrintType == PrintType.KiemMon);
+        job.CounterId.Should().Be(_counterId);
+        job.KitchenStationId.Should().BeNull();
+        job.PrinterName.Should().Be("EPSON_CHECK");
+        job.Status.Should().Be(PrintJobStatus.Pending);
+        job.EntityId.Should().Be(_ticketId);
+    }
+
+    /// <summary>
+    ///     Reprint: a CLOSED ticket must still enqueue. The handler is deliberately
+    ///     status-blind — closing is a separate call, so nothing here may reject a
+    ///     ticket for already being closed.
+    /// </summary>
+    [Fact]
+    public async Task Enqueues_KetThuc_for_an_already_closed_ticket()
+    {
+        Ticket ticket = await _ctx.Tickets.SingleAsync(t => t.Id == _ticketId);
+        ticket.Status = TicketStatus.Closed;
+
+        _ctx.PrintConfigs.Add(new PrintConfig
+        {
+            CounterId = _counterId,
+            PrintType = PrintType.KetThuc,
+            PrinterName = "EPSON_BILL",
+            UpdatedAt = Now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(Now);
+        var handler = new EnqueuePrintJob.Handler(_ctx, clock);
+
+        var result = await handler.Handle(
+            new EnqueuePrintJob.Command(PrintType.KetThuc, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        PrintJob job = await _ctx.PrintJobs.SingleAsync(j => j.PrintType == PrintType.KetThuc);
+        job.PrinterName.Should().Be("EPSON_BILL");
+        job.CounterId.Should().Be(_counterId);
+        job.Status.Should().Be(PrintJobStatus.Pending);
+        job.EntityId.Should().Be(_ticketId);
+    }
 }

@@ -87,9 +87,6 @@ public static class Permissions
     public const string PrintTrigger = "print:trigger";
     public const string PrintConfigManage = "print:config_manage";
 
-    /// <summary>ERP manages .repx templates.</summary>
-    public const string PrintTemplateManage = "print:template_manage";
-
     /// <summary>Print Service service-account scope (poll jobs, post status, sync, register).</summary>
     public const string PrintServiceAccess = "print:service_access";
 

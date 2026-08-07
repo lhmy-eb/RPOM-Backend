@@ -21,7 +21,7 @@ internal sealed class PrintJobConfiguration : IEntityTypeConfiguration<PrintJob>
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_print_job_type",
-                "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP', 'KIEM_MON')");
             t.HasCheckConstraint("ck_print_job_status",
                 "status IN ('PENDING', 'PRINTED', 'FAILED')");
             t.HasCheckConstraint("ck_print_job_scope",

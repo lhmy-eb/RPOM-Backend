@@ -358,6 +358,108 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         result.Value.Payments.Should().BeNull();
     }
 
+    // ─────────── KIEM_MON test ───────────
+
+    [Fact]
+    public async Task KiemMon_returns_items_and_quantities_without_money()
+    {
+        var handler = new GetPrintData.Handler(_ctx);
+
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.KiemMon, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        GetPrintData.Response payload = result.Value;
+
+        payload.Ticket.Should().NotBeNull();
+        payload.Ticket!.Code.Should().NotBeNullOrEmpty();
+        payload.Ticket.TableCode.Should().Be("T01");
+        payload.Items.Should().ContainSingle();
+
+        GetPrintData.ItemLine line = payload.Items!.Single();
+        line.ItemName.Should().Be("Bia Saigon");
+        line.Quantity.Should().Be(3m);
+        line.UomCode.Should().Be("cai");
+
+        // An item-check slip carries no money anywhere — not on the lines,
+        // not in the header, and no payment block.
+        line.UnitPrice.Should().Be(0m);
+        line.TotalAmount.Should().Be(0m);
+        payload.Ticket.TotalAmount.Should().Be(0m);
+        payload.Ticket.VatAmount.Should().Be(0m);
+        payload.Payments.Should().BeNull();
+    }
+
+    // ─────────── KET_THUC test ───────────
+
+    [Fact]
+    public async Task KetThuc_reads_the_invoice_snapshot_not_the_live_rows()
+    {
+        // The fixture's live TicketItemSum says "Bia Saigon" @ 50000 x3.
+        // The frozen snapshot says otherwise — the receipt must follow the snapshot.
+        var invoice = new TicketInvoice
+        {
+            TicketId = _ticketId,
+            TicketCode = "T-0001",
+            CounterId = _counterId,
+            AreaId = _areaId,
+            ShiftId = _shiftId,
+            TableId = _tableId,
+            TableCode = "T01",
+            GuestCount = 4,
+            WaiterName = "Nguyen Van A",
+            Subtotal = 130000m,
+            DiscountAmount = 0m,
+            DiscountPercent = 0m,
+            ServiceChargeAmount = 6500m,
+            ServiceChargePercent = 5m,
+            VatAmount = 10920m,
+            TotalAmount = 147420m,
+            RoundingAdjustment = 0m,
+            PaidAmount = 150000m,
+            RefundAmount = 0m,
+            ChangeAmount = 2580m,
+            OpenedAt = BaseTime,
+            ClosedAt = BaseTime,
+            CreatedAt = BaseTime
+        };
+        invoice.Lines.Add(new TicketInvoiceLine
+        {
+            ItemId = _itemId,
+            ItemCode = "BIA01",
+            ItemName = "SNAPSHOT NAME",
+            UomCode = "cai",
+            UomName = "Cai",
+            UnitPrice = 65000m,
+            Quantity = 2m,
+            TotalAmount = 130000m,
+            DisplayOrder = 1,
+            CreatedAt = BaseTime
+        });
+        _ctx.Add(invoice);
+        await _ctx.SaveChangesAsync();
+
+        var handler = new GetPrintData.Handler(_ctx);
+
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.KetThuc, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        GetPrintData.Response payload = result.Value;
+
+        payload.Ticket!.Code.Should().Be("T-0001");
+        payload.Ticket.TableCode.Should().Be("T01");
+        payload.Ticket.AreaName.Should().NotBeNullOrEmpty();
+        payload.Ticket.TotalAmount.Should().Be(147420m);
+        payload.Ticket.ChangeAmount.Should().Be(2580m);
+
+        payload.Items.Should().ContainSingle();
+        payload.Items!.Single().ItemName.Should().Be("SNAPSHOT NAME");
+        payload.Items!.Single().UnitPrice.Should().Be(65000m);
+    }
+
     // ─────────── Entity not found ───────────
 
     [Fact]

@@ -129,6 +129,29 @@ public class Ticket : Entity
     public DateTime? GuestQrGeneratedAt { get; set; }
 
     public string? Notes { get; set; }
+
+    // ─── Buyer info (pre-close, copied to EInvoice at close) ───
+    /// <summary>Tên người mua (cá nhân) hoặc tên công ty. NULL = chưa nhập.</summary>
+    public string? BuyerCustomerName { get; set; }
+
+    /// <summary>Mã số thuế — NULL = INDIVIDUAL, NOT NULL = COMPANY.</summary>
+    public string? BuyerTaxCode { get; set; }
+
+    /// <summary>Địa chỉ công ty (chỉ khi BuyerType = COMPANY).</summary>
+    public string? BuyerAddress { get; set; }
+
+    /// <summary>Email nhận hóa đơn.</summary>
+    public string? BuyerEmail { get; set; }
+
+    /// <summary>Số điện thoại người mua.</summary>
+    public string? BuyerPhoneNumber { get; set; }
+
+    /// <summary>CCCD/CMND người mua.</summary>
+    public string? BuyerCccd { get; set; }
+
+    /// <summary>"INDIVIDUAL" | "COMPANY" — derived from BuyerTaxCode.</summary>
+    public string BuyerType { get; set; } = "INDIVIDUAL";
+
     public DateTime CreatedAt { get; set; }
 
     /// <summary>Poll cursor — Ticket Detail screen + Active Tickets list realtime refresh.</summary>

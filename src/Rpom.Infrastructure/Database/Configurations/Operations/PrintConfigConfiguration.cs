@@ -17,7 +17,7 @@ internal sealed class PrintConfigConfiguration : IEntityTypeConfiguration<PrintC
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("ck_print_config_type",
-                "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP')");
+                "print_type IN ('TAM_TINH', 'KET_THUC', 'BEP', 'KIEM_MON')");
             t.HasCheckConstraint("ck_print_config_scope",
                 "(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)");
         });

@@ -57,7 +57,6 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Printer> Printers => Set<Printer>();
     public DbSet<PrintJob> PrintJobs => Set<PrintJob>();
     public DbSet<PrintConfig> PrintConfigs => Set<PrintConfig>();
-    public DbSet<PrintTemplate> PrintTemplates => Set<PrintTemplate>();
     public DbSet<StaffNotification> StaffNotifications => Set<StaffNotification>();
     public DbSet<NotificationReadState> NotificationReadStates => Set<NotificationReadState>();
     public DbSet<KitchenNotification> KitchenNotifications => Set<KitchenNotification>();

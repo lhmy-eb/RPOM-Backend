@@ -35,6 +35,16 @@ internal sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
 
         builder.Property(x => x.GuestQrToken).HasMaxLength(20);
         builder.Property(x => x.Notes).HasMaxLength(500);
+
+        // ─── Buyer info (pre-close, copied to EInvoice at close) ───
+        builder.Property(x => x.BuyerCustomerName).HasMaxLength(200);
+        builder.Property(x => x.BuyerTaxCode).HasMaxLength(20);
+        builder.Property(x => x.BuyerAddress).HasMaxLength(500);
+        builder.Property(x => x.BuyerEmail).HasMaxLength(200);
+        builder.Property(x => x.BuyerPhoneNumber).HasMaxLength(20);
+        builder.Property(x => x.BuyerCccd).HasMaxLength(20);
+        builder.Property(x => x.BuyerType).HasMaxLength(20).HasDefaultValue("INDIVIDUAL");
+
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.Version).IsConcurrencyToken().HasDefaultValue(0);

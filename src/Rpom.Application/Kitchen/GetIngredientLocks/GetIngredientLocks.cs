@@ -21,6 +21,7 @@ public static class GetIngredientLocks
         int ItemId,
         string Code,
         string Name,
+        string? ImageUrl,
         string BaseUomCode,
         decimal CurrentQty,
         decimal? LowStockThreshold,
@@ -58,6 +59,7 @@ public static class GetIngredientLocks
                     i.Id,
                     i.Code,
                     i.Name,
+                    i.ImageUrl,
                     BaseUomCode = i.BaseUom.Code,
                     i.LowStockThreshold,
                     CurrentQty = db.ItemStocks
@@ -96,7 +98,7 @@ public static class GetIngredientLocks
             {
                 locks.TryGetValue(i.Id, out var lk);
                 return new Ingredient(
-                    i.Id, i.Code, i.Name, i.BaseUomCode, i.CurrentQty, i.LowStockThreshold,
+                    i.Id, i.Code, i.Name, i.ImageUrl, i.BaseUomCode, i.CurrentQty, i.LowStockThreshold,
                     lk is not null, lk?.Note, lk?.LockedAt,
                     affectedByMaterial.GetValueOrDefault(i.Id) ?? []);
             }).ToList();
