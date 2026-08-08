@@ -139,7 +139,7 @@ public sealed class SeatReservationTests : IAsyncLifetime
     ///     Seating without acquiring the operation lock first is rejected (BR-lock).
     /// </summary>
     [Fact]
-    public async Task Seat_TableNotLocked_Fails()
+    public async Task Seat_TableNotLocked_AcquiresIt()
     {
         long rid = await CreateBooking(DateTime.UtcNow, new[] { _tableA });
         // intentionally do NOT call Lock(_tableA)
@@ -147,8 +147,10 @@ public sealed class SeatReservationTests : IAsyncLifetime
         var res = await Seat().Handle(new SeatReservation.Command(rid,
             new[] { new SeatReservation.SeatTable(_tableA, 2) }), CancellationToken.None);
 
-        res.IsFailure.Should().BeTrue();
-        res.Error.Code.Should().Be("TableLock.NotHeld");
+        // Nobody holds the table, so seating takes the lock on the way through rather
+        // than making the caller acquire it first.
+        res.IsSuccess.Should().BeTrue();
+        (await _ctx.TableLocks.AnyAsync(l => l.TableId == _tableA)).Should().BeTrue();
     }
 
     /// <summary>

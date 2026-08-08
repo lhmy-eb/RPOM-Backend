@@ -126,8 +126,14 @@ public sealed class TableLockTests : IAsyncLifetime
         held.IsSuccess.Should().BeTrue();
     }
 
+    /// <summary>
+    ///     A cashier who idled past the TTL and comes back must not be blocked: nobody
+    ///     else took the table, so the guard revives their own lock instead of refusing.
+    ///     Before 2026-08-08 this returned NotHeld, and clients papered over it by
+    ///     re-acquiring before every single write.
+    /// </summary>
     [Fact]
-    public async Task Guard_RejectsStaleLock()
+    public async Task Guard_RevivesOwnStaleLock()
     {
         await Acquire(_staffA);
         var row = await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId);
@@ -135,13 +141,47 @@ public sealed class TableLockTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
 
         var guard = new TableOperationGuard(_ctx, Clock(), Config());
-        (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None)).IsFailure.Should().BeTrue();
+        (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None)).IsSuccess.Should().BeTrue();
+
+        await _ctx.SaveChangesAsync();
+        var after = await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId);
+        after.StaffAccountId.Should().Be(_staffA);
+        after.LastHeartbeatAt.Should().BeAfter(DateTime.UtcNow.AddSeconds(-5));
+    }
+
+    /// <summary>Nobody has ever locked this table — the write creates the row.</summary>
+    [Fact]
+    public async Task Guard_CreatesLockWhenNoneExists()
+    {
+        var guard = new TableOperationGuard(_ctx, Clock(), Config());
+        (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None)).IsSuccess.Should().BeTrue();
+
+        await _ctx.SaveChangesAsync();
+        var row = await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId);
+        row.StaffAccountId.Should().Be(_staffA);
+    }
+
+    /// <summary>Left expired by someone else counts as abandoned — take it.</summary>
+    [Fact]
+    public async Task Guard_TakesOverAnotherStaffsStaleLock()
+    {
+        await Acquire(_staffB);
+        var row = await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId);
+        row.LastHeartbeatAt = DateTime.UtcNow.AddSeconds(-(ITableOperationGuard.DefaultTtlSeconds + 5));
+        await _ctx.SaveChangesAsync();
+
+        var guard = new TableOperationGuard(_ctx, Clock(), Config());
+        (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None)).IsSuccess.Should().BeTrue();
+
+        await _ctx.SaveChangesAsync();
+        (await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId))
+            .StaffAccountId.Should().Be(_staffA);
     }
 
     [Fact]
     public async Task Guard_HonorsConfiguredTtl()
     {
-        await Acquire(_staffA);
+        await Acquire(_staffB);
         // Age the lock to 90s — beyond a configured 30s TTL but within the 60s default.
         var row = await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId);
         row.LastHeartbeatAt = DateTime.UtcNow.AddSeconds(-90);
@@ -151,7 +191,26 @@ public sealed class TableLockTests : IAsyncLifetime
         config.GetAsync("table.lock_ttl_seconds", Arg.Any<CancellationToken>()).Returns("30");
         var guard = new TableOperationGuard(_ctx, Clock(), config);
 
-        (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None)).IsFailure.Should().BeTrue();
+        // 90s old against a 30s TTL: B counts as gone, so A may take the table.
+        (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None)).IsSuccess.Should().BeTrue();
+    }
+
+    /// <summary>The same age under a longer TTL still counts as live — A must be refused.</summary>
+    [Fact]
+    public async Task Guard_RefusesWhileAnotherStaffIsStillLive()
+    {
+        await Acquire(_staffB);
+        var row = await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId);
+        row.LastHeartbeatAt = DateTime.UtcNow.AddSeconds(-90);
+        await _ctx.SaveChangesAsync();
+
+        var config = Substitute.For<Rpom.Application.Abstraction.Configuration.IConfigValueService>();
+        config.GetAsync("table.lock_ttl_seconds", Arg.Any<CancellationToken>()).Returns("300");
+        var guard = new TableOperationGuard(_ctx, Clock(), config);
+
+        var result = await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None);
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("TableLock.HeldByOther");
     }
 
     // ---------- helpers ----------
