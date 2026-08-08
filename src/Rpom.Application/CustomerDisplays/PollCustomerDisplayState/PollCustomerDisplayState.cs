@@ -117,7 +117,19 @@ public static class PollCustomerDisplayState
                 return await IdleAsync(true);
             }
 
-            if (pending is null || !gateway.IsConfigured)
+            // Only when a pending QR exists does the terminal's current screen matter — the cashier
+            // must be on the Ticket screen for the customer display to show it; switching to Floor Plan
+            // or Menu hides the QR (still pending) until the cashier comes back to Ticket.
+            bool showQr = false;
+            if (pending is not null && gateway.IsConfigured)
+            {
+                showQr = await db.PosTerminals
+                    .Where(t => t.Id == display.PosTerminalId)
+                    .Select(t => t.IsOnTicketScreen)
+                    .FirstOrDefaultAsync(ct);
+            }
+
+            if (pending is null || !showQr)
             {
                 // Không còn QR chờ → kiểm tra QR vừa SUCCESS gần đây để hiện "Thanh toán thành công".
                 int splashSeconds = await config.GetIntAsync(ConfigCodes.CustomerDisplayPaidSplashSeconds, 5, ct);
