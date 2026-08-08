@@ -19,6 +19,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # compose interpolates ${VAR:?...} and dies with one cryptic line naming a
+      # single variable, so a multi-variable gap takes several failed deploys to
+      # find. This lists all of them at once, before anything is built.
+      #
+      # It happens because adding a variable to compose.prod.yaml and adding it to
+      # scripts/setup-env.sh are separate manual edits, and /etc/rpom/prod.env on an
+      # already-provisioned server is updated by hand — setup-env.sh refuses to
+      # overwrite it. Cloudinary went in on 2026-08-07 and broke the deploy exactly
+      # this way.
+      - name: Preflight — env file has every variable compose requires
+        run: |
+          missing=$(comm -23 \
+            <(grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*' "$COMPOSE" | sed 's/\${//' | sort -u) \
+            <(grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE" | sed 's/=//' | sort -u))
+          if [ -n "$missing" ]; then
+            echo "::error::$ENV_FILE is missing: $(echo $missing | tr '\n' ' ')"
+            echo "Append them on the server, then re-run. Do NOT re-run setup-env.sh —"
+            echo "it regenerates POSTGRES_PASSWORD and Jwt__Secret, orphaning the volume"
+            echo "and invalidating every issued token."
+            exit 1
+          fi
+          echo "all $(grep -cE '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_FILE") variables present"
+
       # The Dockerfile publishes only Rpom.Api, so tests that stop compiling would
       # still yield a green deploy. origin/main was broken exactly this way on
       # 2026-07-16. This gate builds everything; it does not run tests.
