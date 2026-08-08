@@ -248,8 +248,8 @@ public static class SendOrder
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == currentStaff.StaffAccountId, ct);
             db.AuditLogs.Add(new AuditLog
             {
-                EntityType = nameof(Order),
-                EntityId = order.Id,
+                EntityType = nameof(Ticket),
+                EntityId = ticket.Id,
                 Action = "SEND_KITCHEN",
                 ActorStaffAccountId = currentStaff.StaffAccountId,
                 ActorFullName = staff.FullName,
@@ -263,8 +263,8 @@ public static class SendOrder
             {
                 db.AuditLogs.Add(new AuditLog
                 {
-                    EntityType = nameof(OrderItem),
-                    EntityId = c.OriginalOrderItemId!.Value,
+                    EntityType = nameof(Ticket),
+                    EntityId = ticket.Id,
                     Action = "REFUND",
                     ActorStaffAccountId = currentStaff.StaffAccountId,
                     ActorFullName = staff.FullName,
