@@ -9,6 +9,8 @@ using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Cashier.GetMenu;
+using Rpom.Domain.Access;
+using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Sales;
@@ -214,6 +216,19 @@ public static class AddCartItem
                     await versionService.BumpAsync(
                         VersionScopes.FloorPlan, $"Cart.Add(ticketId={ticket.Id})", ct);
 
+                    StaffAccount staffMerge = await db.StaffAccounts.FirstAsync(s => s.Id == currentStaff.StaffAccountId, ct);
+                    db.AuditLogs.Add(new AuditLog
+                    {
+                        EntityType = nameof(Ticket),
+                        EntityId = ticket.Id,
+                        Action = "CART_ADD",
+                        ActorStaffAccountId = currentStaff.StaffAccountId,
+                        ActorFullName = staffMerge.FullName,
+                        Timestamp = now,
+                        Summary = $"Added {request.Quantity} x {item.Name} (merged into existing line)"
+                    });
+                    await db.SaveChangesAsync(ct);
+
                     return Result.Success(
                         new Response(mergeTarget.Id, order.Id, mergeTarget.LineTotal));
                 }
@@ -261,6 +276,19 @@ public static class AddCartItem
             await cartRecompute.RecomputeAsync(order.Id, ct);
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Cart.Add(ticketId={ticket.Id})", ct);
+
+            StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == currentStaff.StaffAccountId, ct);
+            db.AuditLogs.Add(new AuditLog
+            {
+                EntityType = nameof(Ticket),
+                EntityId = ticket.Id,
+                Action = "CART_ADD",
+                ActorStaffAccountId = currentStaff.StaffAccountId,
+                ActorFullName = staff.FullName,
+                Timestamp = now,
+                Summary = $"Added {request.Quantity} x {item.Name}"
+            });
+            await db.SaveChangesAsync(ct);
 
             return Result.Success(new Response(cartItem.Id, order.Id, cartItem.LineTotal));
         }

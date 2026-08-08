@@ -7,6 +7,8 @@ using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Domain.Access;
+using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
 
@@ -151,6 +153,20 @@ public static class CancelOrderItem
 
             // Persist cancellations FIRST: the rollup below reads order-item status via a
             // projection (server-side SQL), which does not see unsaved tracked changes.
+            await db.SaveChangesAsync(ct);
+
+            StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
+            var cancelledNames = items.Select(oi => $"{oi.ItemName} (qty={qtyByItem.GetValueOrDefault(oi.Id) ?? oi.Quantity})").ToList();
+            db.AuditLogs.Add(new AuditLog
+            {
+                EntityType = nameof(Ticket),
+                EntityId = ticket.Id,
+                Action = "CANCEL_ITEM",
+                ActorStaffAccountId = staffId,
+                ActorFullName = staff.FullName,
+                Timestamp = now,
+                Summary = $"Cancelled {updatedCount} item(s): {string.Join(", ", cancelledNames)}"
+            });
             await db.SaveChangesAsync(ct);
 
             // Per affected order: if all its own items are terminal, roll the order up to DONE.

@@ -7,6 +7,8 @@ using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Domain.Access;
+using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
 
@@ -108,6 +110,19 @@ public static class AddRefundLine
                 cartItem = existingDraft;
                 orderId = existingDraft.OrderId;
                 await db.SaveChangesAsync(ct);
+
+                StaffAccount staffMerge = await db.StaffAccounts.FirstAsync(s => s.Id == currentStaff.StaffAccountId, ct);
+                db.AuditLogs.Add(new AuditLog
+                {
+                    EntityType = nameof(Ticket),
+                    EntityId = ticket.Id,
+                    Action = "REFUND_ITEM",
+                    ActorStaffAccountId = currentStaff.StaffAccountId,
+                    ActorFullName = staffMerge.FullName,
+                    Timestamp = now,
+                    Summary = $"Refund {request.Quantity} x {original.ItemName} (merged into existing draft)"
+                });
+                await db.SaveChangesAsync(ct);
             }
             else
             {
@@ -185,6 +200,19 @@ public static class AddRefundLine
                 }
 
                 orderId = order.Id;
+
+                StaffAccount staffNew = await db.StaffAccounts.FirstAsync(s => s.Id == currentStaff.StaffAccountId, ct);
+                db.AuditLogs.Add(new AuditLog
+                {
+                    EntityType = nameof(Ticket),
+                    EntityId = ticket.Id,
+                    Action = "REFUND_ITEM",
+                    ActorStaffAccountId = currentStaff.StaffAccountId,
+                    ActorFullName = staffNew.FullName,
+                    Timestamp = now,
+                    Summary = $"Refund {request.Quantity} x {original.ItemName}"
+                });
+                await db.SaveChangesAsync(ct);
             }
 
             await cartRecompute.RecomputeAsync(orderId, ct);
