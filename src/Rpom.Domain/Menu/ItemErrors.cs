@@ -16,6 +16,19 @@ public static class ItemErrors
         "Item.UomNotFound",
         "Đơn vị tính được tham chiếu không tồn tại.");
 
+    /// <summary>
+    ///     BaseUomId is the unit every derived number is denominated in — ItemUomConversion
+    ///     factors, ItemStock.CurrentQty, the append-only StockMovement ledger, and BomLine
+    ///     quantities. None of them record which unit they were written under, so changing
+    ///     the base silently redenominates existing data instead of converting it. Immutable
+    ///     after creation; a genuinely different unit means a new Item.
+    /// </summary>
+    public static readonly Error BaseUomImmutable = Error.Conflict(
+        "Item.BaseUomImmutable",
+        "Không thể đổi đơn vị gốc sau khi đã tạo hàng hoá. "
+        + "Tồn kho, quy đổi đơn vị và công thức đều tính theo đơn vị này. "
+        + "Nếu cần đơn vị gốc khác, hãy tạo hàng hoá mới.");
+
     public static readonly Error KitchenStationNotFound = Error.NotFound(
         "Item.KitchenStationNotFound",
         "Bếp được tham chiếu không tồn tại.");
