@@ -4,6 +4,36 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Item.BaseUomId is now immutable (2026-08-09)
+
+`UpdateItem` accepted a new `BaseUomId` and assigned it, validating only that the UoM existed and was
+active. Nothing else reacted — and four kinds of stored data are denominated in that unit without
+recording which unit they were written under:
+
+- `ItemUomConversion.FactorToBase` — every factor silently becomes wrong (kg→g turns `bao → 25` from
+  25 000 g into 25 g).
+- `ItemStock.CurrentQty` — 10 kg becomes "10 g", no rescale.
+- `StockMovement.QtyInBase` / `BalanceAfter` — append-only ledger, old rows in kg and new rows in g
+  feeding one running balance. **Unrecoverable**: immutable history with no unit column.
+- `BomLine.UomId` — validated only at BOM-create time (`CreateBomLine.cs:95`). Afterwards
+  `StockMovementService.cs:81-82` falls back to `?? bl.Quantity` ("treat as base if no conversion"), so a
+  recipe reading "200 g beef" would deduct **200 kg**. No exception, no log.
+
+- **`UpdateItem` rejects any differing `BaseUomId`** with `Item.BaseUomImmutable`, checked immediately
+  after loading the entity, before any other validation or write. A different base unit means a new Item.
+  The assignment and the AuditLog diff branch for `baseUom` are gone — both were unreachable.
+- **`CreateUomConversion` rejects `UomId == item.BaseUomId`** with `ItemUomConversion.SameAsBaseUom`.
+  `UomConverter.FactorAsync` short-circuits on `uomId == baseUomId` before reading the table, so such a
+  row could never take effect while still showing in the conversion list as if it did. The ERP tab already
+  filtered it out (`ItemUomConversionTab.tsx:67`); this closes the direct-API path.
+- **Fixed unrelated 500 found while testing:** `CreateItem.cs:209` and `UpdateItem.cs:225` returned
+  `entity.PrepMinutes!.Value` although `Response.PrepMinutes` is `int?`. Every non-sellable item — i.e.
+  every raw material, exactly the ones carrying UoM conversions — threw `InvalidOperationException` on
+  create and on update. Now passed through as null.
+- Tests: `tests/Rpom.Application.Tests/Items/UpdateItemBaseUomTests.cs` (3).
+
+---
+
 ## Close, auto-print and reprint split into three mechanisms (2026-08-07)
 
 Closing a ticket, printing its final bill, and reprinting a bill that is already closed used to be entangled
