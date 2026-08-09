@@ -101,12 +101,16 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Open_WithoutLock_Fails()
+    /// <summary>
+    ///     Opening a ticket on a table nobody holds now takes the lock as part of the
+    ///     write, instead of refusing and making the client acquire it first.
+    /// </summary>
+    public async Task Open_WithoutLock_AcquiresIt()
     {
         var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
-        open.IsFailure.Should().BeTrue();
-        open.Error.Code.Should().Be("TableLock.NotHeld");
+        open.IsSuccess.Should().BeTrue();
+        (await _ctx.TableLocks.AnyAsync(l => l.TableId == _tableId)).Should().BeTrue();
     }
 
     [Fact]

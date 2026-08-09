@@ -98,6 +98,13 @@ public static class UpdateItem
                 return Result.Failure<Response>(ItemErrors.NotFound);
             }
 
+            // Rejected rather than ignored: silently keeping the old unit would leave the
+            // caller believing the change took effect. See ItemErrors.BaseUomImmutable.
+            if (request.BaseUomId != entity.BaseUomId)
+            {
+                return Result.Failure<Response>(ItemErrors.BaseUomImmutable);
+            }
+
             string code = request.Code.Trim();
             string codeLower = code.ToLower();
             bool duplicate = await dbContext.Items
@@ -159,7 +166,7 @@ public static class UpdateItem
             entity.Name = request.Name.Trim();
             entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
             entity.ImageUrl = string.IsNullOrWhiteSpace(request.ImageUrl) ? null : request.ImageUrl.Trim();
-            entity.BaseUomId = request.BaseUomId;
+            // BaseUomId deliberately not assigned — guaranteed unchanged by the check above.
             entity.VatPercent = request.VatPercent;
             entity.IsStockable = request.IsStockable;
             entity.HasRecipe = request.HasRecipe;
@@ -215,7 +222,8 @@ public static class UpdateItem
                 entity.Id, entity.Code, entity.Name, entity.Description, entity.ImageUrl,
                 entity.BaseUomId, uom.Code, uom.Name,
                 entity.VatPercent, entity.IsStockable, entity.HasRecipe, entity.LowStockThreshold,
-                entity.KitchenStationId, stationName, entity.PrepMinutes!.Value, entity.IsActive,
+                // Nullable in the Response too: only sellable items are required to carry one.
+                entity.KitchenStationId, stationName, entity.PrepMinutes, entity.IsActive,
                 assignments, entity.CreatedAt, entity.UpdatedAt));
         }
 
@@ -242,10 +250,7 @@ public static class UpdateItem
                 diffs.Add("image changed");
             }
 
-            if (before.BaseUomId != after.BaseUomId)
-            {
-                diffs.Add($"baseUom: {before.BaseUomId} → {after.BaseUomId}");
-            }
+            // No baseUom diff — the handler rejects any change, so it can never differ.
 
             if (before.VatPercent != after.VatPercent)
             {

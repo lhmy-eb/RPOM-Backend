@@ -62,6 +62,11 @@ public static class CreateUomConversion
                 return Result.Failure<Response>(UomErrors.NotFound);
             }
 
+            if (request.UomId == item.BaseUomId)
+            {
+                return Result.Failure<Response>(ItemUomConversionErrors.SameAsBaseUom);
+            }
+
             // Check no existing (ItemId, UomId) duplicate.
             bool duplicate = await dbContext.ItemUomConversions
                 .AnyAsync(x => x.ItemId == request.ItemId && x.UomId == request.UomId, ct);

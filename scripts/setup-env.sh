@@ -22,6 +22,9 @@ read -rsp "Print Service account password (goes in the Windows service's appsett
 read -rsp "SePay webhook secret (must match the SePay dashboard): " SEPAY_WEBHOOK_SECRET; echo
 read -rp  "SePay account number: " SEPAY_ACCOUNT_NUMBER
 read -rp  "SePay account holder name: " SEPAY_ACCOUNT_NAME
+read -rp  "Cloudinary cloud name: " CLOUDINARY_CLOUD_NAME
+read -rp  "Cloudinary API key: " CLOUDINARY_API_KEY
+read -rsp "Cloudinary API secret: " CLOUDINARY_API_SECRET; echo
 
 mkdir -p "$ENV_DIR"
 umask 077
@@ -37,6 +40,9 @@ CORS_ORIGIN_0=${CORS_ORIGIN_0}
 SePay__WebhookSecret=${SEPAY_WEBHOOK_SECRET}
 SePay__AccountNumber=${SEPAY_ACCOUNT_NUMBER}
 SePay__AccountName=${SEPAY_ACCOUNT_NAME}
+Cloudinary__CloudName=${CLOUDINARY_CLOUD_NAME}
+Cloudinary__ApiKey=${CLOUDINARY_API_KEY}
+Cloudinary__ApiSecret=${CLOUDINARY_API_SECRET}
 EOF
 chmod 600 "$ENV_FILE"
 

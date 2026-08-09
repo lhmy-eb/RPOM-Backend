@@ -15,9 +15,15 @@ public interface ITableOperationGuard
     const int DefaultTtlSeconds = 60;
 
     /// <summary>
-    ///     Ensure <paramref name="staffId" /> holds a live lock on <paramref name="tableId" />,
-    ///     refreshing its heartbeat. Returns failure (<c>TableLock.NotHeld</c>) when no live
-    ///     lock is held by this staff.
+    ///     Give <paramref name="staffId" /> the lock on <paramref name="tableId" /> and refresh
+    ///     its heartbeat, taking it when free or expired and creating the row if absent.
+    ///     Fails (<c>TableLock.HeldByOther</c>) only when another staff holds a LIVE lock —
+    ///     the one case the rule exists to prevent.
+    ///
+    ///     A missing or expired row is not an error: the TTL already declared that table
+    ///     abandoned, and <c>AcquireTableLock</c> has always allowed the same takeover.
+    ///     Acquiring here rather than refusing means callers no longer have to re-acquire
+    ///     before every write just to survive an idle gap.
     /// </summary>
     Task<Result> EnsureHeldAsync(int tableId, int staffId, CancellationToken ct);
 }

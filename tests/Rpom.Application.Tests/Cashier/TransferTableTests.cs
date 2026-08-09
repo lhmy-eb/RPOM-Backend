@@ -163,9 +163,11 @@ public sealed class TransferTableTests : IAsyncLifetime
         var handler = new TransferTable.Handler(
             _ctx, other, Clock(), Guard(), TicketRecompute(), Config(null), Version());
 
+        // The opener still holds a live lock, so the newcomer is turned away — the one
+        // case the guard still refuses since it began auto-acquiring free tables.
         var res = await handler.Handle(new TransferTable.Command(ticketId, _tableA2), CancellationToken.None);
         res.IsFailure.Should().BeTrue();
-        res.Error.Code.Should().Be("TableLock.NotHeld");
+        res.Error.Code.Should().Be("TableLock.HeldByOther");
     }
 
     [Fact]

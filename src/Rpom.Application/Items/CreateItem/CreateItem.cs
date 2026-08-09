@@ -206,7 +206,8 @@ public static class CreateItem
                 entity.Id, entity.Code, entity.Name, entity.Description, entity.ImageUrl,
                 entity.BaseUomId, uom.Code, uom.Name,
                 entity.VatPercent, entity.IsStockable, entity.HasRecipe, entity.LowStockThreshold,
-                entity.KitchenStationId, stationName, entity.PrepMinutes!.Value, entity.IsActive,
+                // Nullable in the Response too: only sellable items are required to carry one.
+                entity.KitchenStationId, stationName, entity.PrepMinutes, entity.IsActive,
                 assignments, entity.CreatedAt, entity.UpdatedAt));
         }
     }
