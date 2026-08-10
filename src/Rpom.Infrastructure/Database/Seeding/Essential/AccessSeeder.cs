@@ -40,6 +40,7 @@ public sealed class AccessSeeder(
         await SeedRolesAsync(db, clock, cancellationToken);
         await SeedBootstrapOwnerAsync(db, passwordHasher, clock, cancellationToken);
         await SeedPrintServiceAccountAsync(db, passwordHasher, clock, cancellationToken);
+        await BackfillRushPermissionAsync(db, clock, cancellationToken);
 
         logger.LogInformation("AccessSeeder finished.");
     }
@@ -108,6 +109,7 @@ public sealed class AccessSeeder(
             (Permissions.OrderSendKitchen, "Send order to kitchen", PermissionGroups.Pos),
             (Permissions.OrderItemCancelPending, "Cancel pending dish (out-of-stock)", PermissionGroups.Pos),
             (Permissions.OrderItemRefundLine, "Refund a damaged dish", PermissionGroups.Pos),
+            (Permissions.OrderItemRush, "Rush a late dish (nhắc bếp)", PermissionGroups.Pos),
             (Permissions.ReservationView, "View reservation list", PermissionGroups.Pos),
             (Permissions.ReservationCreate, "Create reservation", PermissionGroups.Pos),
             (Permissions.ReservationSeat, "Seat a reservation (open tickets)", PermissionGroups.Pos),
@@ -501,6 +503,58 @@ public sealed class AccessSeeder(
 
         logger.LogInformation("Seeded Print Service account '{Username}'.",
             _bootstrap.PrintServiceUsername);
+    }
+
+    /// <summary>
+    ///     One-off backfill: everyone who could rush a dish before it had its own permission
+    ///     keeps being able to.
+    ///
+    ///     <para>
+    ///     The rush endpoint used to run on <c>order:send_kitchen</c> because no rush permission
+    ///     existed. Moving it to <c>order_item:rush</c> would silently take the button away from
+    ///     every existing account — only the bootstrap Owner picks up new catalogue entries
+    ///     automatically (<see cref="SyncOwnerPermissionsAsync"/>); everyone else is granted by
+    ///     hand or by re-applying a role default, and nobody would know to do that.
+    ///     </para>
+    ///
+    ///     <para>Idempotent: grants only where the row is missing, so restarts are free. It does
+    ///     not revoke, so an admin who deliberately removes the rush permission keeps it removed
+    ///     unless they also still hold send_kitchen — acceptable for a one-time catch-up.</para>
+    /// </summary>
+    private static async Task BackfillRushPermissionAsync(
+        ApplicationDbContext db, IDateTimeProvider clock, CancellationToken ct)
+    {
+        int rushId = await db.Permissions
+            .Where(p => p.Code == Permissions.OrderItemRush)
+            .Select(p => p.Id)
+            .FirstOrDefaultAsync(ct);
+        int sendKitchenId = await db.Permissions
+            .Where(p => p.Code == Permissions.OrderSendKitchen)
+            .Select(p => p.Id)
+            .FirstOrDefaultAsync(ct);
+        if (rushId == 0 || sendKitchenId == 0) return;
+
+        List<int> needsRush = await db.StaffAccountPermissions
+            .Where(x => x.PermissionId == sendKitchenId)
+            .Where(x => !db.StaffAccountPermissions
+                .Any(r => r.StaffAccountId == x.StaffAccountId && r.PermissionId == rushId))
+            .Select(x => x.StaffAccountId)
+            .Distinct()
+            .ToListAsync(ct);
+        if (needsRush.Count == 0) return;
+
+        DateTime now = clock.UtcNow;
+        foreach (int staffId in needsRush)
+        {
+            db.StaffAccountPermissions.Add(new StaffAccountPermission
+            {
+                StaffAccountId = staffId,
+                PermissionId = rushId,
+                CreatedAt = now
+            });
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

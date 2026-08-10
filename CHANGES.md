@@ -20,8 +20,14 @@ The discount pair mattered: Order Staff holds `order:send_kitchen` and not
 `ticket:apply_discount`, so it could apply and remove discounts. Manager and Cashier already
 hold the correct permission, so nothing they do changes.
 
+`order_item:rush` was added for `RushOrderItem`, which had been borrowing `order:send_kitchen`
+for want of anything better. `order:send_kitchen` now guards exactly one endpoint — `SendOrder`.
+
+Existing accounts are backfilled: `AccessSeeder.BackfillRushPermissionAsync` grants the new
+permission to everyone already holding `order:send_kitchen`, because only the bootstrap Owner
+picks up new catalogue entries automatically and nobody would know to re-apply role defaults.
+
 Still unresolved, listed here rather than changed silently:
-- `RushOrderItem` runs on `order:send_kitchen` — no rush permission exists to move it to.
 - `role:manage` is dead; the role endpoints run on `staff_account:manage`. No role default
   grants `role:manage`, so switching would lock everyone except Owner out.
 - `e_invoice:issue` is dead and looks like a duplicate of `einvoice:publish`.

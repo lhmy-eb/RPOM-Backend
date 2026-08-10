@@ -18,7 +18,7 @@ internal sealed class RushOrderItemEndpoint : IEndpoint
                         await sender.Send(new RushOrderItem.Command(ticketId, request.OrderItemIds, request.Rush), ct);
                     return result.MatchOk();
                 })
-            .RequireAuthorization(Permissions.OrderSendKitchen)
+            .RequireAuthorization(Permissions.OrderItemRush)
             .WithTags("Tickets")
             .WithName("RushOrderItem")
             .Produces<ApiResult<RushOrderItem.Response>>()
