@@ -12,6 +12,7 @@ internal sealed class PosTerminalConfiguration : IEntityTypeConfiguration<PosTer
 
         builder.Property(x => x.Name).IsRequired().HasMaxLength(100);
         builder.Property(x => x.DeviceToken).IsRequired().HasMaxLength(64);
+        builder.Property(x => x.IsOnTicketScreen).HasDefaultValue(true);
         builder.Property(x => x.IsActive).HasDefaultValue(true);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");

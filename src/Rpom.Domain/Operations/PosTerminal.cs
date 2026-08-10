@@ -13,6 +13,7 @@ public class PosTerminal : Entity
     public string Name { get; set; } = null!;
     public string DeviceToken { get; set; } = null!;
     public DateTime? LastSeenAt { get; set; }
+    public bool IsOnTicketScreen { get; set; } = true;
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

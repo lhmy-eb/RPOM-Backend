@@ -140,6 +140,7 @@ public static class CreateQrPayment
                 if (terminal is null)
                     return Result.Failure<Response>(PosTerminalErrors.InvalidToken);
                 terminal.LastSeenAt = now; // heartbeat cho màn giám sát thiết bị
+                terminal.IsOnTicketScreen = true; // QR chỉ tạo được từ màn Phiếu
                 posTerminalId = terminal.Id;
             }
 
