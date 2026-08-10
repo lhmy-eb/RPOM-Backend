@@ -4,6 +4,18 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## pos-settings exposes autoPrintOnClose (2026-08-10)
+
+The POS shows a standalone "In hóa đơn" button that enqueues the final bill without closing. When
+`print.auto_print_on_close` is on — the seeded default — `CloseTicket` already enqueues that same
+job, so a cashier pressing both printed the bill twice with no way to tell from the UI.
+
+`GET /api/cashier/pos-settings` now returns `AutoPrintOnClose` so the POS can hide the button.
+
+It reads a missing config row as **off**, mirroring `CloseTicket.cs:238-240` (which compares
+`FirstOrDefault() == "true"`). Reading it as on would hide the button for a ticket that nothing
+ever prints.
+
 ## Stock movements now bump the KITCHEN scope (2026-08-10)
 
 `CreateStockMovement` bumped only `MENU`. The kitchen page polls only `KITCHEN`, so an ERP stock
