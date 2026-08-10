@@ -44,6 +44,10 @@ public static class GetKitchenOrders
         long Id,                  // OrderItemId (not set menu/combo) or OrderItemDetailId (component set)
         long? ParentOrderItemId,  // only component
         string? ParentSetName,    // only component
+        string? ParentStatus,     // only component — parent OrderItem.Status, rolled up across ALL
+                                  // stations by SetComponentRollup. KDS shows it as-is; do NOT
+                                  // re-derive from the components in this payload (they are filtered
+                                  // to the caller's station, so they cannot see the whole set).
         int ItemId,
         string? ItemCode,
         string ItemName,
@@ -63,7 +67,7 @@ public static class GetKitchenOrders
         int AreaId, string AreaName,
         long OrderId, short OrderNo, string OrderStatus, DateTime? OrderSentAt,
         long TicketId, string TicketCode, int TableId, string TableCode,
-        bool IsSetComponent, long Id, long? ParentOrderItemId, string? ParentSetName,
+        bool IsSetComponent, long Id, long? ParentOrderItemId, string? ParentSetName, string? ParentStatus,
         int ItemId, string? ItemCode, string ItemName, decimal Quantity, string? UomCode,
         string Status, DateTime ItemSentAt, DateTime? StartCookAt, DateTime? ReadyAt, string? Notes,
         bool IsRushed, bool IsReturn, bool? ParentIsReturn, bool IsLate);
@@ -95,7 +99,7 @@ public static class GetKitchenOrders
                     oi.Ticket.AreaId, oi.Ticket.Area.Name,
                     oi.OrderId, oi.Order.OrderNumber, oi.Order.Status, oi.Order.SentAt,
                     oi.TicketId, oi.Ticket.Code, oi.Ticket.TableId, oi.Ticket.Table.Code,
-                    false, oi.Id, null, null,
+                    false, oi.Id, null, null, null,
                     oi.ItemId, oi.ItemCode, oi.ItemName, oi.Quantity, oi.UomCode,
                     oi.Status, oi.SentAt, oi.StartCookAt, oi.ReadyAt, oi.Notes,
                     oi.IsRushed, oi.OriginalOrderItemId != null, null, oi.IsLate))
@@ -112,7 +116,7 @@ public static class GetKitchenOrders
                     d.OrderItem.Ticket.AreaId, d.OrderItem.Ticket.Area.Name,
                     d.OrderItem.OrderId, d.OrderItem.Order.OrderNumber, d.OrderItem.Order.Status, d.OrderItem.Order.SentAt,
                     d.OrderItem.TicketId, d.OrderItem.Ticket.Code, d.OrderItem.Ticket.TableId, d.OrderItem.Ticket.Table.Code,
-                    true, (long)d.Id, d.OrderItemId, d.OrderItem.ItemName,
+                    true, (long)d.Id, d.OrderItemId, d.OrderItem.ItemName, d.OrderItem.Status,
                     d.ItemId, null, d.ItemName, d.Quantity * d.OrderItem.Quantity, null,
                     d.Status, d.OrderItem.SentAt, d.StartCookAt, d.ReadyAt, d.OrderItem.Notes,
                     d.OrderItem.IsRushed, d.OrderItem.OriginalOrderItemId != null, d.OrderItem.OriginalOrderItemId != null, d.IsLate))
@@ -147,7 +151,7 @@ public static class GetKitchenOrders
                             go.Any(x => x.IsLate),
                             go.OrderBy(x => x.ItemSentAt).ThenBy(x => x.IsSetComponent).ThenBy(x => x.Id)
                                 .Select(x => new KitchenItem(
-                                    x.IsSetComponent, x.Id, x.ParentOrderItemId, x.ParentSetName,
+                                    x.IsSetComponent, x.Id, x.ParentOrderItemId, x.ParentSetName, x.ParentStatus,
                                     x.ItemId, x.ItemCode, x.ItemName, x.Quantity, x.UomCode,
                                     x.Status, x.ItemSentAt, x.StartCookAt, x.ReadyAt, x.Notes,
                                     x.IsRushed, x.IsReturn, x.ParentIsReturn, x.IsLate))
