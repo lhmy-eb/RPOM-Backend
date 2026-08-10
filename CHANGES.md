@@ -4,6 +4,29 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Endpoints now use the permissions declared for them (2026-08-10)
+
+An audit of all 70 authorised endpoints against the 74-entry catalogue found three endpoints
+gated on a permission that does not describe what they do, and `ticket:apply_discount` seeded,
+granted to Manager and Cashier, and used by nothing:
+
+| Endpoint | Was | Now |
+|---|---|---|
+| `ApplyDiscountPolicy` | `order:send_kitchen` | `ticket:apply_discount` |
+| `RemoveDiscount` | `order:send_kitchen` | `ticket:apply_discount` |
+| `GetReservationFloorPlanProjection` | `reservation:create` | `reservation:view` |
+
+The discount pair mattered: Order Staff holds `order:send_kitchen` and not
+`ticket:apply_discount`, so it could apply and remove discounts. Manager and Cashier already
+hold the correct permission, so nothing they do changes.
+
+Still unresolved, listed here rather than changed silently:
+- `RushOrderItem` runs on `order:send_kitchen` — no rush permission exists to move it to.
+- `role:manage` is dead; the role endpoints run on `staff_account:manage`. No role default
+  grants `role:manage`, so switching would lock everyone except Owner out.
+- `e_invoice:issue` is dead and looks like a duplicate of `einvoice:publish`.
+- `ai:view_notifications` is dead.
+
 ## Issue an e-invoice by hand when the bill closed without a request (2026-08-10)
 
 `CloseTicket` is the only writer of the `EInvoice` table and only runs when `einvoice.enabled` was
