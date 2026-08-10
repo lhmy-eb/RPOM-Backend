@@ -4,6 +4,16 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Fix 500 on the cash-document list (2026-08-10)
+
+`ListCashDocuments` filtered on `CashDrawerSessionId`/`CounterId` **after** projecting the join into
+the positional `Response` record, leaving EF to translate member access on a constructor-bound
+projection. It is the only handler in Application that filters after a join projection — every other
+one filters first — and the endpoint had no caller until the POS screen shipped, so the translation
+failure had never been reached.
+
+Filters now run on the joined entities before the projection.
+
 ## Rushing is limited to dishes still being cooked (2026-08-10)
 
 `RushOrderItem` accepted READY lines, so a dish the kitchen had already finished could still be
