@@ -155,12 +155,27 @@ public sealed class ConfigValueSeeder(
             added++;
         }
 
-        if (added > 0)
+        // Backfill Group cho các row cũ thiếu Group (thêm cột Group sau khi đã seed lần đầu)
+        var defaultsByCode = defaults.ToDictionary(d => d.Code, d => d.Group);
+        var staleRows = await db.ConfigValues
+            .Where(x => string.IsNullOrEmpty(x.Group.ToString()) || x.Group.ToString() == "0")
+            .ToListAsync(ct);
+        int backfilled = 0;
+        foreach (var row in staleRows)
+        {
+            if (defaultsByCode.TryGetValue(row.Code, out var group))
+            {
+                row.Group = group;
+                backfilled++;
+            }
+        }
+
+        if (added > 0 || backfilled > 0)
         {
             await db.SaveChangesAsync(ct);
         }
 
-        logger.LogInformation("ConfigValueSeeder finished — {Added} new rows seeded ({Total} codes in catalog).",
-            added, defaults.Length);
+        logger.LogInformation("ConfigValueSeeder finished — {Added} new rows seeded, {Backfilled} groups backfilled ({Total} codes in catalog).",
+            added, backfilled, defaults.Length);
     }
 }
