@@ -16,8 +16,10 @@ namespace Rpom.Application.Cashier.RushOrderItem;
 ///     marker on the line and, because the order can be collapsed, on the containing order too. Set menu
 ///     components inherit their parent line's flag (KDS reads the parent OrderItem). Does NOT reorder KDS —
 ///     display marker only. Only affects still-active lines (PENDING/PROCESSING/READY). Turning rush ON is
-///     allowed ONLY on lines that are currently late (own IsLate, or — for a set menu — any late component);
-///     turning rush OFF is always allowed. Bumps KITCHEN + FLOOR_PLAN.
+///     allowed ONLY on a line that is still cookable (PENDING/PROCESSING — READY is already cooked) AND
+///     currently late (own IsLate, or — for a set menu — any late component); turning rush OFF is always
+///     allowed on any active line, so a flag set while PROCESSING can still be cleared once READY.
+///     Bumps KITCHEN + FLOOR_PLAN.
 /// </summary>
 public static class RushOrderItem
 {
@@ -33,8 +35,17 @@ public static class RushOrderItem
         }
     }
 
+    /// <summary>Dòng còn nằm trên KDS. DONE/CANCELLED thì cờ rush không còn ý nghĩa gì.</summary>
     private static readonly string[] ActiveStatuses =
         [OrderItemStatus.Pending, OrderItemStatus.Processing, OrderItemStatus.Ready];
+
+    /// <summary>
+    ///     Chỉ hối được món bếp còn có thể làm nhanh hơn. READY là đã nấu xong — hối vô nghĩa.
+    ///     Cố tình KHÔNG dùng cho nhánh tắt rush: món được hối lúc PROCESSING rồi chuyển sang
+    ///     READY vẫn phải gỡ được cờ, nếu không icon lửa kẹt trên KDS tới lúc món rời bảng.
+    /// </summary>
+    private static readonly string[] RushableStatuses =
+        [OrderItemStatus.Pending, OrderItemStatus.Processing];
 
     internal sealed class Handler(
         IDbContext db,
@@ -71,6 +82,9 @@ public static class RushOrderItem
             // tính "trễ" của dòng qua bất kỳ component nào của nó đang trễ.
             if (request.Rush)
             {
+                if (items.Any(oi => !RushableStatuses.Contains(oi.Status)))
+                    return Result.Failure<Response>(OrderItemErrors.NotRushable);
+
                 HashSet<long> lateParentIds = (await db.OrderItemDetails
                     .Where(d => ids.Contains(d.OrderItemId) && d.IsLate)
                     .Select(d => d.OrderItemId)

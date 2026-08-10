@@ -4,6 +4,16 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Rushing is limited to dishes still being cooked (2026-08-10)
+
+`RushOrderItem` accepted READY lines, so a dish the kitchen had already finished could still be
+hurried — the fire marker appeared next to something waiting to be carried out, not cooked.
+
+Turning rush ON now requires PENDING or PROCESSING (`OrderItem.NotRushable`). Turning it OFF is
+deliberately left open to any active line, including READY: a dish rushed while PROCESSING must
+still be clearable after it turns READY, otherwise the marker sticks until the line leaves the
+board.
+
 ## Endpoints now use the permissions declared for them (2026-08-10)
 
 An audit of all 70 authorised endpoints against the 74-entry catalogue found three endpoints

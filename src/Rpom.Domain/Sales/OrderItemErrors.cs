@@ -32,6 +32,10 @@ public static class OrderItemErrors
         "OrderItem.NotActive",
         "Chỉ được thao tác với món đang chạy (PENDING/PROCESSING/READY).");
 
+    public static readonly Error NotRushable = Error.Conflict(
+        "OrderItem.NotRushable",
+        "Chỉ hối được món chưa nấu xong (PENDING/PROCESSING).");
+
     public static readonly Error NotLate = Error.Conflict(
         "OrderItem.NotLate",
         "Chỉ được hối những món đang trễ.");
