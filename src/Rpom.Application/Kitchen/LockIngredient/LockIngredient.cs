@@ -154,6 +154,7 @@ public static class LockIngredient
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.Menu, $"IngredientLock.Lock(id={item.Id})", ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"IngredientLock.Lock(id={item.Id})", ct);
+            await versionService.BumpAsync(VersionScopes.Kitchen, $"IngredientLock.Lock(id={item.Id})", ct);
 
             return Result.Success(new Response(item.Id, true, affectedItemIds));
         }

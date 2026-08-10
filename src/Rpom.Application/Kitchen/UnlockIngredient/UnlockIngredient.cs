@@ -117,6 +117,7 @@ public static class UnlockIngredient
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.Menu, $"IngredientLock.Unlock(id={request.ItemId})", ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"IngredientLock.Unlock(id={request.ItemId})", ct);
+            await versionService.BumpAsync(VersionScopes.Kitchen, $"IngredientLock.Unlock(id={request.ItemId})", ct);
 
             return Result.Success(new Response(request.ItemId, false, freeable));
         }
