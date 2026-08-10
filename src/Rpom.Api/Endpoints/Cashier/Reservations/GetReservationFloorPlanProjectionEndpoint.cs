@@ -17,7 +17,7 @@ internal sealed class GetReservationFloorPlanProjectionEndpoint : IEndpoint
                         await sender.Send(new GetReservationFloorPlanProjection.Query(counterId, targetTime), ct);
                     return result.MatchOk();
                 })
-            .RequireAuthorization(Permissions.ReservationCreate)
+            .RequireAuthorization(Permissions.ReservationView)
             .WithTags("Reservations")
             .WithName("GetReservationFloorPlanProjection")
             .WithSummary("Floor plan of a counter projected to a target booking time (UC-R5).");

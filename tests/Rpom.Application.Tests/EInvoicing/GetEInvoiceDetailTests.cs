@@ -1,5 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Rpom.Application.Abstraction.Clock;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Rpom.Application.EInvoicing.GetEInvoiceDetail;
 using Rpom.Domain.Access;
@@ -43,7 +45,7 @@ public sealed class GetEInvoiceDetailTests : IAsyncLifetime
     {
         long ticketId = await SeedTicketWithInvoiceAsync("T-001");
 
-        var handler = new GetEInvoiceDetail.Handler(_ctx);
+        var handler = new GetEInvoiceDetail.Handler(_ctx, TestClock());
         var result = await handler.Handle(new GetEInvoiceDetail.Query(ticketId), default);
 
         result.IsSuccess.Should().BeTrue();
@@ -72,7 +74,7 @@ public sealed class GetEInvoiceDetailTests : IAsyncLifetime
             subtotal: 2554000m, discountAmount: 100000m, serviceChargeAmount: 0m,
             vatAmount: 196320m, totalAmount: 2650321m);
 
-        var handler = new GetEInvoiceDetail.Handler(_ctx);
+        var handler = new GetEInvoiceDetail.Handler(_ctx, TestClock());
         var result = await handler.Handle(new GetEInvoiceDetail.Query(ticketId), default);
 
         result.IsSuccess.Should().BeTrue();
@@ -90,7 +92,7 @@ public sealed class GetEInvoiceDetailTests : IAsyncLifetime
     {
         long ticketId = await SeedTicketWithoutInvoiceAsync("T-002");
 
-        var handler = new GetEInvoiceDetail.Handler(_ctx);
+        var handler = new GetEInvoiceDetail.Handler(_ctx, TestClock());
         var result = await handler.Handle(new GetEInvoiceDetail.Query(ticketId), default);
 
         result.IsFailure.Should().BeTrue();
@@ -202,5 +204,12 @@ public sealed class GetEInvoiceDetailTests : IAsyncLifetime
     {
         var (_, _, _, _, _, _, ticket) = await SeedTicketBaseAsync(ticketCode);
         return ticket.Id;
+    }
+
+    private static IDateTimeProvider TestClock()
+    {
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(new DateTime(2026, 8, 10, 12, 0, 0, DateTimeKind.Utc));
+        return clock;
     }
 }

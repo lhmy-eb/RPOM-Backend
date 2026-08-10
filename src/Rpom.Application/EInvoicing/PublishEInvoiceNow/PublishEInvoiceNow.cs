@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.EInvoicing;
 using Rpom.Application.Abstraction.Messaging;
@@ -13,11 +14,15 @@ public static class PublishEInvoiceNow
 
     public sealed record Response(long TicketId, string Status);
 
-    internal sealed class Handler(IDbContext db, IEInvoicePublishService publisher) : ICommandHandler<Command, Response>
+    internal sealed class Handler(IDbContext db, IEInvoicePublishService publisher, IDateTimeProvider clock)
+        : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
-            EInvoice? einv = await db.EInvoices.FirstOrDefaultAsync(e => e.TicketId == request.TicketId, ct);
+            // Issuing by hand is allowed regardless of einvoice.enabled — that flag only decides
+            // whether closing a bill pre-creates the request. Create it here when it is missing.
+            EInvoice? einv = await ManualEInvoiceRequest
+                .GetOrCreateAsync(db, request.TicketId, clock.UtcNow, ct);
             if (einv is null) return Result.Failure<Response>(EInvoiceErrors.NotFound);
 
             if (einv.Status == EInvoiceStatus.Published)

@@ -17,7 +17,7 @@ public static class RolePermissionDefaults
                 Permissions.TicketMerge, Permissions.TicketSplit, Permissions.TicketCancel,
                 Permissions.TicketList, Permissions.TicketAuditLog,
                 Permissions.TicketApplyDiscount, Permissions.TicketClose,
-                Permissions.OrderAddItems, Permissions.OrderSendKitchen,
+                Permissions.OrderAddItems, Permissions.OrderSendKitchen, Permissions.OrderItemRush,
                 Permissions.CashDrawerOpen, Permissions.CashDrawerClose,
                 Permissions.CashDrawerViewSummary,
                 Permissions.CashDocumentCreateReceive, Permissions.CashDocumentCreatePayment,
@@ -39,7 +39,7 @@ public static class RolePermissionDefaults
                 Permissions.TicketOpen, Permissions.TicketViewDetail, Permissions.CashierViewTicket,
                 Permissions.TicketApplyDiscount, Permissions.TicketClose, Permissions.EInvoiceIssue,
                 Permissions.TicketList,
-                Permissions.OrderAddItems, Permissions.OrderSendKitchen,
+                Permissions.OrderAddItems, Permissions.OrderSendKitchen, Permissions.OrderItemRush,
                 Permissions.ReservationView, Permissions.ReservationCreate,
                 Permissions.ReservationSeat, Permissions.ReservationCancel,
                 Permissions.CashierFloorPlan, Permissions.CashierViewMenu, Permissions.NotificationView,
@@ -49,7 +49,7 @@ public static class RolePermissionDefaults
             [Roles.OrderStaff] = new[]
             {
                 Permissions.TicketOpen, Permissions.TicketViewDetail,
-                Permissions.OrderAddItems, Permissions.OrderSendKitchen,
+                Permissions.OrderAddItems, Permissions.OrderSendKitchen, Permissions.OrderItemRush,
                 Permissions.OrderItemCancelPending, Permissions.OrderItemMarkDone,
                 Permissions.ReservationView, Permissions.ReservationCreate,
                 Permissions.ReservationSeat, Permissions.ReservationCancel,

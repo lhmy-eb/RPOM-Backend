@@ -30,7 +30,9 @@ public static class UpdateEInvoiceBuyer
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
-            EInvoice? einv = await db.EInvoices.FirstOrDefaultAsync(e => e.TicketId == request.TicketId, ct);
+            // Creates the request on first save when the bill closed without one.
+            EInvoice? einv = await ManualEInvoiceRequest
+                .GetOrCreateAsync(db, request.TicketId, clock.UtcNow, ct);
             if (einv is null) return Result.Failure<Response>(EInvoiceErrors.NotFound);
 
             if (einv.Status != EInvoiceStatus.Pending && einv.Status != EInvoiceStatus.Failed)
