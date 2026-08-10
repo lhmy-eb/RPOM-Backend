@@ -4,6 +4,21 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Issue an e-invoice by hand when the bill closed without a request (2026-08-10)
+
+`CloseTicket` is the only writer of the `EInvoice` table and only runs when `einvoice.enabled` was
+on as the bill closed. Every other use case opened with a lookup that returned
+`EInvoice.NotFound`, so a bill closed while the flag was off could never be invoiced — switching
+the flag on afterwards does not backfill. The bill content was always available: `TicketInvoice`
+is written unconditionally.
+
+`ManualEInvoiceRequest` now creates the row on demand for a CLOSED ticket that has a snapshot:
+`GetEInvoiceDetail` renders a draft without writing, `UpdateEInvoiceBuyer` and
+`PublishEInvoiceNow` create it when they need it.
+
+Such rows get `ScheduledPublishAt = null` so the worker's `ScheduledPublishAt <= now` filter never
+picks them up — opening the dialog must not cause an invoice to be filed on its own.
+
 ## Split the e-invoice worker switch from the feature switch (2026-08-10)
 
 `einvoice.enabled` gated two unrelated decisions: whether `CloseTicket` creates an `EInvoice`
