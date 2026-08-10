@@ -4,6 +4,26 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Stock movements now bump the KITCHEN scope (2026-08-10)
+
+`CreateStockMovement` bumped only `MENU`. The kitchen page polls only `KITCHEN`, so an ERP stock
+in/out never reached the KDS ingredient panel or the sold-out state on the lock board — which is
+why the panel had fallen back to polling its full payload every 1.2s instead of watching a version.
+
+Now bumps `KITCHEN` as well, matching the lock/unlock handlers.
+
+## Kitchen menu returns set-menu composition (2026-08-10)
+
+The KDS lock board needed to know which menu items belong to a combo. `GetKitchenMenu` did not say,
+so the board asked `GET /api/items/{id}/set-menu` for **every** item in the area menu on first open —
+N parallel requests, mostly 404 (single items have no set-menu spec), against an endpoint gated by
+`MasterDataView`, a master-data permission kitchen accounts are not guaranteed to hold.
+
+The relation is already in `SetMenuDetails`, and the lock path itself queries it
+(`ItemAreaLockSupport.AddContainingSetMenuLocksAsync`). `MenuItem` now carries `ComponentItemIds`
+(empty for single items), so the board builds the combo ↔ component map from the menu payload it
+already has and makes no extra calls.
+
 ## KDS receives the set-menu parent status instead of deriving it (2026-08-10)
 
 `GetKitchenOrders` sent set components as flat rows carrying only the parent's *name*
