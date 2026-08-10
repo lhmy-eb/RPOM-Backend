@@ -116,6 +116,7 @@ public static class UnlockAllItemAreas
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.Menu, $"ItemAreaLock.UnlockAll(station={station})", ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"ItemAreaLock.UnlockAll(station={station})", ct);
+            await versionService.BumpAsync(VersionScopes.Kitchen, $"ItemAreaLock.UnlockAll(id={station})", ct);
 
             return Result.Success(new Response(unlockedItemIds, toRemove.Count, skipped));
         }

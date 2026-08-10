@@ -129,6 +129,7 @@ public static class LockItemArea
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.Menu, $"ItemAreaLock.Lock(id={item.Id})", ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"ItemAreaLock.Lock(id={item.Id})", ct);
+            await versionService.BumpAsync(VersionScopes.Kitchen, $"ItemAreaLock.Lock(id={item.Id})", ct);
 
             var primaryAffectedAreaIds = affectedPairs
                 .Where(p => p.ItemId == item.Id).Select(p => p.AreaId).ToList();

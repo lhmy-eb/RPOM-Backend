@@ -141,6 +141,7 @@ public static class UnlockItemArea
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.Menu, $"ItemAreaLock.Unlock(id={item.Id})", ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"ItemAreaLock.Unlock(id={item.Id})", ct);
+            await versionService.BumpAsync(VersionScopes.Kitchen, $"ItemAreaLock.Unlock(id={item.Id})", ct);
 
             var affectedAreaIds = affectedPairs.Select(p => p.AreaId).Distinct().ToList();
             return Result.Success(new Response(item.Id, affectedAreaIds, notifiedCounterIds, blockedAreas));
