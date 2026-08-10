@@ -4,6 +4,27 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## KDS receives the set-menu parent status instead of deriving it (2026-08-10)
+
+`GetKitchenOrders` sent set components as flat rows carrying only the parent's *name*
+(`ParentSetName`), never its status — the set container itself is filtered out of the query
+because `OrderItem.KitchenStationId` is NULL for SET_MENU containers. The KDS therefore
+re-derived the set's status in the browser, and its rule disagreed with the backend's:
+
+- backend `SetComponentRollup` counts `READY` as progress → `PENDING + READY` = `PROCESSING`
+- frontend `deriveSetStatus` checked `some PENDING -> PENDING` before asking whether any
+  component had advanced → `PENDING + READY` = `PENDING`
+
+So finishing a component made the badge move backwards from `PROCESSING` to `PENDING`, while
+the row's own sub-text ("1 chờ · 1 sẵn sàng") and the database both said otherwise.
+
+Even with matching rules the frontend could not get this right: both queries filter by the
+caller's station, so a set spanning several stations is only ever partially visible to one KDS.
+
+`KitchenItem` now carries `ParentStatus` (projected from `d.OrderItem.Status`, NULL for
+standalone rows). The frontend renders it as-is and `deriveSetStatus` is gone.
+`GetKitchenOrderHistory` is unchanged — its board shows counts, not a status badge.
+
 ## Item.BaseUomId is now immutable (2026-08-09)
 
 `UpdateItem` accepted a new `BaseUomId` and assigned it, validating only that the UoM existed and was
