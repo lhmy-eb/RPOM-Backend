@@ -66,7 +66,16 @@ public static class ConfigCodes
     public const string TransferUseTargetAreaServiceCharge = "transfer.use_target_area_service_charge";
 
     // ============ E-Invoice (MInvoice) ============
+
+    /// <summary>BOOL — false (default). Bật hoá đơn điện tử: CloseTicket tạo sẵn yêu cầu HĐĐT
+    /// cho mỗi bill đóng. Tắt vẫn xuất tay được từng phiếu — xem
+    /// <see cref="EInvoiceAutoPublishEnabled"/> cho phần tự phát hành.</summary>
     public const string EInvoiceEnabled = "einvoice.enabled";
+
+    /// <summary>BOOL — false (default). Bật worker tự phát hành các yêu cầu HĐĐT đang chờ.
+    /// Độc lập hoàn toàn với <see cref="EInvoiceEnabled"/>: tắt cái này thì yêu cầu vẫn được
+    /// tạo nhưng nằm im cho tới khi thu ngân bấm phát hành.</summary>
+    public const string EInvoiceAutoPublishEnabled = "einvoice.auto_publish_enabled";
     public const string EInvoiceMInvoiceBaseUrl = "einvoice.minvoice_base_url";
     public const string EInvoiceUsername = "einvoice.username";
     public const string EInvoicePassword = "einvoice.password";

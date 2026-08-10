@@ -4,6 +4,20 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Split the e-invoice worker switch from the feature switch (2026-08-10)
+
+`einvoice.enabled` gated two unrelated decisions: whether `CloseTicket` creates an `EInvoice`
+request, and whether the background worker publishes pending ones. Turning the feature off
+therefore also disabled manual issuing — and since `CloseTicket.cs:204` is the only writer of
+that table in the whole codebase, a bill closed while the flag was off could never be invoiced,
+even after switching the flag back on.
+
+New `einvoice.auto_publish_enabled` (BOOL, seeded false) now gates the worker alone.
+`einvoice.enabled` keeps its original job: create the request at close.
+
+Upgrade note: the seeder is additive, so a database with `einvoice.enabled=true` keeps creating
+requests but stops auto-publishing until the new flag is set to true as well.
+
 ## pos-settings exposes autoPrintOnClose (2026-08-10)
 
 The POS shows a standalone "In hóa đơn" button that enqueues the final bill without closing. When

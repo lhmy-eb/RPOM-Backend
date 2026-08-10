@@ -57,7 +57,7 @@ public sealed class ProcessPendingEInvoicesTests : IAsyncLifetime
         clock.UtcNow.Returns(Now);
 
         var config = Substitute.For<IConfigValueService>();
-        config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("true");
+        config.GetAsync(ConfigCodes.EInvoiceAutoPublishEnabled, Arg.Any<CancellationToken>()).Returns("true");
         config.GetAsync(ConfigCodes.EInvoiceMaxRetry, Arg.Any<CancellationToken>()).Returns("5");
 
         var publisher = Substitute.For<IEInvoicePublishService>();
@@ -86,7 +86,7 @@ public sealed class ProcessPendingEInvoicesTests : IAsyncLifetime
         clock.UtcNow.Returns(Now);
 
         var config = Substitute.For<IConfigValueService>();
-        config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("true");
+        config.GetAsync(ConfigCodes.EInvoiceAutoPublishEnabled, Arg.Any<CancellationToken>()).Returns("true");
         config.GetAsync(ConfigCodes.EInvoiceMaxRetry, Arg.Any<CancellationToken>()).Returns("5");
 
         var publisher = Substitute.For<IEInvoicePublishService>();
@@ -112,7 +112,7 @@ public sealed class ProcessPendingEInvoicesTests : IAsyncLifetime
         clock.UtcNow.Returns(Now);
 
         var config = Substitute.For<IConfigValueService>();
-        config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("false");
+        config.GetAsync(ConfigCodes.EInvoiceAutoPublishEnabled, Arg.Any<CancellationToken>()).Returns("false");
 
         var publisher = Substitute.For<IEInvoicePublishService>();
 
