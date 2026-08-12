@@ -255,6 +255,7 @@ public sealed class AccessSeeder(
             (Pages.NextErpChoiceCategories, "Loại lựa chọn", Modules.NextErp),
             (Pages.NextErpSetMenu, "Set Menu", Modules.NextErp),
             (Pages.NextErpKitchenStations, "Bếp con", Modules.NextErp),
+            (Pages.NextErpRecipes, "Công thức chế biến", Modules.NextErp),
 
             // NextERP — Kho
             (Pages.NextErpStock, "Tồn kho", Modules.NextErp),
