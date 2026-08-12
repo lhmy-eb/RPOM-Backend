@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Domain.Common;
@@ -38,9 +39,14 @@ public static class GetReturnIngredients
         string ItemName,
         IReadOnlyList<Ingredient> Ingredients);
 
-    public sealed record Ingredient(int ItemId, string Code, string Name, string BaseUomCode);
+    /// <summary>
+    ///     <see cref="MaxQuantity" /> is the BOM-derived cap for this ingredient (base UoM) — same value
+    ///     <c>ProcessReturnItem</c> enforces for partial restock (<see cref="IStockMovementService.GetReturnBreakdownAsync" />):
+    ///     recipe material = BOM qty × |refund quantity|; stockable non-recipe item = the refund quantity itself.
+    /// </summary>
+    public sealed record Ingredient(int ItemId, string Code, string Name, string BaseUomCode, decimal MaxQuantity);
 
-    internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff)
+    internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff, IStockMovementService stockMovement)
         : IQueryHandler<Query, Response>
     {
         public async Task<Result<Response>> Handle(Query request, CancellationToken ct)
@@ -67,7 +73,8 @@ public static class GetReturnIngredients
                 if (orderItem.KitchenStationId != station)
                     return Result.Failure<Response>(OrderItemErrors.WrongStation);
 
-                var ings = await BuildIngredientsAsync(orderItem.ItemId, orderItem.HasRecipe, orderItem.IsStockable, ct);
+                var caps = CapsByItem(await stockMovement.GetReturnBreakdownAsync(orderItem.Id, ct));
+                var ings = await BuildIngredientsAsync(orderItem.ItemId, orderItem.HasRecipe, orderItem.IsStockable, caps, ct);
                 return Result.Success(new Response(orderItem.Id, orderItem.ItemId, orderItem.ItemName, false, ings, []));
             }
 
@@ -81,35 +88,47 @@ public static class GetReturnIngredients
             var components = new List<Component>(comps.Count);
             foreach (var c in comps)
             {
-                var ings = await BuildIngredientsAsync(c.ItemId, c.HasRecipe, c.IsStockable, ct);
+                var caps = CapsByItem(await stockMovement.GetComponentReturnBreakdownAsync(c.Id, ct));
+                var ings = await BuildIngredientsAsync(c.ItemId, c.HasRecipe, c.IsStockable, caps, ct);
                 components.Add(new Component(c.Id, c.ItemId, c.ItemName, ings));
             }
 
             return Result.Success(new Response(orderItem.Id, orderItem.ItemId, orderItem.ItemName, true, [], components));
         }
 
-        /// <summary>HasRecipe → material qua BOM active; IsStockable non-recipe → chính nó; ngược lại rỗng.</summary>
+        private static IReadOnlyDictionary<int, decimal> CapsByItem(IReadOnlyList<ReturnIngredient> caps) =>
+            caps.ToDictionary(c => c.ItemId, c => c.BaseQty);
+
+        /// <summary>HasRecipe → material qua BOM active; IsStockable non-recipe → chính nó; ngược lại rỗng.
+        /// MaxQuantity lấy từ <paramref name="capByItem"/> (BOM × số lượng trả — 0 nếu không tìm thấy,
+        /// không nên xảy ra vì cùng nguồn BOM với <see cref="IStockMovementService.GetReturnBreakdownAsync"/>).</summary>
         private async Task<IReadOnlyList<Ingredient>> BuildIngredientsAsync(
-            int itemId, bool hasRecipe, bool isStockable, CancellationToken ct)
+            int itemId, bool hasRecipe, bool isStockable, IReadOnlyDictionary<int, decimal> capByItem, CancellationToken ct)
         {
             if (hasRecipe)
             {
                 var materials = await db.BomLines
                     .AsNoTracking()
                     .Where(bl => bl.SellableItemId == itemId && bl.IsActive)
-                    .Select(bl => new Ingredient(
-                        bl.MaterialItemId, bl.MaterialItem.Code, bl.MaterialItem.Name, bl.MaterialItem.BaseUom.Code))
+                    .Select(bl => new
+                    { bl.MaterialItemId, bl.MaterialItem.Code, bl.MaterialItem.Name, BaseUomCode = bl.MaterialItem.BaseUom.Code })
                     .ToListAsync(ct);
-                return materials.DistinctBy(m => m.ItemId).ToList();
+                return materials.DistinctBy(m => m.MaterialItemId)
+                    .Select(m => new Ingredient(
+                        m.MaterialItemId, m.Code, m.Name, m.BaseUomCode, capByItem.GetValueOrDefault(m.MaterialItemId)))
+                    .ToList();
             }
 
             if (isStockable)
             {
-                return await db.Items
+                var items = await db.Items
                     .AsNoTracking()
                     .Where(i => i.Id == itemId)
-                    .Select(i => new Ingredient(i.Id, i.Code, i.Name, i.BaseUom.Code))
+                    .Select(i => new { i.Id, i.Code, i.Name, BaseUomCode = i.BaseUom.Code })
                     .ToListAsync(ct);
+                return items
+                    .Select(i => new Ingredient(i.Id, i.Code, i.Name, i.BaseUomCode, capByItem.GetValueOrDefault(i.Id)))
+                    .ToList();
             }
 
             return [];
