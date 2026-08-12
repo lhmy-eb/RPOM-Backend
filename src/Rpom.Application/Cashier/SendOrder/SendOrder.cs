@@ -258,7 +258,9 @@ public static class SendOrder
             });
 
             // Refund lines (negative-qty CartItems linked to an original DONE OrderItem) get their own
-            // REFUND audit, keyed to the ORIGINAL OrderItem so the original's history shows the refund.
+            // REFUND audit, keyed to the TICKET: GetTicketAuditLog filters on
+            // (EntityType == "Ticket" && EntityId == ticketId), so an OrderItem-keyed row would
+            // never surface in the ticket's history. The original line is named in the Summary.
             foreach (CartItem c in selected.Where(c => c.OriginalOrderItemId is not null))
             {
                 db.AuditLogs.Add(new AuditLog
@@ -269,7 +271,9 @@ public static class SendOrder
                     ActorStaffAccountId = currentStaff.StaffAccountId,
                     ActorFullName = staff.FullName,
                     Timestamp = now,
-                    Summary = $"Refund {Math.Abs(c.Quantity)} x {c.ItemName} (ticket {ticket.Id})"
+                    Summary =
+                        $"Refund {Math.Abs(c.Quantity)} x {c.ItemName} "
+                        + $"(original OrderItem #{c.OriginalOrderItemId!.Value})"
                 });
             }
             await db.SaveChangesAsync(ct);

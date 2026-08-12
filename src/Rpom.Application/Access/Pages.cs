@@ -9,7 +9,7 @@ public static class Pages
 {
     // ============ NextERP (admin web) ============
     // 1 page = 1 desktop window in NextERP/data/subsystems.ts (win != null).
-    // Implemented (17 — seeded):
+    // Implemented (18 — seeded):
 
     // Mặt bằng
     public const string NextErpCounters = "nexterp.counters";
@@ -24,6 +24,7 @@ public static class Pages
     public const string NextErpChoiceCategories = "nexterp.choice_categories";
     public const string NextErpSetMenu = "nexterp.set_menu";
     public const string NextErpKitchenStations = "nexterp.kitchen_stations";
+    public const string NextErpRecipes = "nexterp.recipes";
 
     // Kho
     public const string NextErpStock = "nexterp.stock";

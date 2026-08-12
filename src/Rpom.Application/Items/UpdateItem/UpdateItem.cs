@@ -105,6 +105,16 @@ public static class UpdateItem
                 return Result.Failure<Response>(ItemErrors.BaseUomImmutable);
             }
 
+            // Same rules the recipe window enforces via SetItemRecipe — applied here too so the
+            // item window cannot reach a state that window forbids. Pass the *incoming*
+            // IsStockable: one request may flip both flags at once.
+            Result recipeGuard = await ItemRecipeRules.ValidateTransitionAsync(
+                dbContext, entity.Id, entity.HasRecipe, request.HasRecipe, request.IsStockable, ct);
+            if (recipeGuard.IsFailure)
+            {
+                return Result.Failure<Response>(recipeGuard.Error);
+            }
+
             string code = request.Code.Trim();
             string codeLower = code.ToLower();
             bool duplicate = await dbContext.Items
