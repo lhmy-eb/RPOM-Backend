@@ -800,8 +800,11 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         refundRow.Status.Should().Be(OrderItemStatus.Pending);
         refundRow.CancellationReasonId.Should().Be(_reasonActiveId);
 
+        // Keyed to the Ticket, not the OrderItem: GetTicketAuditLog only reads
+        // (EntityType == "Ticket" && EntityId == ticketId), so that is where a refund has to land
+        // to appear in the ticket's history. The original line is named in the Summary instead.
         (await _ctx.AuditLogs.AnyAsync(a =>
-            a.EntityType == nameof(OrderItem) && a.EntityId == original.Id && a.Action == "REFUND"))
+            a.EntityType == nameof(Ticket) && a.EntityId == ticket && a.Action == "REFUND"))
             .Should().BeTrue();
 
         // Bill: net 2 pho = 100,000 + 8% VAT = 108,000.
