@@ -3324,10 +3324,6 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.HasKey("Id")
                         .HasName("pk_printers");
 
-                    b.HasIndex("Code")
-                        .IsUnique()
-                        .HasDatabaseName("ix_printers_code");
-
                     b.HasIndex("CounterId")
                         .HasDatabaseName("ix_printer_counter");
 
@@ -3336,6 +3332,16 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.HasIndex("Type")
                         .HasDatabaseName("ix_printers_type");
+
+                    b.HasIndex("CounterId", "PrinterName")
+                        .IsUnique()
+                        .HasDatabaseName("ux_printer_counter_name")
+                        .HasFilter("counter_id IS NOT NULL AND printer_name IS NOT NULL");
+
+                    b.HasIndex("KitchenStationId", "PrinterName")
+                        .IsUnique()
+                        .HasDatabaseName("ux_printer_station_name")
+                        .HasFilter("kitchen_station_id IS NOT NULL AND printer_name IS NOT NULL");
 
                     b.ToTable("printers", "public", t =>
                         {
