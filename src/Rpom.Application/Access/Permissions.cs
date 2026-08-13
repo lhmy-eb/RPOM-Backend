@@ -32,6 +32,7 @@ public static class Permissions
     public const string OrderSendKitchen = "order:send_kitchen";
     public const string OrderItemCancelPending = "order_item:cancel_pending";
     public const string OrderItemRefundLine = "order_item:refund_line";
+    public const string OrderItemRush = "order_item:rush";
     public const string ReservationView = "reservation:view";
     public const string ReservationCreate = "reservation:create";
     public const string ReservationSeat = "reservation:seat";

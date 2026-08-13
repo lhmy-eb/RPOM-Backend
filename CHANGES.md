@@ -4,6 +4,137 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Fix 500 on the cash-document list (2026-08-10)
+
+`ListCashDocuments` filtered on `CashDrawerSessionId`/`CounterId` **after** projecting the join into
+the positional `Response` record, leaving EF to translate member access on a constructor-bound
+projection. It is the only handler in Application that filters after a join projection — every other
+one filters first — and the endpoint had no caller until the POS screen shipped, so the translation
+failure had never been reached.
+
+Filters now run on the joined entities before the projection.
+
+## Rushing is limited to dishes still being cooked (2026-08-10)
+
+`RushOrderItem` accepted READY lines, so a dish the kitchen had already finished could still be
+hurried — the fire marker appeared next to something waiting to be carried out, not cooked.
+
+Turning rush ON now requires PENDING or PROCESSING (`OrderItem.NotRushable`). Turning it OFF is
+deliberately left open to any active line, including READY: a dish rushed while PROCESSING must
+still be clearable after it turns READY, otherwise the marker sticks until the line leaves the
+board.
+
+## Endpoints now use the permissions declared for them (2026-08-10)
+
+An audit of all 70 authorised endpoints against the 74-entry catalogue found three endpoints
+gated on a permission that does not describe what they do, and `ticket:apply_discount` seeded,
+granted to Manager and Cashier, and used by nothing:
+
+| Endpoint | Was | Now |
+|---|---|---|
+| `ApplyDiscountPolicy` | `order:send_kitchen` | `ticket:apply_discount` |
+| `RemoveDiscount` | `order:send_kitchen` | `ticket:apply_discount` |
+| `GetReservationFloorPlanProjection` | `reservation:create` | `reservation:view` |
+
+The discount pair mattered: Order Staff holds `order:send_kitchen` and not
+`ticket:apply_discount`, so it could apply and remove discounts. Manager and Cashier already
+hold the correct permission, so nothing they do changes.
+
+`order_item:rush` was added for `RushOrderItem`, which had been borrowing `order:send_kitchen`
+for want of anything better. `order:send_kitchen` now guards exactly one endpoint — `SendOrder`.
+
+Existing accounts are backfilled: `AccessSeeder.BackfillRushPermissionAsync` grants the new
+permission to everyone already holding `order:send_kitchen`, because only the bootstrap Owner
+picks up new catalogue entries automatically and nobody would know to re-apply role defaults.
+
+Still unresolved, listed here rather than changed silently:
+- `role:manage` is dead; the role endpoints run on `staff_account:manage`. No role default
+  grants `role:manage`, so switching would lock everyone except Owner out.
+- `e_invoice:issue` is dead and looks like a duplicate of `einvoice:publish`.
+- `ai:view_notifications` is dead.
+
+## Issue an e-invoice by hand when the bill closed without a request (2026-08-10)
+
+`CloseTicket` is the only writer of the `EInvoice` table and only runs when `einvoice.enabled` was
+on as the bill closed. Every other use case opened with a lookup that returned
+`EInvoice.NotFound`, so a bill closed while the flag was off could never be invoiced — switching
+the flag on afterwards does not backfill. The bill content was always available: `TicketInvoice`
+is written unconditionally.
+
+`ManualEInvoiceRequest` now creates the row on demand for a CLOSED ticket that has a snapshot:
+`GetEInvoiceDetail` renders a draft without writing, `UpdateEInvoiceBuyer` and
+`PublishEInvoiceNow` create it when they need it.
+
+Such rows get `ScheduledPublishAt = null` so the worker's `ScheduledPublishAt <= now` filter never
+picks them up — opening the dialog must not cause an invoice to be filed on its own.
+
+## Split the e-invoice worker switch from the feature switch (2026-08-10)
+
+`einvoice.enabled` gated two unrelated decisions: whether `CloseTicket` creates an `EInvoice`
+request, and whether the background worker publishes pending ones. Turning the feature off
+therefore also disabled manual issuing — and since `CloseTicket.cs:204` is the only writer of
+that table in the whole codebase, a bill closed while the flag was off could never be invoiced,
+even after switching the flag back on.
+
+New `einvoice.auto_publish_enabled` (BOOL, seeded false) now gates the worker alone.
+`einvoice.enabled` keeps its original job: create the request at close.
+
+Upgrade note: the seeder is additive, so a database with `einvoice.enabled=true` keeps creating
+requests but stops auto-publishing until the new flag is set to true as well.
+
+## pos-settings exposes autoPrintOnClose (2026-08-10)
+
+The POS shows a standalone "In hóa đơn" button that enqueues the final bill without closing. When
+`print.auto_print_on_close` is on — the seeded default — `CloseTicket` already enqueues that same
+job, so a cashier pressing both printed the bill twice with no way to tell from the UI.
+
+`GET /api/cashier/pos-settings` now returns `AutoPrintOnClose` so the POS can hide the button.
+
+It reads a missing config row as **off**, mirroring `CloseTicket.cs:238-240` (which compares
+`FirstOrDefault() == "true"`). Reading it as on would hide the button for a ticket that nothing
+ever prints.
+
+## Stock movements now bump the KITCHEN scope (2026-08-10)
+
+`CreateStockMovement` bumped only `MENU`. The kitchen page polls only `KITCHEN`, so an ERP stock
+in/out never reached the KDS ingredient panel or the sold-out state on the lock board — which is
+why the panel had fallen back to polling its full payload every 1.2s instead of watching a version.
+
+Now bumps `KITCHEN` as well, matching the lock/unlock handlers.
+
+## Kitchen menu returns set-menu composition (2026-08-10)
+
+The KDS lock board needed to know which menu items belong to a combo. `GetKitchenMenu` did not say,
+so the board asked `GET /api/items/{id}/set-menu` for **every** item in the area menu on first open —
+N parallel requests, mostly 404 (single items have no set-menu spec), against an endpoint gated by
+`MasterDataView`, a master-data permission kitchen accounts are not guaranteed to hold.
+
+The relation is already in `SetMenuDetails`, and the lock path itself queries it
+(`ItemAreaLockSupport.AddContainingSetMenuLocksAsync`). `MenuItem` now carries `ComponentItemIds`
+(empty for single items), so the board builds the combo ↔ component map from the menu payload it
+already has and makes no extra calls.
+
+## KDS receives the set-menu parent status instead of deriving it (2026-08-10)
+
+`GetKitchenOrders` sent set components as flat rows carrying only the parent's *name*
+(`ParentSetName`), never its status — the set container itself is filtered out of the query
+because `OrderItem.KitchenStationId` is NULL for SET_MENU containers. The KDS therefore
+re-derived the set's status in the browser, and its rule disagreed with the backend's:
+
+- backend `SetComponentRollup` counts `READY` as progress → `PENDING + READY` = `PROCESSING`
+- frontend `deriveSetStatus` checked `some PENDING -> PENDING` before asking whether any
+  component had advanced → `PENDING + READY` = `PENDING`
+
+So finishing a component made the badge move backwards from `PROCESSING` to `PENDING`, while
+the row's own sub-text ("1 chờ · 1 sẵn sàng") and the database both said otherwise.
+
+Even with matching rules the frontend could not get this right: both queries filter by the
+caller's station, so a set spanning several stations is only ever partially visible to one KDS.
+
+`KitchenItem` now carries `ParentStatus` (projected from `d.OrderItem.Status`, NULL for
+standalone rows). The frontend renders it as-is and `deriveSetStatus` is gone.
+`GetKitchenOrderHistory` is unchanged — its board shows counts, not a status badge.
+
 ## Item.BaseUomId is now immutable (2026-08-09)
 
 `UpdateItem` accepted a new `BaseUomId` and assigned it, validating only that the UoM existed and was

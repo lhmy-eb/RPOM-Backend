@@ -59,24 +59,31 @@ public static class ListCashDocuments
                 docs = docs.Where(d => d.DocumentDate <= q.ToDate);
             }
 
+            // Lọc TRƯỚC khi dựng Response. Lọc sau projection buộc EF phải dịch member access trên
+            // một record khởi tạo bằng constructor — đây là handler duy nhất trong Application làm vậy,
+            // và endpoint chưa từng có caller nên lỗi dịch LINQ chưa lộ ra tới giờ.
             List<Response> receives = await docs
                 .Where(d => d.Direction == DocumentDirection.Receive)
-                .Join(db.Receives, d => d.Id, r => r.DocumentId, (d, r) => new Response(
-                    d.Id, d.Code, d.Direction, d.DocumentTypeId, d.DocumentType.Name,
-                    r.Amount, r.PayerName, d.Description, r.CashDrawerSessionId, r.CounterId,
-                    d.Status, d.CreatedAt))
-                .Where(x => (q.CashDrawerSessionId == null || x.CashDrawerSessionId == q.CashDrawerSessionId)
-                            && (q.CounterId == null || x.CounterId == q.CounterId))
+                .Join(db.Receives, d => d.Id, r => r.DocumentId, (d, r) => new { Doc = d, Line = r })
+                .Where(x => (q.CashDrawerSessionId == null || x.Line.CashDrawerSessionId == q.CashDrawerSessionId)
+                            && (q.CounterId == null || x.Line.CounterId == q.CounterId))
+                .Select(x => new Response(
+                    x.Doc.Id, x.Doc.Code, x.Doc.Direction, x.Doc.DocumentTypeId, x.Doc.DocumentType.Name,
+                    x.Line.Amount, x.Line.PayerName, x.Doc.Description,
+                    x.Line.CashDrawerSessionId, x.Line.CounterId,
+                    x.Doc.Status, x.Doc.CreatedAt))
                 .ToListAsync(ct);
 
             List<Response> payments = await docs
                 .Where(d => d.Direction == DocumentDirection.Payment)
-                .Join(db.Payments, d => d.Id, p => p.DocumentId, (d, p) => new Response(
-                    d.Id, d.Code, d.Direction, d.DocumentTypeId, d.DocumentType.Name,
-                    p.Amount, p.PayeeName, d.Description, p.CashDrawerSessionId, p.CounterId,
-                    d.Status, d.CreatedAt))
-                .Where(x => (q.CashDrawerSessionId == null || x.CashDrawerSessionId == q.CashDrawerSessionId)
-                            && (q.CounterId == null || x.CounterId == q.CounterId))
+                .Join(db.Payments, d => d.Id, p => p.DocumentId, (d, p) => new { Doc = d, Line = p })
+                .Where(x => (q.CashDrawerSessionId == null || x.Line.CashDrawerSessionId == q.CashDrawerSessionId)
+                            && (q.CounterId == null || x.Line.CounterId == q.CounterId))
+                .Select(x => new Response(
+                    x.Doc.Id, x.Doc.Code, x.Doc.Direction, x.Doc.DocumentTypeId, x.Doc.DocumentType.Name,
+                    x.Line.Amount, x.Line.PayeeName, x.Doc.Description,
+                    x.Line.CashDrawerSessionId, x.Line.CounterId,
+                    x.Doc.Status, x.Doc.CreatedAt))
                 .ToListAsync(ct);
 
             IReadOnlyList<Response> merged = receives

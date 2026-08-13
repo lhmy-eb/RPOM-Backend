@@ -60,8 +60,6 @@ public sealed class ConfigValueSeeder(
                 "TTL (giây) của QR PENDING; quá hạn màn khách ngừng hiển thị + tự huỷ. 0 = không hết hạn.", ConfigGroup.CustomerDisplay),
             (ConfigCodes.CustomerDisplayPaidSplashSeconds, "10", ConfigValueType.Number,
                 "Số giây màn khách hiện 'Thanh toán thành công' sau khi QR SUCCESS. 0 = tắt splash.", ConfigGroup.CustomerDisplay),
-            (ConfigCodes.DeviceOnlineThresholdSeconds, "120", ConfigValueType.Number,
-                "Ngưỡng (giây) coi thiết bị (terminal/display) là ONLINE tính từ LastSeenAt.", ConfigGroup.CustomerDisplay),
 
             // ----- Printing -----
             (ConfigCodes.KdsPrintCopiesDefault, "1", ConfigValueType.Number, "Số bản in mặc định cho printer", ConfigGroup.Printing),
@@ -83,7 +81,10 @@ public sealed class ConfigValueSeeder(
                 "Khi chuyển bàn sang khu khác: true = dùng service charge của khu đích; false = giữ service charge của phiếu.", ConfigGroup.Transfer),
 
             // ----- E-Invoice (MInvoice) -----
-            (ConfigCodes.EInvoiceEnabled, "false", ConfigValueType.Bool, "Bật auto-issue hóa đơn điện tử khi đóng bill", ConfigGroup.EInvoice),
+            (ConfigCodes.EInvoiceEnabled, "false", ConfigValueType.Bool,
+                "Bật HĐĐT: đóng bill thì tạo sẵn yêu cầu hoá đơn (tắt vẫn xuất tay từng phiếu được)", ConfigGroup.EInvoice),
+            (ConfigCodes.EInvoiceAutoPublishEnabled, "false", ConfigValueType.Bool,
+                "Bật worker tự phát hành các yêu cầu HĐĐT đang chờ; tắt = chỉ phát hành khi bấm tay", ConfigGroup.EInvoice),
             (ConfigCodes.EInvoiceMInvoiceBaseUrl, "", ConfigValueType.Text, "Host MInvoice — tenant-specific, loaded by scripts/einvoice.local.sh", ConfigGroup.EInvoice),
             (ConfigCodes.EInvoiceUsername, "", ConfigValueType.Text, "Tài khoản API MInvoice", ConfigGroup.EInvoice),
             (ConfigCodes.EInvoicePassword, "", ConfigValueType.Text, "Mật khẩu API MInvoice", ConfigGroup.EInvoice),
@@ -155,12 +156,27 @@ public sealed class ConfigValueSeeder(
             added++;
         }
 
-        if (added > 0)
+        // Backfill Group cho các row cũ thiếu Group (thêm cột Group sau khi đã seed lần đầu)
+        var defaultsByCode = defaults.ToDictionary(d => d.Code, d => d.Group);
+        var staleRows = await db.ConfigValues
+            .Where(x => string.IsNullOrEmpty(x.Group.ToString()) || x.Group.ToString() == "0")
+            .ToListAsync(ct);
+        int backfilled = 0;
+        foreach (var row in staleRows)
+        {
+            if (defaultsByCode.TryGetValue(row.Code, out var group))
+            {
+                row.Group = group;
+                backfilled++;
+            }
+        }
+
+        if (added > 0 || backfilled > 0)
         {
             await db.SaveChangesAsync(ct);
         }
 
-        logger.LogInformation("ConfigValueSeeder finished — {Added} new rows seeded ({Total} codes in catalog).",
-            added, defaults.Length);
+        logger.LogInformation("ConfigValueSeeder finished — {Added} new rows seeded, {Backfilled} groups backfilled ({Total} codes in catalog).",
+            added, backfilled, defaults.Length);
     }
 }

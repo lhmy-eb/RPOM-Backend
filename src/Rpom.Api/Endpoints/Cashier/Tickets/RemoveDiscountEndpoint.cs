@@ -15,7 +15,7 @@ internal sealed class RemoveDiscountEndpoint : IEndpoint
                 var result = await sender.Send(new RemoveDiscount.Command(ticketId), ct);
                 return result.MatchOk();
             })
-            .RequireAuthorization(Permissions.OrderSendKitchen)
+            .RequireAuthorization(Permissions.TicketApplyDiscount)
             .WithTags("Tickets")
             .WithName("RemoveDiscount")
             .Produces<ApiResult<RemoveDiscount.Response>>()

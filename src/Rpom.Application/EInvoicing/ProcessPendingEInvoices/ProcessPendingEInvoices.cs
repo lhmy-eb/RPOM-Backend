@@ -29,7 +29,9 @@ public static class ProcessPendingEInvoices
 
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
-            bool enabled = await config.GetBoolAsync(ConfigCodes.EInvoiceEnabled, false, ct);
+            // Cờ RIÊNG của worker. KHÔNG dùng einvoice.enabled: cờ đó chỉ quyết định CloseTicket
+            // có tạo sẵn yêu cầu hay không, còn việc tự phát hành là quyết định độc lập.
+            bool enabled = await config.GetBoolAsync(ConfigCodes.EInvoiceAutoPublishEnabled, false, ct);
             if (!enabled) return Result.Success(new Response(0, 0));
 
             int maxRetry = await config.GetIntAsync(ConfigCodes.EInvoiceMaxRetry, 5, ct);

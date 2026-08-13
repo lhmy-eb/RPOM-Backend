@@ -119,6 +119,10 @@ public static class CreateStockMovement
 
             await versionService.BumpAsync(VersionScopes.Menu,
                 $"StockMovement.{request.MovementType}(id={movement.Id},itemId={request.ItemId})", ct);
+            // KDS reads stock too (ingredient panel, sold-out state on the lock board) and polls
+            // only KITCHEN — without this an ERP stock movement stays invisible to the kitchen.
+            await versionService.BumpAsync(VersionScopes.Kitchen,
+                $"StockMovement.{request.MovementType}(id={movement.Id},itemId={request.ItemId})", ct);
 
             return Result.Success(new Response(
                 movement.Id, movement.ItemId, request.MovementType,

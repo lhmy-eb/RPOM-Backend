@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Domain.Common;
@@ -48,14 +49,34 @@ public static class GetEInvoiceDetail
         decimal TotalAmount,
         int DisplayOrder);
 
-    internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
+    internal sealed class Handler(IDbContext db, IDateTimeProvider clock) : IQueryHandler<Query, Response>
     {
         public async Task<Result<Response>> Handle(Query request, CancellationToken ct)
         {
             EInvoice? e = await db.EInvoices
                 .Include(x => x.Ticket)
                 .FirstOrDefaultAsync(x => x.TicketId == request.TicketId, ct);
-            if (e is null) return Result.Failure<Response>(EInvoiceErrors.NotFound);
+
+            // No request row yet (bill closed while einvoice.enabled was off): show what one WOULD
+            // contain so the cashier can still review and issue. Nothing is written until they act.
+            string ticketCode;
+            if (e is null)
+            {
+                e = await ManualEInvoiceRequest.BuildDraftAsync(db, request.TicketId, clock.UtcNow, ct);
+                if (e is null) return Result.Failure<Response>(EInvoiceErrors.NotFound);
+
+                // Read the code on its own instead of assigning e.Ticket: Ticket.EInvoice is an
+                // inverse navigation, so pointing a detached draft at a tracked Ticket makes EF
+                // fix up the graph and start tracking the draft as Added.
+                ticketCode = await db.Tickets.AsNoTracking()
+                    .Where(t => t.Id == request.TicketId)
+                    .Select(t => t.Code)
+                    .FirstAsync(ct);
+            }
+            else
+            {
+                ticketCode = e.Ticket.Code;
+            }
 
             TicketInvoice? snap = await db.TicketInvoices
                 .FirstOrDefaultAsync(t => t.TicketId == request.TicketId, ct);
@@ -85,7 +106,7 @@ public static class GetEInvoiceDetail
 
             var header = new Header(
                 TicketId: e.TicketId,
-                TicketCode: e.Ticket.Code,
+                TicketCode: ticketCode,
                 TableCode: snap?.TableCode ?? string.Empty,
                 InvoiceDate: e.PublishedAt ?? e.CreatedAt,
                 InvoiceNumber: e.InvoiceNumber,

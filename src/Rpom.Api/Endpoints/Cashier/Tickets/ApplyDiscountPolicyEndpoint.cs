@@ -17,7 +17,7 @@ internal sealed class ApplyDiscountPolicyEndpoint : IEndpoint
                     new ApplyDiscountPolicy.Command(ticketId, request.DiscountPolicyId), ct);
                 return result.MatchOk();
             })
-            .RequireAuthorization(Permissions.OrderSendKitchen)
+            .RequireAuthorization(Permissions.TicketApplyDiscount)
             .WithTags("Tickets")
             .WithName("ApplyDiscountPolicy")
             .Produces<ApiResult<ApplyDiscountPolicy.Response>>()
