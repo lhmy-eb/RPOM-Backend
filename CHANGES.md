@@ -1070,3 +1070,8 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 - Use case `AutoUnlockAllItems` (system job, không actor): nếu bật → gỡ **TẤT CẢ** `ItemAreaLock` (F5 + cascade nguyên liệu) trên mọi khu, **không quan tâm** IngredientLock (khác `UnlockAllItemAreas` thủ công vốn bỏ qua món kẹt nguyên liệu). **Giữ** các dòng `IngredientLock` (chỉ reset khoá cấp món). KHÔNG bắn StaffNotification; ghi 1 AuditLog `ITEM_UNLOCK_ALL_AUTO` (actor SYSTEM) + bump MENU/FLOOR_PLAN. Idempotent (tắt hoặc không có khoá → no-op, không audit/bump).
 - Quartz `AutoUnlockAllItemsJob` + `ConfigureAutoUnlockAllItemsJob` (cron `0 0 0 * * ?` — mỗi ngày 00:00 UTC), `[DisallowConcurrentExecution]`, đăng ký DI.
 - Test: `AutoUnlockAllItemsTests` (bật → gỡ cả F5 lẫn cascade + giữ IngredientLock + 0 notification + 1 audit; tắt → no-op; bật nhưng rỗng → idempotent) — 3/3 pass.
+
+## 44. Lookup — mốc giờ đặt bàn sinh từ ca (2026-08-01)
+- Config mới `reservation.time_slot_gap_minutes` (Number, default 30; seed idempotent) — khoảng cách phút giữa các mốc, Owner chỉnh được.
+- Use case + endpoint `GetShiftReservationSlots` (`GET /api/lookups/shifts/{shiftId}/reservation-slots`, chỉ cần đăng nhập, tag Lookups): sinh mốc giờ ("HH:mm") từ Begin/End của 1 ca, bước = gap. Mốc chạy từ BeginTime, mỗi bước + gap, **chỉ giữ mốc < EndTime** → mốc cuối luôn thoả `mốc + gap >= EndTime` (chia chẵn → mốc cuối + gap = EndTime). Ca qua đêm (IsNextDay/End≤Begin) tính theo tổng thời lượng + cuộn vòng 24h. gap ≤ 0 → 400 `Reservation.TimeSlotGapInvalid`; ca không tồn tại → 404 `Shift.NotFound`.
+- Test: `GetShiftReservationSlotsTests` (chia chẵn; gap lẻ loại mốc chạm/vượt end; qua đêm cuộn vòng; gap invalid; ca not found) — 5/5 pass.
