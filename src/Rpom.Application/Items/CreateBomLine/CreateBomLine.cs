@@ -83,6 +83,20 @@ public static class CreateBomLine
                 return Result.Failure<Response>(BomLineErrors.MaterialAlreadyHasRecipe);
             }
 
+            // Guarded here as well as in the picker: filtering the dropdown only shapes what
+            // the UI offers, and this endpoint is reachable with any item id.
+            string? materialMainPath = await dbContext.ItemCategories
+                .Where(ic => ic.ItemId == material.Id && ic.IsMain)
+                .Select(ic => ic.Category.Path)
+                .FirstOrDefaultAsync(ct);
+
+            if (materialMainPath is null
+                || !await ItemCategoryRules.IsUnderRootAsync(
+                    dbContext, materialMainPath, CategoryCodes.NguyenVatLieu, ct))
+            {
+                return Result.Failure<Response>(BomLineErrors.MaterialNotRawMaterial);
+            }
+
             // Check Uom exists + IsActive.
             Uom? uom = await dbContext.Uoms.FirstOrDefaultAsync(x => x.Id == request.UomId && x.IsActive, ct);
             if (uom is null)

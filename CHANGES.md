@@ -135,6 +135,26 @@ caller's station, so a set spanning several stations is only ever partially visi
 standalone rows). The frontend renders it as-is and `deriveSetStatus` is gone.
 `GetKitchenOrderHistory` is unchanged — its board shows counts, not a status badge.
 
+## BOM material picker was offering sellable goods (2026-08-14)
+
+The ingredient dropdown on the recipe screen listed every stockable item without a recipe. That is
+not what makes something an ingredient — a canned drink is stockable and recipe-free, and it is sold,
+not cooked with. Measured on the demo database, **28 of the 31 items on offer were HANG_BAN** (7Up
+lon, Bia Heineken lon, Ba chỉ heo nướng…); only 3 were real materials.
+
+- **`GetBomMaterials` now also requires the item's MAIN category to descend from the
+  `NGUYEN_VAT_LIEU` root**, the same signal `CreateItem` already uses to decide an item is not
+  sellable. The lookup returns 3 rows instead of 31.
+- **`CreateBomLine` enforces the same rule** (`BomLine.MaterialNotRawMaterial`). Filtering the
+  dropdown only shapes what the UI offers; the endpoint takes any item id, and posting item 213
+  ("7Up lon") used to succeed — it now returns 400.
+- No data cleanup needed: **0 of 59** stored BOM lines had used a non-material item.
+
+`CategoryCodes.NguyenVatLieu` already existed and its doc comment already said "Raw materials
+consumed by recipes. Never ordered or cooked directly" — nothing referenced it outside the seeder.
+
+---
+
 ## Item.BaseUomId is now immutable (2026-08-09)
 
 `UpdateItem` accepted a new `BaseUomId` and assigned it, validating only that the UoM existed and was

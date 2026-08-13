@@ -28,6 +28,14 @@ public static class BomLineErrors
         "BomLine.MaterialMustBeStockable",
         "Nguyên liệu phải là item có IsStockable.");
 
+    /// <summary>
+    ///     Stockable and recipe-free is not enough — a canned drink is both, and it is sold
+    ///     rather than cooked with. Only items under the NGUYEN_VAT_LIEU root are ingredients.
+    /// </summary>
+    public static readonly Error MaterialNotRawMaterial = Error.BadRequest(
+        "BomLine.MaterialNotRawMaterial",
+        "Nguyên liệu phải thuộc nhóm Nguyên vật liệu.");
+
     public static readonly Error MaterialAlreadyHasRecipe = Error.Conflict(
         "BomLine.MaterialAlreadyHasRecipe",
         "Nguyên liệu này đã là SellableItem của 1 BOM khác — không được dùng làm nguyên liệu.");
