@@ -135,6 +135,29 @@ caller's station, so a set spanning several stations is only ever partially visi
 standalone rows). The frontend renders it as-is and `deriveSetStatus` is gone.
 `GetKitchenOrderHistory` is unchanged — its board shows counts, not a status badge.
 
+## Nested commands crashed on a second transaction (2026-08-14)
+
+Approving a lock suggestion returned **500**: `The connection is already in a transaction and
+cannot participate in another transaction`.
+
+`TransactionPipelineBehavior` opens a transaction for every `IBaseCommand`, unconditionally.
+`ApproveLockSuggestion` is one, and inside its handler it dispatches `LockItemArea.Command` per
+approved dish (`ApproveLockSuggestion.cs:53`) — deliberately, so the lock always goes through the
+same domain command kitchen staff use manually, never a direct table write. That inner command
+reaches the behavior too and tries to begin a second transaction on the same connection.
+
+- The behavior now **joins an existing transaction** instead of opening its own: the outer command
+  owns the unit of work and its commit/rollback covers both. Same ownership rule the SQL side
+  expresses with `@@TRANCOUNT`.
+- Only one call site dispatches a nested command today, so every other command still finds
+  `CurrentTransaction == null` and behaves exactly as before.
+
+**Latent since the handler was written** — the feature had no UI, so nobody had ever pressed
+approve. Verified end to end after the fix: 200 with four `LOCKED` lines, suggestion moved to
+`APPROVED`, and four `item_area_locks` rows carrying the AI note. 680/680 tests pass.
+
+---
+
 ## Lock-suggestion reasons are written for cooks, not engineers (2026-08-14)
 
 The per-item `reason` shown on the KDS was leaking internal vocabulary — "Món khai vị dùng bò,
