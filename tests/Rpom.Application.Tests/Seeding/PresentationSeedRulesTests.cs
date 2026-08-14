@@ -1,12 +1,13 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Infrastructure.Database.Seeding.Presentation;
 
 namespace Rpom.Application.Tests.Seeding;
 
-public sealed class PresentationSeedRulesTests(PresentationPricingSeedFixture fixture)
-    : IClassFixture<PresentationPricingSeedFixture>
+public sealed class PresentationSeedRulesTests(PresentationInventorySeedFixture fixture)
+    : IClassFixture<PresentationInventorySeedFixture>
 {
     private readonly SeedTestHost _host = fixture;
 
@@ -209,5 +210,80 @@ public sealed class PresentationSeedRulesTests(PresentationPricingSeedFixture fi
             .Should().BeFalse();
         (await _host.Db.PriceVariants.AnyAsync(x => x.Code == "PV-VIP-UUDAI"))
             .Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Inventory_EveryRecipeItemHasACompleteActiveBom()
+    {
+        string[] recipeCodes = PresentationSeedCatalog.SellableItems
+            .Where(x => x.HasRecipe).Select(x => x.Code).ToArray();
+        var rows = await _host.Db.Items
+            .Where(x => recipeCodes.Contains(x.Code))
+            .Select(x => new
+            {
+                x.Code,
+                x.HasRecipe,
+                ActiveLines = _host.Db.BomLines.Count(y => y.SellableItemId == x.Id && y.IsActive)
+            })
+            .ToListAsync();
+
+        rows.Should().HaveCount(recipeCodes.Length);
+        rows.Should().OnlyContain(x => x.HasRecipe && x.ActiveLines > 0);
+        (await _host.Db.BomLines.CountAsync(x => x.IsActive))
+            .Should().Be(PresentationSeedCatalog.BomLines.Count);
+    }
+
+    [Fact]
+    public async Task Inventory_MaterialsAreStockableAndNeverRoutedToKitchen()
+    {
+        string[] materialCodes = PresentationSeedCatalog.Materials.Select(x => x.Code).ToArray();
+        var materials = await _host.Db.Items.Where(x => materialCodes.Contains(x.Code))
+            .Select(x => new { x.Code, x.IsStockable, x.HasRecipe, x.KitchenStationId })
+            .ToListAsync();
+
+        materials.Should().HaveCount(materialCodes.Length);
+        materials.Should().OnlyContain(x => x.IsStockable && !x.HasRecipe && x.KitchenStationId == null);
+    }
+
+    [Fact]
+    public async Task Inventory_St25IsAnIsolatedTenKilogramConversionProbe()
+    {
+        var rice = await _host.Db.Items.SingleAsync(x => x.Code == "NVL_GAO_ST25");
+        (await _host.Db.ItemStocks.SingleAsync(x => x.ItemId == rice.Id)).CurrentQty
+            .Should().Be(10m);
+        var conversion = await _host.Db.ItemUomConversions
+            .Include(x => x.Uom)
+            .SingleAsync(x => x.ItemId == rice.Id);
+        conversion.Uom.Code.Should().Be("g");
+        conversion.FactorToBase.Should().Be(0.001m);
+        (await _host.Db.BomLines.AnyAsync(x => x.MaterialItemId == rice.Id)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Inventory_DirectStockDrinksStartAtFortyEightUnits()
+    {
+        string[] codes = PresentationSeedCatalog.DirectStockItems.Select(x => x.ItemCode).ToArray();
+        var balances = await _host.Db.ItemStocks
+            .Where(x => codes.Contains(x.Item.Code))
+            .Select(x => new { x.Item.Code, x.CurrentQty })
+            .ToListAsync();
+
+        balances.Should().HaveCount(codes.Length);
+        balances.Should().OnlyContain(x => x.CurrentQty == 48m);
+    }
+
+    [Fact]
+    public async Task Inventory_RerunDoesNotDuplicateOpeningMovementsOrChangeBalances()
+    {
+        int movementCount = await _host.Db.StockMovements.CountAsync();
+        Dictionary<int, decimal> balances = await _host.Db.ItemStocks
+            .ToDictionaryAsync(x => x.ItemId, x => x.CurrentQty);
+
+        await _host.SeedPresentationInventoryAgainAsync();
+        _host.Db.ChangeTracker.Clear();
+
+        (await _host.Db.StockMovements.CountAsync()).Should().Be(movementCount);
+        (await _host.Db.ItemStocks.ToDictionaryAsync(x => x.ItemId, x => x.CurrentQty))
+            .Should().BeEquivalentTo(balances);
     }
 }
