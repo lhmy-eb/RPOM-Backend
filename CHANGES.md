@@ -135,6 +135,29 @@ caller's station, so a set spanning several stations is only ever partially visi
 standalone rows). The frontend renders it as-is and `deriveSetStatus` is gone.
 `GetKitchenOrderHistory` is unchanged — its board shows counts, not a status badge.
 
+## Lock-suggestion reasons are written for cooks, not engineers (2026-08-14)
+
+The per-item `reason` shown on the KDS was leaking internal vocabulary — "Món khai vị dùng bò,
+**valueDensity** cao và không thuộc **set/combo** nên khoá". The prompt only said `"reason": "1-2 câu
+tiếng Việt"`, so the model reused the terms the surrounding prompt taught it.
+
+- **Rule 5 added to the system prompt**: the per-item reason is shown to a cook on the kitchen
+  screen, so it must name dishes and ingredients rather than ids, must never use valueDensity /
+  itemId / materialId / knapsack / projectedGain / usableQty / shortfall / keep=, and must state the
+  trade-off in restaurant language. The aggregate `reasoning` is explicitly exempt — it stays
+  evidence-heavy because it backs the audit trail, not the screen.
+- After: *"Tạm dừng Nộm bò khô đu đủ để tiết kiệm thịt bò cho các món chính như Bún bò Huế, vừa đỡ
+  tốn bò mà không ảnh hưởng nhiều đến doanh thu chung."* Zero rows match the banned-term regex.
+
+**Also fixed a latent timeout.** `OverallTimeout` was 30s for the whole tool loop, and a real run
+took 24.8s across three round trips — so the slightly longer prompt tipped it into
+`TaskCanceledException`. The failure is quiet: the pipeline falls back to the bare OR plan and still
+publishes a suggestion, just with `LlmVerdict = null` and no item reasons. Raised to 90s; nothing
+waits on the Quartz path, and only the manual run-now endpoint has a caller. The regenerated run
+came back in 20.7s with verdict MODIFY.
+
+---
+
 ## BOM material picker was offering sellable goods (2026-08-14)
 
 The ingredient dropdown on the recipe screen listed every stockable item without a recipe. That is
