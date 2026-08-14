@@ -9,6 +9,7 @@ public static class PermissionGroups
 {
     public const string Common = "common";
     public const string MasterData = "master_data";
+    public const string Inventory = "inventory";
     public const string Pos = "pos";
     public const string Kds = "kds";
     public const string Cashier = "cashier";

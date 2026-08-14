@@ -54,6 +54,7 @@ public sealed class AccessSeeder(
         {
             (PermissionGroups.Common, "Common", 10),
             (PermissionGroups.MasterData, "Master Data", 20),
+            (PermissionGroups.Inventory, "Inventory", 25),
             (PermissionGroups.Pos, "POS Operations", 30),
             (PermissionGroups.Kds, "Kitchen Display", 40),
             (PermissionGroups.Cashier, "Cashier", 50),
@@ -98,6 +99,9 @@ public sealed class AccessSeeder(
 
             (Permissions.MasterDataView, "View master data", PermissionGroups.MasterData),
             (Permissions.MasterDataManage, "Create/edit/delete master data", PermissionGroups.MasterData),
+
+            (Permissions.InventoryView, "View stock and inventory movements", PermissionGroups.Inventory),
+            (Permissions.InventoryManage, "Create and adjust inventory movements", PermissionGroups.Inventory),
 
             (Permissions.TicketOpen, "Open ticket on table", PermissionGroups.Pos),
             (Permissions.TicketViewDetail, "View ticket detail", PermissionGroups.Pos),
@@ -273,7 +277,7 @@ public sealed class AccessSeeder(
 
             // NextERP — Future (uncomment khi window được build):
             // (Pages.NextErpFloorPlan, "Sơ đồ bàn", Modules.NextErp),
-            // (Pages.NextErpSchedule, "Lịch làm việc", Modules.NextErp),
+            (Pages.NextErpSchedule, "Lịch làm việc", Modules.NextErp),
             (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
             (Pages.NextErpReports, "Báo cáo & Phân tích", Modules.NextErp),
             (Pages.NextErpAi, "Trợ lý AI", Modules.NextErp),
