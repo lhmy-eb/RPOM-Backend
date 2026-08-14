@@ -35,7 +35,10 @@ public class SeedTestHost : IAsyncDisposable
     /// <summary>Read-only context for assertions. Separate from the seeders' scoped contexts.</summary>
     public ApplicationDbContext Db { get; private set; } = null!;
 
-    public async Task StartAsync(bool withDemo, bool withPresentationRestaurant = false)
+    public async Task StartAsync(
+        bool withDemo,
+        bool withPresentationRestaurant = false,
+        bool withPresentationMenu = false)
     {
         await _db.StartAsync();
         string cs = _db.GetConnectionString();
@@ -80,6 +83,7 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<DemoOperationsSeeder>();
         services.AddScoped<DemoInventorySeeder>();
         services.AddScoped<PresentationRestaurantSeeder>();
+        services.AddScoped<PresentationMenuSeeder>();
 
         _provider = services.BuildServiceProvider();
 
@@ -101,9 +105,14 @@ public class SeedTestHost : IAsyncDisposable
                 await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
             }
 
-            if (withPresentationRestaurant)
+            if (withPresentationRestaurant || withPresentationMenu)
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationRestaurantSeeder>().SeedAsync();
+            }
+
+            if (withPresentationMenu)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationMenuSeeder>().SeedAsync();
             }
         }
 
@@ -158,5 +167,11 @@ public sealed class DemoSeedFixture : SeedTestHost, IAsyncLifetime
 public sealed class PresentationRestaurantSeedFixture : SeedTestHost, IAsyncLifetime
 {
     public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationRestaurant: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationMenuSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationMenu: true);
     Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
 }
