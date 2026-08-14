@@ -11,4 +11,10 @@ public sealed class SeedOptions
 
     /// <summary>Seed demonstration data. Default false — opt in explicitly.</summary>
     public bool Demo { get; set; }
+
+    /// <summary>
+    ///     Seed the create-once restaurant baseline used by the production presentation environment.
+    ///     Default false — enable only for the first startup of a fresh demo database.
+    /// </summary>
+    public bool PresentationBaseline { get; set; }
 }

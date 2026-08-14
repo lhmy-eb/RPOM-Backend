@@ -6,6 +6,20 @@ namespace Rpom.Application.Tests.Seeding;
 public sealed class SeedExecutionPolicyTests
 {
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void PresentationBaseline_ReturnsExplicitDecision(bool enabled, bool expected)
+    {
+        SeedExecutionPolicy.ShouldRunPresentation(enabled).Should().Be(expected);
+    }
+
+    [Fact]
+    public void SeedOptions_PresentationBaseline_DefaultsToFalse()
+    {
+        new SeedOptions().PresentationBaseline.Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("Development", true, true)]
     [InlineData("Development", false, false)]
     [InlineData("Staging", true, true)]
