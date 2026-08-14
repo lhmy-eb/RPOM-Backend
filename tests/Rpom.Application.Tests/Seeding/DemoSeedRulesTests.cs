@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Access;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -428,6 +429,41 @@ public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<
             .CountAsync(sap => !_host.Db.Permissions.Any(p => p.Id == sap.PermissionId));
 
         orphaned.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task R9_DemoSeeder_DoesNotBackfillExistingBootstrapAccounts()
+    {
+        var expectedRoles = new Dictionary<string, string>
+        {
+            ["manager01"] = Roles.Manager,
+            ["manager02"] = Roles.Manager,
+            ["cashier01"] = Roles.Cashier,
+            ["cashier02"] = Roles.Cashier,
+            ["order01"] = Roles.OrderStaff,
+            ["order02"] = Roles.OrderStaff,
+            ["kitchen01"] = Roles.KitchenStaff,
+            ["kitchen02"] = Roles.KitchenStaff
+        };
+
+        foreach ((string username, string role) in expectedRoles)
+        {
+            int accountId = await _host.Db.StaffAccounts
+                .Where(x => x.Username == username)
+                .Select(x => x.Id)
+                .SingleAsync();
+            var permissions = await _host.Db.StaffAccountPermissions
+                .Where(x => x.StaffAccountId == accountId)
+                .Select(x => x.Permission.Code)
+                .ToListAsync();
+            var pages = await _host.Db.StaffAccountPageAccesses
+                .Where(x => x.StaffAccountId == accountId)
+                .Select(x => x.Page.Code)
+                .ToListAsync();
+
+            permissions.Should().BeEquivalentTo(RolePermissionDefaults.ForRole(role), username);
+            pages.Should().BeEquivalentTo(RolePageDefaults.ForRole(role), username);
+        }
     }
 
     // ── R11: operational history ──────────────────────────────────────────────

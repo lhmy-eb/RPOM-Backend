@@ -75,7 +75,7 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
 
 // Seed demo data — only when Seed:Demo=true.
 SeedOptions seedOptions = app.Services.GetRequiredService<IOptions<SeedOptions>>().Value;
-if (seedOptions.Demo)
+if (SeedExecutionPolicy.ShouldRunDemo(app.Environment.EnvironmentName, seedOptions.Demo))
 {
     DemoDataSeeder demoDataSeeder = app.Services.GetRequiredService<DemoDataSeeder>();
     await demoDataSeeder.SeedAsync();
