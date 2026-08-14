@@ -38,7 +38,8 @@ public class SeedTestHost : IAsyncDisposable
     public async Task StartAsync(
         bool withDemo,
         bool withPresentationRestaurant = false,
-        bool withPresentationMenu = false)
+        bool withPresentationMenu = false,
+        bool withPresentationPricing = false)
     {
         await _db.StartAsync();
         string cs = _db.GetConnectionString();
@@ -84,6 +85,7 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<DemoInventorySeeder>();
         services.AddScoped<PresentationRestaurantSeeder>();
         services.AddScoped<PresentationMenuSeeder>();
+        services.AddScoped<PresentationPricingSeeder>();
 
         _provider = services.BuildServiceProvider();
 
@@ -105,14 +107,19 @@ public class SeedTestHost : IAsyncDisposable
                 await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
             }
 
-            if (withPresentationRestaurant || withPresentationMenu)
+            if (withPresentationRestaurant || withPresentationMenu || withPresentationPricing)
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationRestaurantSeeder>().SeedAsync();
             }
 
-            if (withPresentationMenu)
+            if (withPresentationMenu || withPresentationPricing)
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationMenuSeeder>().SeedAsync();
+            }
+
+            if (withPresentationPricing)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationPricingSeeder>().SeedAsync();
             }
         }
 
@@ -173,5 +180,11 @@ public sealed class PresentationRestaurantSeedFixture : SeedTestHost, IAsyncLife
 public sealed class PresentationMenuSeedFixture : SeedTestHost, IAsyncLifetime
 {
     public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationMenu: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationPricingSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationPricing: true);
     Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
 }

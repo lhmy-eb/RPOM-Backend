@@ -5,8 +5,8 @@ using Rpom.Infrastructure.Database.Seeding.Presentation;
 
 namespace Rpom.Application.Tests.Seeding;
 
-public sealed class PresentationSeedRulesTests(PresentationMenuSeedFixture fixture)
-    : IClassFixture<PresentationMenuSeedFixture>
+public sealed class PresentationSeedRulesTests(PresentationPricingSeedFixture fixture)
+    : IClassFixture<PresentationPricingSeedFixture>
 {
     private readonly SeedTestHost _host = fixture;
 
@@ -168,5 +168,46 @@ public sealed class PresentationSeedRulesTests(PresentationMenuSeedFixture fixtu
 
         _host.Db.Items.Remove(probe);
         await _host.Db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Pricing_HasOneDefaultVariantAndEverySellableItemPriced()
+    {
+        var table = await _host.Db.PriceTables.Include(x => x.PriceVariants)
+            .SingleAsync(x => x.Code == "PT-NIEM-YET");
+        table.PriceVariants.Select(x => x.Code).Should().Equal("PV-NIEM-YET");
+
+        int variantId = table.PriceVariants.Single().Id;
+        (await _host.Db.PriceEntries.CountAsync(x => x.PriceVariantId == variantId))
+            .Should().Be(57);
+
+        var salePrices = await _host.Db.PriceEntries
+            .Include(x => x.Item)
+            .Where(x => x.PriceVariantId == variantId
+                        && (x.Item.Code == "MC_PHO_057" || x.Item.Code == "KV_CHIEN_013"))
+            .ToDictionaryAsync(x => x.Item.Code, x => x.Price);
+        (salePrices["MC_PHO_057"] * 3m + salePrices["KV_CHIEN_013"])
+            .Should().Be(306_000m);
+    }
+
+    [Fact]
+    public async Task Discounts_HaveOnlyTheApprovedAutomaticPolicies()
+    {
+        var policies = await _host.Db.DiscountPolicies
+            .Include(x => x.Conditions)
+            .OrderBy(x => x.Code)
+            .ToListAsync();
+
+        policies.Select(x => (x.Code, x.IsAutoApply)).Should().Equal(
+            ("GIAM10", true),
+            ("GIAM100", true));
+        policies.Single(x => x.Code == "GIAM10").Conditions
+            .Select(x => (x.ThresholdAmount, x.ApplyType, x.DiscountValue))
+            .Should().BeEquivalentTo(
+                [(200_000m, "PERCENT", 10m), (500_000m, "PERCENT", 15m)]);
+        (await _host.Db.DiscountPolicies.AnyAsync(x => x.Code == "UUDAI_VIP5"))
+            .Should().BeFalse();
+        (await _host.Db.PriceVariants.AnyAsync(x => x.Code == "PV-VIP-UUDAI"))
+            .Should().BeFalse();
     }
 }
