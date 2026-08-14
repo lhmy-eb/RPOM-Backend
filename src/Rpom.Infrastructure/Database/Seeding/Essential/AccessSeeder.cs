@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Rpom.Application.Abstraction.Authentication;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Access;
 using Rpom.Domain.Access;
@@ -11,26 +9,18 @@ namespace Rpom.Infrastructure.Database.Seeding.Essential;
 
 /// <summary>
 ///     Idempotent seeder for Area A (Access). Run once on app startup.
-///     Seeds:
-///     1. 8 PermissionGroups (UI grouping)
-///     2. ~33 Permissions (from <see cref="Permissions" /> catalog)
-///     3. 6 system Roles (labels only)
-///     4. 1 bootstrap Owner StaffAccount (creds from <see cref="BootstrapOptions" />)
-///     5. Grants ALL permissions to the bootstrap Owner
-///     6. 1 Print Service StaffAccount holding exactly the print:service_access permission
+///     Seeds only the access catalogs: permission groups, permissions, modules,
+///     pages, and the six system role labels. Account creation belongs to focused
+///     bootstrap seeders and is intentionally not synchronized here.
 /// </summary>
 public sealed class AccessSeeder(
     IServiceScopeFactory serviceScopeFactory,
-    IOptions<BootstrapOptions> bootstrapOptions,
     ILogger<AccessSeeder> logger)
 {
-    private readonly BootstrapOptions _bootstrap = bootstrapOptions.Value;
-
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
         using IServiceScope scope = serviceScopeFactory.CreateScope();
         ApplicationDbContext db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        IPasswordHasher passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
         IDateTimeProvider clock = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>();
 
         await SeedPermissionGroupsAsync(db, cancellationToken);
@@ -38,9 +28,6 @@ public sealed class AccessSeeder(
         await SeedModulesAsync(db, cancellationToken);
         await SeedPagesAsync(db, cancellationToken);
         await SeedRolesAsync(db, clock, cancellationToken);
-        await SeedBootstrapOwnerAsync(db, passwordHasher, clock, cancellationToken);
-        await SeedPrintServiceAccountAsync(db, passwordHasher, clock, cancellationToken);
-        await BackfillRushPermissionAsync(db, clock, cancellationToken);
 
         logger.LogInformation("AccessSeeder finished.");
     }
@@ -275,8 +262,8 @@ public sealed class AccessSeeder(
             (Pages.NextErpShifts, "Danh sách ca", Modules.NextErp),
             (Pages.NextErpCancellationReasons, "Lý do huỷ/trả", Modules.NextErp),
 
-            // NextERP — Future (uncomment khi window được build):
-            // (Pages.NextErpFloorPlan, "Sơ đồ bàn", Modules.NextErp),
+            // NextERP — quản trị và báo cáo
+            (Pages.NextErpFloorPlan, "Sơ đồ bàn", Modules.NextErp),
             (Pages.NextErpSchedule, "Lịch làm việc", Modules.NextErp),
             (Pages.NextErpConfig, "Cấu hình nhà hàng", Modules.NextErp),
             (Pages.NextErpReports, "Báo cáo & Phân tích", Modules.NextErp),
@@ -361,267 +348,4 @@ public sealed class AccessSeeder(
         await db.SaveChangesAsync(ct);
     }
 
-    // ----- Step 4: Bootstrap Owner account + grant all permissions -----------
-
-    private async Task SeedBootstrapOwnerAsync(
-        ApplicationDbContext db,
-        IPasswordHasher passwordHasher,
-        IDateTimeProvider clock,
-        CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(_bootstrap.OwnerPassword))
-        {
-            logger.LogWarning(
-                "Bootstrap.OwnerPassword is empty — skipping bootstrap Owner seed. "
-                + "Set the Bootstrap section in appsettings.json to enable.");
-            return;
-        }
-
-        StaffAccount? owner = await db.StaffAccounts
-            .FirstOrDefaultAsync(x => x.Username == _bootstrap.OwnerUsername, ct);
-
-        if (owner is not null)
-        {
-            // Sync: ensure existing bootstrap Owner has every permission newly added
-            // to the catalog (e.g. when devs add a new permission code between releases).
-            await SyncOwnerPermissionsAsync(db, owner.Id, clock.UtcNow, ct);
-            await SyncOwnerPageAccessAsync(db, owner.Id, clock.UtcNow, ct);
-            return;
-        }
-
-        Role ownerRole = await db.Roles
-                             .FirstOrDefaultAsync(x => x.Code == Roles.Owner, ct)
-                         ?? throw new InvalidOperationException("OWNER role not seeded — seed order broken.");
-
-        DateTime now = clock.UtcNow;
-        owner = new StaffAccount
-        {
-            Username = _bootstrap.OwnerUsername,
-            PasswordHash = passwordHasher.Hash(_bootstrap.OwnerPassword),
-            FullName = _bootstrap.OwnerFullName,
-            Email = _bootstrap.OwnerEmail,
-            Phone = _bootstrap.OwnerPhone,
-            RoleId = ownerRole.Id,
-            IsActive = true,
-            IsLocked = false,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-
-        db.StaffAccounts.Add(owner);
-        await db.SaveChangesAsync(ct); // need owner.Id
-
-        // Grant every permission to bootstrap Owner.
-        List<int> allPermissionIds = await db.Permissions.Select(x => x.Id).ToListAsync(ct);
-        foreach (int pid in allPermissionIds)
-        {
-            db.StaffAccountPermissions.Add(new StaffAccountPermission
-            {
-                StaffAccountId = owner.Id,
-                PermissionId = pid,
-                CreatedAt = now
-            });
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        // Grant every page to bootstrap Owner (full navigation access).
-        List<int> allPageIds = await db.Pages.Select(x => x.Id).ToListAsync(ct);
-        foreach (int pageId in allPageIds)
-        {
-            db.StaffAccountPageAccesses.Add(new StaffAccountPageAccess
-            {
-                StaffAccountId = owner.Id,
-                PageId = pageId,
-                CreatedAt = now
-            });
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        logger.LogInformation(
-            "Bootstrap Owner created: username='{Username}', granted {Count} permissions. "
-            + "→ Login with provided password, then change it ASAP.",
-            _bootstrap.OwnerUsername, allPermissionIds.Count);
-    }
-
-    // ----- Step 5: Print Service account (single permission) ------------------
-
-    private async Task SeedPrintServiceAccountAsync(
-        ApplicationDbContext db,
-        IPasswordHasher passwordHasher,
-        IDateTimeProvider clock,
-        CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(_bootstrap.PrintServicePassword))
-        {
-            logger.LogWarning(
-                "Bootstrap.PrintServicePassword is empty — skipping Print Service account seed.");
-            return;
-        }
-
-        bool exists = await db.StaffAccounts
-            .AnyAsync(x => x.Username == _bootstrap.PrintServiceUsername, ct);
-        if (exists)
-        {
-            return;
-        }
-
-        Role adminRole = await db.Roles
-                             .FirstOrDefaultAsync(x => x.Code == Roles.AdminVendor, ct)
-                         ?? throw new InvalidOperationException(
-                             "ADMIN_VENDOR role not seeded — seed order broken.");
-
-        int permissionId = await db.Permissions
-            .Where(p => p.Code == Permissions.PrintServiceAccess)
-            .Select(p => p.Id)
-            .FirstOrDefaultAsync(ct);
-        if (permissionId == 0)
-        {
-            throw new InvalidOperationException(
-                "print:service_access permission not seeded — seed order broken.");
-        }
-
-        DateTime now = clock.UtcNow;
-        var account = new StaffAccount
-        {
-            Username = _bootstrap.PrintServiceUsername,
-            PasswordHash = passwordHasher.Hash(_bootstrap.PrintServicePassword),
-            FullName = "Print Service",
-            RoleId = adminRole.Id,
-            IsActive = true,
-            IsLocked = false,
-            CreatedAt = now,
-            UpdatedAt = now
-        };
-        db.StaffAccounts.Add(account);
-        await db.SaveChangesAsync(ct);
-
-        // Exactly one permission — this account must never reach anything else.
-        db.StaffAccountPermissions.Add(new StaffAccountPermission
-        {
-            StaffAccountId = account.Id,
-            PermissionId = permissionId,
-            CreatedAt = now
-        });
-        await db.SaveChangesAsync(ct);
-
-        logger.LogInformation("Seeded Print Service account '{Username}'.",
-            _bootstrap.PrintServiceUsername);
-    }
-
-    /// <summary>
-    ///     One-off backfill: everyone who could rush a dish before it had its own permission
-    ///     keeps being able to.
-    ///
-    ///     <para>
-    ///     The rush endpoint used to run on <c>order:send_kitchen</c> because no rush permission
-    ///     existed. Moving it to <c>order_item:rush</c> would silently take the button away from
-    ///     every existing account — only the bootstrap Owner picks up new catalogue entries
-    ///     automatically (<see cref="SyncOwnerPermissionsAsync"/>); everyone else is granted by
-    ///     hand or by re-applying a role default, and nobody would know to do that.
-    ///     </para>
-    ///
-    ///     <para>Idempotent: grants only where the row is missing, so restarts are free. It does
-    ///     not revoke, so an admin who deliberately removes the rush permission keeps it removed
-    ///     unless they also still hold send_kitchen — acceptable for a one-time catch-up.</para>
-    /// </summary>
-    private static async Task BackfillRushPermissionAsync(
-        ApplicationDbContext db, IDateTimeProvider clock, CancellationToken ct)
-    {
-        int rushId = await db.Permissions
-            .Where(p => p.Code == Permissions.OrderItemRush)
-            .Select(p => p.Id)
-            .FirstOrDefaultAsync(ct);
-        int sendKitchenId = await db.Permissions
-            .Where(p => p.Code == Permissions.OrderSendKitchen)
-            .Select(p => p.Id)
-            .FirstOrDefaultAsync(ct);
-        if (rushId == 0 || sendKitchenId == 0) return;
-
-        List<int> needsRush = await db.StaffAccountPermissions
-            .Where(x => x.PermissionId == sendKitchenId)
-            .Where(x => !db.StaffAccountPermissions
-                .Any(r => r.StaffAccountId == x.StaffAccountId && r.PermissionId == rushId))
-            .Select(x => x.StaffAccountId)
-            .Distinct()
-            .ToListAsync(ct);
-        if (needsRush.Count == 0) return;
-
-        DateTime now = clock.UtcNow;
-        foreach (int staffId in needsRush)
-        {
-            db.StaffAccountPermissions.Add(new StaffAccountPermission
-            {
-                StaffAccountId = staffId,
-                PermissionId = rushId,
-                CreatedAt = now
-            });
-        }
-
-        await db.SaveChangesAsync(ct);
-    }
-
-    /// <summary>
-    ///     Idempotent permission sync — grants every Permission row that the
-    ///     bootstrap Owner doesn't already have. Used on app restart to pick up
-    ///     newly added permissions in the catalog.
-    /// </summary>
-    private static async Task SyncOwnerPermissionsAsync(
-        ApplicationDbContext db, int ownerId, DateTime now, CancellationToken ct)
-    {
-        List<int> allPermissionIds = await db.Permissions.Select(x => x.Id).ToListAsync(ct);
-        var grantedIds = (await db.StaffAccountPermissions
-            .Where(x => x.StaffAccountId == ownerId)
-            .Select(x => x.PermissionId)
-            .ToListAsync(ct)).ToHashSet();
-
-        foreach (int pid in allPermissionIds)
-        {
-            if (grantedIds.Contains(pid))
-            {
-                continue;
-            }
-
-            db.StaffAccountPermissions.Add(new StaffAccountPermission
-            {
-                StaffAccountId = ownerId,
-                PermissionId = pid,
-                CreatedAt = now
-            });
-        }
-
-        await db.SaveChangesAsync(ct);
-    }
-
-    /// <summary>
-    ///     Idempotent page-access sync — grants every Page row that the bootstrap
-    ///     Owner doesn't already have. Used on app restart to pick up newly added pages.
-    /// </summary>
-    private static async Task SyncOwnerPageAccessAsync(
-        ApplicationDbContext db, int ownerId, DateTime now, CancellationToken ct)
-    {
-        List<int> allPageIds = await db.Pages.Select(x => x.Id).ToListAsync(ct);
-        var grantedIds = (await db.StaffAccountPageAccesses
-            .Where(x => x.StaffAccountId == ownerId)
-            .Select(x => x.PageId)
-            .ToListAsync(ct)).ToHashSet();
-
-        foreach (int pageId in allPageIds)
-        {
-            if (grantedIds.Contains(pageId))
-            {
-                continue;
-            }
-
-            db.StaffAccountPageAccesses.Add(new StaffAccountPageAccess
-            {
-                StaffAccountId = ownerId,
-                PageId = pageId,
-                CreatedAt = now
-            });
-        }
-
-        await db.SaveChangesAsync(ct);
-    }
 }

@@ -14,6 +14,20 @@ public sealed class EssentialSeedRulesTests(EssentialSeedFixture fixture) : ICla
 {
     private readonly SeedTestHost _host = fixture;
 
+    private static readonly BootstrapUser[] HumanRoster =
+    [
+        new("owner", "Chủ nhà hàng", Roles.Owner),
+        new("admin", "Quản trị hệ thống", Roles.AdminVendor),
+        new("manager01", "Nguyễn Minh Quân", Roles.Manager),
+        new("manager02", "Trần Thu Hà", Roles.Manager),
+        new("cashier01", "Lê Thảo Nguyên", Roles.Cashier),
+        new("cashier02", "Phạm Ngọc Mai", Roles.Cashier),
+        new("order01", "Nguyễn Hoàng Nam", Roles.OrderStaff),
+        new("order02", "Trần Khánh Linh", Roles.OrderStaff),
+        new("kitchen01", "Võ Đức Anh", Roles.KitchenStaff),
+        new("kitchen02", "Đặng Minh Khoa", Roles.KitchenStaff)
+    ];
+
     // ── Access catalog ────────────────────────────────────────────────────────
 
     [Fact] // R9 — a duplicate code crashes seeding on the unique index; this shipped once
@@ -67,30 +81,72 @@ public sealed class EssentialSeedRulesTests(EssentialSeedFixture fixture) : ICla
     }
 
     [Fact] // without a usable Owner nobody can configure anything
-    public async Task BootstrapOwner_ExistsAndCanAuthenticate()
+    public async Task BootstrapRoster_HasExactUsersRolesNamesAndPassword()
     {
-        var owner = await _host.Db.StaffAccounts
-            .Where(s => s.Username == "owner")
-            .Select(s => new { s.PasswordHash, s.IsActive, s.IsLocked, RoleCode = s.Role.Code })
-            .FirstOrDefaultAsync();
+        string[] usernames = HumanRoster.Select(x => x.Username).ToArray();
+        var actual = await _host.Db.StaffAccounts
+            .Where(s => usernames.Contains(s.Username))
+            .Select(s => new
+            {
+                s.Username,
+                s.FullName,
+                Role = s.Role.Code,
+                s.PasswordHash,
+                s.IsActive,
+                s.IsLocked
+            })
+            .ToListAsync();
 
-        owner.Should().NotBeNull();
-        owner!.IsActive.Should().BeTrue();
-        owner.IsLocked.Should().BeFalse();
-        owner.RoleCode.Should().Be(Roles.Owner);
-        BCrypt.Net.BCrypt.Verify("Bootstrap!123", owner.PasswordHash).Should().BeTrue();
+        actual.Should().HaveCount(HumanRoster.Length);
+        foreach (BootstrapUser expected in HumanRoster)
+        {
+            var row = actual.Should().ContainSingle(x => x.Username == expected.Username).Subject;
+            row.FullName.Should().Be(expected.FullName);
+            row.Role.Should().Be(expected.Role);
+            row.IsActive.Should().BeTrue();
+            row.IsLocked.Should().BeFalse();
+            BCrypt.Net.BCrypt.Verify("123", row.PasswordHash).Should().BeTrue(expected.Username);
+        }
     }
 
-    [Fact] // the Owner must be able to reach every screen and action
-    public async Task BootstrapOwner_HoldsEveryPermission()
+    [Fact]
+    public async Task BootstrapRoster_HasExactlyTheCanonicalRoleGrants()
     {
-        int ownerId = await _host.Db.StaffAccounts
-            .Where(s => s.Username == "owner").Select(s => s.Id).FirstAsync();
+        foreach (BootstrapUser expected in HumanRoster)
+        {
+            int staffId = await _host.Db.StaffAccounts
+                .Where(x => x.Username == expected.Username)
+                .Select(x => x.Id)
+                .SingleAsync();
+            var permissions = await _host.Db.StaffAccountPermissions
+                .Where(x => x.StaffAccountId == staffId)
+                .Select(x => x.Permission.Code)
+                .ToListAsync();
+            var pages = await _host.Db.StaffAccountPageAccesses
+                .Where(x => x.StaffAccountId == staffId)
+                .Select(x => x.Page.Code)
+                .ToListAsync();
 
-        int total = await _host.Db.Permissions.CountAsync();
-        int granted = await _host.Db.StaffAccountPermissions.CountAsync(p => p.StaffAccountId == ownerId);
+            permissions.Should().BeEquivalentTo(RolePermissionDefaults.ForRole(expected.Role), expected.Username);
+            pages.Should().BeEquivalentTo(RolePageDefaults.ForRole(expected.Role), expected.Username);
+        }
+    }
 
-        granted.Should().Be(total);
+    [Fact]
+    public async Task PrintService_HasOnlyServicePermissionAndNoPages()
+    {
+        int serviceId = await _host.Db.StaffAccounts
+            .Where(x => x.Username == "print-service")
+            .Select(x => x.Id)
+            .SingleAsync();
+
+        var permissions = await _host.Db.StaffAccountPermissions
+            .Where(x => x.StaffAccountId == serviceId)
+            .Select(x => x.Permission.Code)
+            .ToListAsync();
+        permissions.Should().Equal(Permissions.PrintServiceAccess);
+        (await _host.Db.StaffAccountPageAccesses.CountAsync(x => x.StaffAccountId == serviceId))
+            .Should().Be(0);
     }
 
     // ── System lookups ────────────────────────────────────────────────────────
@@ -176,8 +232,40 @@ public sealed class EssentialSeedRulesTests(EssentialSeedFixture fixture) : ICla
         (await _host.Db.Areas.CountAsync()).Should().Be(0);
         (await _host.Db.Categories.CountAsync()).Should().Be(0);
 
-        // Only the bootstrap Owner — the 38-account demo roster must not appear.
-        (await _host.Db.StaffAccounts.CountAsync()).Should().Be(1);
+        // Ten fixed human accounts plus the isolated Print Service account.
+        (await _host.Db.StaffAccounts.CountAsync()).Should().Be(11);
+    }
+
+    [Fact]
+    public async Task ExistingBootstrapUsername_IsATotalNoOpOnRerun()
+    {
+        await using var host = new SeedTestHost();
+        await host.StartAsync(withDemo: false);
+
+        var manager = await host.Db.StaffAccounts.SingleAsync(x => x.Username == "manager01");
+        int inventoryViewId = await host.Db.Permissions
+            .Where(x => x.Code == Permissions.InventoryView)
+            .Select(x => x.Id)
+            .SingleAsync();
+        var grant = await host.Db.StaffAccountPermissions.SingleAsync(x =>
+            x.StaffAccountId == manager.Id && x.PermissionId == inventoryViewId);
+        host.Db.StaffAccountPermissions.Remove(grant);
+        manager.FullName = "Tên đã sửa thủ công";
+        manager.PasswordHash = BCrypt.Net.BCrypt.HashPassword("changed");
+        int cashierRoleId = await host.Db.Roles
+            .Where(x => x.Code == Roles.Cashier).Select(x => x.Id).SingleAsync();
+        manager.RoleId = cashierRoleId;
+        await host.Db.SaveChangesAsync();
+
+        await host.SeedAgainAsync(withDemo: false);
+        host.Db.ChangeTracker.Clear();
+
+        var after = await host.Db.StaffAccounts.SingleAsync(x => x.Username == "manager01");
+        after.FullName.Should().Be("Tên đã sửa thủ công");
+        BCrypt.Net.BCrypt.Verify("changed", after.PasswordHash).Should().BeTrue();
+        after.RoleId.Should().Be(cashierRoleId);
+        (await host.Db.StaffAccountPermissions.AnyAsync(x =>
+            x.StaffAccountId == after.Id && x.PermissionId == inventoryViewId)).Should().BeFalse();
     }
 
     [Fact] // R12 — running the seeders again must not duplicate anything
@@ -187,6 +275,8 @@ public sealed class EssentialSeedRulesTests(EssentialSeedFixture fixture) : ICla
         int pages = await _host.Db.Pages.CountAsync();
         int methods = await _host.Db.PaymentMethods.CountAsync();
         int staff = await _host.Db.StaffAccounts.CountAsync();
+        int staffPermissions = await _host.Db.StaffAccountPermissions.CountAsync();
+        int staffPages = await _host.Db.StaffAccountPageAccesses.CountAsync();
         int rounding = await _host.Db.RoundingConfigs.CountAsync();
 
         await _host.SeedAgainAsync(withDemo: false);
@@ -195,6 +285,10 @@ public sealed class EssentialSeedRulesTests(EssentialSeedFixture fixture) : ICla
         (await _host.Db.Pages.CountAsync()).Should().Be(pages);
         (await _host.Db.PaymentMethods.CountAsync()).Should().Be(methods);
         (await _host.Db.StaffAccounts.CountAsync()).Should().Be(staff);
+        (await _host.Db.StaffAccountPermissions.CountAsync()).Should().Be(staffPermissions);
+        (await _host.Db.StaffAccountPageAccesses.CountAsync()).Should().Be(staffPages);
         (await _host.Db.RoundingConfigs.CountAsync()).Should().Be(rounding);
     }
+
+    private sealed record BootstrapUser(string Username, string FullName, string Role);
 }

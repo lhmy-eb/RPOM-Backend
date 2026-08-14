@@ -47,16 +47,13 @@ public class SeedTestHost : IAsyncDisposable
                 .UseVector())
             .UseSnakeCaseNamingConvention());
 
-        // The bootstrap Owner is only seeded when a password is supplied (AccessSeeder skips it
-        // otherwise), so give it one — several rules assert that account exists.
         services.Configure<BootstrapOptions>(o =>
         {
-            o.OwnerUsername = "owner";
-            o.OwnerPassword = "Bootstrap!123";
-            o.OwnerFullName = "Bootstrap Owner";
+            o.PrintServiceUsername = "print-service";
+            o.PrintServicePassword = "PrintSvc!123";
         });
 
-        // AccessSeeder hashes the bootstrap Owner's password through this.
+        // Bootstrap human and service accounts hash their passwords through this.
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IDateTimeProvider, Rpom.Infrastructure.Clock.DateTimeProvider>();
 
@@ -68,6 +65,8 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<IStockMovementService, StockMovementService>();
 
         services.AddScoped<AccessSeeder>();
+        services.AddScoped<BootstrapStaffSeeder>();
+        services.AddScoped<PrintServiceAccountSeeder>();
         services.AddScoped<SystemLookupSeeder>();
         services.AddScoped<ConfigValueSeeder>();
         services.AddScoped<RoundingConfigSeeder>();
@@ -89,6 +88,8 @@ public class SeedTestHost : IAsyncDisposable
 
             // ESSENTIAL — mirrors Program.cs order.
             await scope.ServiceProvider.GetRequiredService<AccessSeeder>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<BootstrapStaffSeeder>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<PrintServiceAccountSeeder>().SeedAsync();
             await scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>().SeedAsync();
             await scope.ServiceProvider.GetRequiredService<ConfigValueSeeder>().SeedAsync();
             await scope.ServiceProvider.GetRequiredService<RoundingConfigSeeder>().SeedAsync();
@@ -113,6 +114,8 @@ public class SeedTestHost : IAsyncDisposable
     {
         await using var scope = _provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AccessSeeder>().SeedAsync();
+        await scope.ServiceProvider.GetRequiredService<BootstrapStaffSeeder>().SeedAsync();
+        await scope.ServiceProvider.GetRequiredService<PrintServiceAccountSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<ConfigValueSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<RoundingConfigSeeder>().SeedAsync();

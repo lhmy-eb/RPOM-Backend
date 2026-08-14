@@ -105,6 +105,8 @@ public static class DependencyInjection
 
         // Essential — always seeded
         services.AddSingleton<AccessSeeder>();
+        services.AddSingleton<BootstrapStaffSeeder>();
+        services.AddSingleton<PrintServiceAccountSeeder>();
         services.AddSingleton<SystemLookupSeeder>();
         services.AddSingleton<ConfigValueSeeder>();
         services.AddSingleton<RoundingConfigSeeder>();

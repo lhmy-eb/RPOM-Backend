@@ -55,6 +55,14 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
     AccessSeeder accessSeeder = scope.ServiceProvider.GetRequiredService<AccessSeeder>();
     await accessSeeder.SeedAsync();
 
+    BootstrapStaffSeeder bootstrapStaffSeeder =
+        scope.ServiceProvider.GetRequiredService<BootstrapStaffSeeder>();
+    await bootstrapStaffSeeder.SeedAsync();
+
+    PrintServiceAccountSeeder printServiceAccountSeeder =
+        scope.ServiceProvider.GetRequiredService<PrintServiceAccountSeeder>();
+    await printServiceAccountSeeder.SeedAsync();
+
     SystemLookupSeeder systemLookupSeeder = scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>();
     await systemLookupSeeder.SeedAsync();
 
