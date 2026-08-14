@@ -1,9 +1,7 @@
--- ATC demo seed — NON-DESTRUCTIVE. Safe to run anytime, idempotent.
---   Part 1: backfill PrepMinutes per main-category leaf, ONLY where currently NULL
---           (never overwrites a hand-set value). Deterministic spread within range.
---   Part 2: synthetic cook-time history (start_cook_at/ready_at) for EVERY kitchen-routed
---           dish, ~7 samples each, so the estimator's median branch is active menu-wide.
---           Durations centre on each item's PrepMinutes with ±30% noise → median ≈ PrepMinutes.
+-- ATC demo seed — re-runnable and deterministic.
+--   Part 0: validate the exact curated Bếp Nóng contract and immutable context.
+--   Part 1: set the exact PrepMinutes used by the curated Bếp Nóng scenario.
+--   Part 2: synthetic cook-time history for the nine curated dishes, seven samples each.
 --           Rows marked notes='__ATC_SEED__' for idempotency + cleanup.
 --
 -- Run:   docker compose exec -T postgres psql -U postgres -d rpom < scripts/atc_demo_seed.sql
@@ -12,31 +10,87 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
--- ---------- Part 1: PrepMinutes backfill ----------
-WITH ranges(cat_id, lo, hi) AS (VALUES
-  (24,1,2),(25,1,2),(26,3,5),(27,3,6),(21,3,6),(22,3,6),(6,4,7),
-  (4,5,9),(9,6,10),(19,7,12),(10,7,11),(8,8,13),(15,10,16),(5,10,16),
-  (13,12,20),(17,12,18),(16,15,25),(12,20,30)
+-- ---------- Part 0: exact curated-item preflight ----------
+DO $$
+BEGIN
+  IF (
+    SELECT count(*)
+    FROM (VALUES
+      ( 5, 'KV_GOI_005', 'Nộm sứa hoa chuối'),
+      (10, 'KV_GOI_010', 'Gỏi tôm càng'),
+      (12, 'KV_GOI_012', 'Gỏi gà xé phay'),
+      (42, 'MC_COM_042', 'Cơm gà Hải Nam'),
+      (60, 'MC_PHO_060', 'Phở gà'),
+      (62, 'MC_PHO_062', 'Bún bò Huế'),
+      (76, 'MC_MI_076', 'Mì xào hải sản'),
+      (89, 'LN_LAU_089', 'Lẩu hải sản'),
+      (91, 'LN_LAU_091', 'Lẩu riêu cua bắp bò')
+    ) AS e(item_id, item_code, item_name)
+    JOIN items i ON i.id = e.item_id
+                AND i.code = e.item_code
+                AND i.name = e.item_name
+    JOIN kitchen_stations ks ON ks.id = i.kitchen_station_id
+                            AND ks.code = 'BN'
+                            AND ks.is_active
+  ) <> 9 THEN
+    RAISE EXCEPTION 'ATC seed requires the exact nine curated items at active station BN';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM order_items WHERE notes IS DISTINCT FROM '__ATC_SEED__'
+  ) THEN
+    RAISE EXCEPTION 'ATC seed requires one existing order_item as immutable order/ticket/UOM context';
+  END IF;
+END $$;
+
+-- ---------- Part 1: exact scenario PrepMinutes ----------
+WITH expected(item_id, item_code, item_name, prep_minutes) AS (VALUES
+  ( 5, 'KV_GOI_005', 'Nộm sứa hoa chuối',     5),
+  (10, 'KV_GOI_010', 'Gỏi tôm càng',           5),
+  (12, 'KV_GOI_012', 'Gỏi gà xé phay',         5),
+  (42, 'MC_COM_042', 'Cơm gà Hải Nam',        15),
+  (60, 'MC_PHO_060', 'Phở gà',                12),
+  (62, 'MC_PHO_062', 'Bún bò Huế',            12),
+  (76, 'MC_MI_076', 'Mì xào hải sản',         10),
+  (89, 'LN_LAU_089', 'Lẩu hải sản',           25),
+  (91, 'LN_LAU_091', 'Lẩu riêu cua bắp bò',  25)
 )
 UPDATE items i
-SET prep_minutes = r.lo + ((i.id::bigint * 2654435761) % (r.hi - r.lo + 1))::int,
+SET prep_minutes = e.prep_minutes,
     updated_at = now()
-FROM item_categories ic
-JOIN ranges r ON r.cat_id = ic.category_id
-WHERE ic.item_id = i.id AND ic.is_main = true
-  AND i.prep_minutes IS NULL;
+FROM expected e
+WHERE i.id = e.item_id
+  AND i.code = e.item_code
+  AND i.name = e.item_name
+  AND i.prep_minutes IS DISTINCT FROM e.prep_minutes;
 
--- ---------- Part 2: synthetic cook-time history (menu-wide) ----------
+-- ---------- Part 2: synthetic cook-time history (curated only) ----------
 DELETE FROM order_items WHERE notes = '__ATC_SEED__';
 
 WITH tmpl AS (
   SELECT order_id, ticket_id, uom_id, uom_code, uom_name, unit_price
   FROM order_items WHERE notes IS DISTINCT FROM '__ATC_SEED__' ORDER BY id LIMIT 1
 ),
-targets AS (   -- every kitchen-routed dish that has a prep budget
+targets AS (
   SELECT i.id, i.code, i.name, i.kitchen_station_id, i.prep_minutes
-  FROM items i
-  WHERE i.kitchen_station_id IS NOT NULL AND i.prep_minutes IS NOT NULL
+  FROM (VALUES
+    (5),(10),(12),(42),(60),(62),(76),(89),(91)
+  ) AS e(item_id)
+  JOIN items i ON i.id = e.item_id
+  JOIN kitchen_stations ks ON ks.id = i.kitchen_station_id AND ks.code = 'BN'
+),
+exact_history(item_id, d1_to_d7) AS (
+  -- Array index 1 is D-1 (yesterday); index 7 is D-7.
+  VALUES
+    ( 5, ARRAY[ 7, 6, 6, 5, 5, 5, 4]::int[]),
+    (10, ARRAY[ 6, 6, 5, 5, 5, 4, 4]::int[]),
+    (12, ARRAY[ 9, 8, 7, 7, 7, 6, 6]::int[]),
+    (42, ARRAY[10, 9, 8, 8, 8, 7, 7]::int[]),
+    (60, ARRAY[ 8, 7, 6, 6, 6, 5, 5]::int[]),
+    (62, ARRAY[ 9, 9, 8, 8, 8, 7, 7]::int[]),
+    (76, ARRAY[10, 9, 8, 8, 8, 7, 6]::int[]),
+    (89, ARRAY[34,32,31,30,29,28,27]::int[]),
+    (91, ARRAY[32,30,29,28,27,26,25]::int[])
 )
 INSERT INTO order_items (
   order_id, ticket_id, item_id, item_code, item_name, uom_id, uom_code, uom_name,
@@ -47,19 +101,30 @@ SELECT
   t.unit_price, tg.kitchen_station_id, 'DONE', 1, '__ATC_SEED__',
   now() - (g || ' days')::interval - interval '10 min',
   now() - (g || ' days')::interval,
-  -- duration = prep × (0.7 .. 1.3), deterministic per (item,sample) → median ≈ prep
-  now() - (g || ' days')::interval
-    + (greatest(1, round(tg.prep_minutes * (0.7 + 0.6 * (((tg.id * 7 + g * 13) % 100) / 100.0))))::text || ' min')::interval,
+  now() - (g || ' days')::interval + (eh.d1_to_d7[g]::text || ' min')::interval,
   now() - (g || ' days')::interval + interval '40 min'
-FROM tmpl t, targets tg, generate_series(1,7) g;
+FROM tmpl t
+CROSS JOIN targets tg
+CROSS JOIN generate_series(1,7) g
+JOIN exact_history eh ON eh.item_id = tg.id;
 
 COMMIT;
 
 -- ---------- Report ----------
-SELECT 'items with PrepMinutes'  AS metric, count(*) FILTER (WHERE prep_minutes IS NOT NULL) AS n,
-       count(*) FILTER (WHERE prep_minutes IS NULL) AS still_null FROM items;
-SELECT 'synthetic history rows'  AS metric, count(*) AS n, count(DISTINCT item_id) AS items_covered
-FROM order_items WHERE notes = '__ATC_SEED__';
-SELECT 'items with >=5 samples (median branch active)' AS metric, count(*) AS n FROM (
-  SELECT item_id FROM order_items WHERE start_cook_at IS NOT NULL AND ready_at IS NOT NULL
-  GROUP BY item_id HAVING count(*) >= 5) s;
+SELECT count(*) AS history_rows,
+       count(DISTINCT item_id) AS items_covered,
+       CASE WHEN count(*) = 63 AND count(DISTINCT item_id) = 9
+            THEN 'PASS' ELSE 'FAIL' END AS invariant
+FROM order_items
+WHERE notes = '__ATC_SEED__';
+
+SELECT i.id, i.name, i.prep_minutes,
+       count(*) AS samples,
+       percentile_cont(0.5) WITHIN GROUP (
+         ORDER BY extract(epoch FROM (oi.ready_at - oi.start_cook_at)) / 60.0
+       ) AS median_minutes
+FROM order_items oi
+JOIN items i ON i.id = oi.item_id
+WHERE oi.notes = '__ATC_SEED__'
+GROUP BY i.id, i.name, i.prep_minutes
+ORDER BY i.id;
