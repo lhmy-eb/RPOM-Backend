@@ -8,6 +8,7 @@ using NSubstitute;
 using Rpom.Api.Endpoints;
 using Rpom.Api.Endpoints.Erp.Inventory;
 using Rpom.Api.Endpoints.Erp.Items;
+using Rpom.Api.Endpoints.System.Access;
 using Rpom.Api.Endpoints.System.Lookups;
 using Rpom.Api.Endpoints.System.Printing;
 using Rpom.Application.Access;
@@ -36,6 +37,24 @@ public sealed class EndpointAuthorizationContractTests
     {
         PolicyFor((IEndpoint)Activator.CreateInstance(endpointType)!)
             .Should().Be(Permissions.PrintServiceAccess);
+    }
+
+    [Theory]
+    [InlineData(typeof(GetScheduleAssignableRolesEndpoint))]
+    [InlineData(typeof(GetScheduleStaffCandidatesEndpoint))]
+    public void ScheduleLookups_RequireScheduleManage(Type endpointType)
+    {
+        PolicyFor((IEndpoint)Activator.CreateInstance(endpointType)!)
+            .Should().Be(Permissions.ScheduleManage);
+    }
+
+    [Theory]
+    [InlineData(typeof(ListAssignableRolesEndpoint))]
+    [InlineData(typeof(ListStaffAccountsEndpoint))]
+    public void AccountAdministrationLookups_StillRequireStaffAccountManage(Type endpointType)
+    {
+        PolicyFor((IEndpoint)Activator.CreateInstance(endpointType)!)
+            .Should().Be(Permissions.StaffAccountManage);
     }
 
     private static string? PolicyFor(IEndpoint endpoint)
