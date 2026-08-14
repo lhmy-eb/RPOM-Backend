@@ -42,6 +42,7 @@ BEGIN
     FROM cash_drawer_sessions cds
     JOIN counters c ON c.id = cds.counter_id
     WHERE c.name = 'Quầy Trung Tâm'
+      AND c.is_active
   ) THEN
     RAISE EXCEPTION 'ATC scenario requires a cash drawer session at Quầy Trung Tâm as ticket context';
   END IF;
@@ -92,6 +93,19 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'BN contains an active operational queue; finish it in OMS/KDS before resetting ATC';
   END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM order_item_details oid
+    JOIN order_items oi ON oi.id = oid.order_item_id
+    JOIN tickets tk ON tk.id = oi.ticket_id
+    JOIN kitchen_stations ks ON ks.id = oid.kitchen_station_id
+    WHERE ks.code = 'BN'
+      AND oid.status IN ('PENDING','PROCESSING','READY')
+      AND tk.notes IS DISTINCT FROM '__ATC_KDS__'
+  ) THEN
+    RAISE EXCEPTION 'BN contains an active operational Set Menu component; finish it in OMS/KDS before resetting ATC';
+  END IF;
 END $$;
 
 -- ---------- Step A: remove a previous curated queue ----------
@@ -121,15 +135,16 @@ WITH session_context AS (
   FROM cash_drawer_sessions cds
   JOIN counters c ON c.id = cds.counter_id
   WHERE c.name = 'Quầy Trung Tâm'
+    AND c.is_active
   ORDER BY (cds.status = 'OPEN') DESC, cds.id DESC
   LIMIT 1
 ),
-ticket_map(table_code, suffix, guest_count) AS (VALUES
-  ('T08',  '91', 4::smallint),
-  ('T09',  '92', 4::smallint),
-  ('T10',  '93', 6::smallint),
-  ('VIP3', '94', 6::smallint),
-  ('VIP4', '95', 8::smallint)
+ticket_map(table_code, area_name, suffix, guest_count) AS (VALUES
+  ('T08',  'Sảnh chính', '91', 4::smallint),
+  ('T09',  'Sảnh chính', '92', 4::smallint),
+  ('T10',  'Sảnh chính', '93', 6::smallint),
+  ('VIP3', 'Khu VIP',    '94', 6::smallint),
+  ('VIP4', 'Khu VIP',    '95', 8::smallint)
 )
 INSERT INTO tickets (
   code, table_id, area_id, counter_id, cash_drawer_session_id, shift_id,
@@ -137,24 +152,30 @@ INSERT INTO tickets (
 )
 SELECT
   'T-' || to_char(current_date, 'YYYYMMDD') || '-QuầyTrungTâm-' || tm.suffix,
-  tb.id, tb.area_id, sc.counter_id, sc.cash_drawer_session_id, sc.shift_id,
+  tb.id, a.id, c.id, sc.cash_drawer_session_id, sc.shift_id,
   tm.guest_count,
   (SELECT id FROM staff_accounts WHERE username = 'order01' LIMIT 1),
   'OPEN', now() - interval '20 min', '__ATC_KDS__', now(), now()
 FROM ticket_map tm
 JOIN tables tb ON tb.code = tm.table_code AND tb.is_active
-CROSS JOIN session_context sc;
+JOIN areas a ON a.id = tb.area_id
+            AND a.name = tm.area_name
+            AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
+JOIN session_context sc ON sc.counter_id = c.id;
 
 -- ---------- Step C: create eight sent kitchen orders ----------
-WITH order_map(table_code, order_number, minutes_ago) AS (VALUES
-  ('T08',  1::smallint, 12),
-  ('T08',  2::smallint,  9),
-  ('VIP4', 1::smallint,  7),
-  ('T10',  1::smallint,  5),
-  ('VIP3', 1::smallint,  4),
-  ('T09',  1::smallint,  3),
-  ('T10',  2::smallint,  2),
-  ('T09',  2::smallint,  1)
+WITH order_map(table_code, area_name, order_number, minutes_ago) AS (VALUES
+  ('T08',  'Sảnh chính', 1::smallint, 12),
+  ('T08',  'Sảnh chính', 2::smallint,  9),
+  ('VIP4', 'Khu VIP',    1::smallint,  7),
+  ('T10',  'Sảnh chính', 1::smallint,  5),
+  ('VIP3', 'Khu VIP',    1::smallint,  4),
+  ('T09',  'Sảnh chính', 1::smallint,  3),
+  ('T10',  'Sảnh chính', 2::smallint,  2),
+  ('T09',  'Sảnh chính', 2::smallint,  1)
 )
 INSERT INTO orders (
   ticket_id, order_number, status, sent_at, created_by_staff_id,
@@ -165,20 +186,27 @@ SELECT
   (SELECT id FROM staff_accounts WHERE username = 'order01' LIMIT 1),
   now(), now()
 FROM order_map om
-JOIN tables tb ON tb.code = om.table_code
-JOIN tickets tk ON tk.table_id = tb.id AND tk.notes = '__ATC_KDS__';
+JOIN tables tb ON tb.code = om.table_code AND tb.is_active
+JOIN areas a ON a.id = tb.area_id AND a.name = om.area_name AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
+JOIN tickets tk ON tk.table_id = tb.id
+               AND tk.area_id = a.id
+               AND tk.counter_id = c.id
+               AND tk.notes = '__ATC_KDS__';
 
 -- ---------- Step D: create nine PENDING Bếp Nóng dishes ----------
-WITH line_map(table_code, order_number, item_id, minutes_ago, rushed) AS (VALUES
-  ('T08',  1::smallint, 89, 12, false), -- Lẩu hải sản, oldest
-  ('T08',  2::smallint, 42,  9, false), -- Cơm gà Hải Nam
-  ('VIP4', 1::smallint, 12,  7, false), -- Gỏi gà xé phay, pinned order
-  ('VIP4', 1::smallint, 62,  6, false), -- Bún bò Huế, pinned order
-  ('T10',  1::smallint, 60,  5, false), -- Phở gà
-  ('VIP3', 1::smallint, 76,  4, true ), -- Mì xào hải sản, rushed
-  ('T09',  1::smallint,  5,  3, false), -- Nộm sứa hoa chuối
-  ('T10',  2::smallint, 91,  2, false), -- Lẩu riêu cua bắp bò
-  ('T09',  2::smallint, 10,  1, false)  -- Gỏi tôm càng
+WITH line_map(table_code, area_name, order_number, item_id, minutes_ago, rushed) AS (VALUES
+  ('T08',  'Sảnh chính', 1::smallint, 89, 12, false), -- Lẩu hải sản, oldest
+  ('T08',  'Sảnh chính', 2::smallint, 42,  9, false), -- Cơm gà Hải Nam
+  ('VIP4', 'Khu VIP',    1::smallint, 12,  7, false), -- Gỏi gà xé phay, pinned order
+  ('VIP4', 'Khu VIP',    1::smallint, 62,  6, false), -- Bún bò Huế, pinned order
+  ('T10',  'Sảnh chính', 1::smallint, 60,  5, false), -- Phở gà
+  ('VIP3', 'Khu VIP',    1::smallint, 76,  4, true ), -- Mì xào hải sản, rushed
+  ('T09',  'Sảnh chính', 1::smallint,  5,  3, false), -- Nộm sứa hoa chuối
+  ('T10',  'Sảnh chính', 2::smallint, 91,  2, false), -- Lẩu riêu cua bắp bò
+  ('T09',  'Sảnh chính', 2::smallint, 10,  1, false)  -- Gỏi tôm càng
 )
 INSERT INTO order_items (
   order_id, ticket_id, item_id, item_code, item_name,
@@ -191,8 +219,15 @@ SELECT
   'PENDING', 1, lm.rushed,
   now() - (lm.minutes_ago || ' min')::interval, now(), now()
 FROM line_map lm
-JOIN tables tb ON tb.code = lm.table_code
-JOIN tickets tk ON tk.table_id = tb.id AND tk.notes = '__ATC_KDS__'
+JOIN tables tb ON tb.code = lm.table_code AND tb.is_active
+JOIN areas a ON a.id = tb.area_id AND a.name = lm.area_name AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
+JOIN tickets tk ON tk.table_id = tb.id
+               AND tk.area_id = a.id
+               AND tk.counter_id = c.id
+               AND tk.notes = '__ATC_KDS__'
 JOIN orders o ON o.ticket_id = tk.id AND o.order_number = lm.order_number
 JOIN items i ON i.id = lm.item_id
 JOIN kitchen_stations ks ON ks.id = i.kitchen_station_id
@@ -210,10 +245,16 @@ SELECT
     (SELECT id FROM staff_accounts ORDER BY id LIMIT 1)
   )
 FROM tickets tk
-JOIN tables tb ON tb.id = tk.table_id AND tb.code = 'VIP4'
+JOIN tables tb ON tb.id = tk.table_id AND tb.code = 'VIP4' AND tb.is_active
+JOIN areas a ON a.id = tb.area_id AND a.name = 'Khu VIP' AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
 JOIN orders o ON o.ticket_id = tk.id AND o.order_number = 1
 CROSS JOIN kitchen_stations ks
 WHERE tk.notes = '__ATC_KDS__'
+  AND tk.area_id = a.id
+  AND tk.counter_id = c.id
   AND ks.code = 'BN'
 ON CONFLICT (kitchen_station_id, order_id)
 DO UPDATE SET pinned_at = excluded.pinned_at,
@@ -250,3 +291,13 @@ JOIN kitchen_stations ks ON ks.id = oi.kitchen_station_id
 WHERE tk.notes = '__ATC_KDS__'
   AND ks.code = 'BN'
   AND oi.status = 'PENDING';
+
+SELECT count(*) AS unmarked_active_bn_details,
+       CASE WHEN count(*) = 0 THEN 'PASS' ELSE 'FAIL' END AS invariant
+FROM order_item_details oid
+JOIN order_items oi ON oi.id = oid.order_item_id
+JOIN tickets tk ON tk.id = oi.ticket_id
+JOIN kitchen_stations ks ON ks.id = oid.kitchen_station_id
+WHERE ks.code = 'BN'
+  AND oid.status IN ('PENDING','PROCESSING','READY')
+  AND tk.notes IS DISTINCT FROM '__ATC_KDS__';
