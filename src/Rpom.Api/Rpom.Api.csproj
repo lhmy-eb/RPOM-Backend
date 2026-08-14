@@ -22,4 +22,8 @@
     <ProjectReference Include="..\Rpom.Infrastructure\Rpom.Infrastructure.csproj"/>
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Rpom.Application.Tests" />
+  </ItemGroup>
+
 </Project>
