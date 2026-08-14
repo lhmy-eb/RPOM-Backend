@@ -41,6 +41,7 @@ SePay__AccountName=${SEPAY_ACCOUNT_NAME}
 Cloudinary__CloudName=${CLOUDINARY_CLOUD_NAME}
 Cloudinary__ApiKey=${CLOUDINARY_API_KEY}
 Cloudinary__ApiSecret=${CLOUDINARY_API_SECRET}
+Seed__PresentationBaseline=false
 EOF
 chmod 600 "$ENV_FILE"
 

@@ -52,6 +52,7 @@ services:
       Jwt__Secret: ${Jwt__Secret:?Jwt__Secret is required}
       Bootstrap__PrintServicePassword: ${Bootstrap__PrintServicePassword:?Bootstrap__PrintServicePassword is required}
       Seed__Demo: "false"
+      Seed__PresentationBaseline: ${Seed__PresentationBaseline:-false}
       Cors__AllowedOrigins__0: ${CORS_ORIGIN_0:?CORS_ORIGIN_0 is required}
       Cors__AllowedOrigins__1: ${CORS_ORIGIN_1}
       Cors__AllowedOrigins__2: ${CORS_ORIGIN_2}
