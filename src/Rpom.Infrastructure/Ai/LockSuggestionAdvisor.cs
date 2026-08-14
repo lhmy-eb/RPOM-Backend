@@ -35,7 +35,16 @@ internal sealed class LockSuggestionAdvisor(
     ILogger<LockSuggestionAdvisor> logger) : ILockSuggestionAdvisor
 {
     private const int MaxRoundTrips = 8;
-    private static readonly TimeSpan OverallTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    ///     Budget for the whole tool loop, not a single call. 30s was too tight: a real run against
+    ///     gpt-5.1 took 24.8s over three round trips, so any prompt growth pushed it into
+    ///     TaskCanceledException and silently fell back to the bare OR plan — the suggestion still
+    ///     appeared, just with no AI review and no item reasons, which is hard to notice.
+    ///     Nothing waits on this in the normal path (Quartz runs it every 15 minutes); only the
+    ///     manual run-now endpoint has a caller, and a minute there is acceptable.
+    /// </summary>
+    private static readonly TimeSpan OverallTimeout = TimeSpan.FromSeconds(90);
     private const string ApiVersion = "2025-01-01-preview";
 
     private static readonly JsonSerializerOptions ApiJson = new()
@@ -335,6 +344,16 @@ internal sealed class LockSuggestionAdvisor(
            đơn catering một lần") — trả về danh sách khoá rỗng kèm lý do rõ ràng.
         4. Mọi khẳng định trong "reasoning" PHẢI dẫn chứng đã kiểm tra qua công cụ nào — một khẳng định
            không có bằng chứng từ công cụ chỉ là phỏng đoán, không được chấp nhận.
+        5. "reason" của TỪNG MÓN được hiển thị thẳng cho ĐẦU BẾP trên màn hình bếp, không phải cho kỹ
+           thuật viên. Viết như đang giải thích cho đồng nghiệp trong bếp để họ đồng ý ngừng bán món:
+           - TUYỆT ĐỐI KHÔNG dùng thuật ngữ nội bộ: valueDensity, itemId, materialId, ingredientId,
+             OR, knapsack, projectedGain, usableQty, requiredQty, shortfall, keep=true/false.
+           - Gọi món và nguyên liệu bằng TÊN, không bằng mã số.
+           - Nói theo ngôn ngữ nhà hàng: món này tốn nhiều thịt bò mà bán được ít tiền hơn món khác;
+             món kia nằm trong combo nên khoá sẽ hỏng cả combo; món nọ là món signature khách hay hỏi.
+           - 1-2 câu, nêu ĐÁNH ĐỔI cụ thể để người đọc thấy hợp lý mà làm theo.
+           "reasoning" tổng hợp thì ngược lại — vẫn giữ chi tiết kiểm chứng và tên công cụ, vì nó dùng
+           để tra soát chứ không hiển thị mặc định.
 
         Bạn có 6 công cụ chỉ đọc (read-only), không có quyền truy cập internet. Dùng chúng để kiểm
         chứng: thời gian/ca hiện tại và tốc độ bán so với baseline, ghi chú ngữ cảnh chủ quán, đặt bàn
@@ -345,8 +364,8 @@ internal sealed class LockSuggestionAdvisor(
         không markdown code fence):
         {
           "verdict": "ACCEPT" | "MODIFY" | "REJECT",
-          "itemsToLock": [ { "itemId": 1, "keep": true, "reason": "1-2 câu tiếng Việt" } ],
-          "addedItems": [ { "itemId": 9, "reason": "..." } ],
+          "itemsToLock": [ { "itemId": 1, "keep": true, "reason": "1-2 câu tiếng Việt cho đầu bếp — xem quy tắc 5" } ],
+          "addedItems": [ { "itemId": 9, "reason": "1-2 câu tiếng Việt cho đầu bếp — xem quy tắc 5" } ],
           "reasoning": "tổng hợp bằng tiếng Việt — nêu rõ đã kiểm chứng gì qua công cụ nào",
           "horizonUntil": null,
           "horizonBasis": null,

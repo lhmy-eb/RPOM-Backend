@@ -22,6 +22,16 @@ internal sealed class TransactionPipelineBehavior<TRequest, TResponse>(
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
+        // A handler may dispatch another command (ApproveLockSuggestion sends LockItemArea per
+        // approved dish). That inner command reaches this behavior too, and opening a second
+        // transaction on the same connection throws "The connection is already in a transaction".
+        // The outer command owns the unit of work: join it, and let the outer commit or roll back
+        // decide for both — the same ownership rule the SQL side expresses with @@TRANCOUNT.
+        if (dbContext.Database.CurrentTransaction is not null)
+        {
+            return await next();
+        }
+
         IExecutionStrategy strategy = dbContext.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
