@@ -4,6 +4,20 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Cross-counter reservation list (2026-08-13)
+
+`GetReservationList` (`GET /api/reservations`) stays counter/date-required, unchanged — nothing else
+reads it that way and touching it would ripple into the existing FE screen for no reason.
+
+Added a separate use case, `GetAllReservations` (`GET /api/reservations/all`), for the new "xem tất cả
+quầy" reservation screens: `counterId` is optional (omit to list every counter), `date` stays required
+like `GetReservationList`, `status` stays optional. Same BR-R8 lazy no-show expiry as
+`GetReservationList`; response items are the same shape plus `note` (`Reservation.Note`, not
+previously exposed on the list). No `counterId`/`counterName` per item — deliberately out of scope for
+this pass. FE's Danh sách đặt bàn screen (`ReservationListPage.tsx`) now calls this endpoint instead of
+the old one, purely to pick up `note` — it still passes its single home `counterId`, no cross-counter
+UI wired yet.
+
 ## Fix 500 on the cash-document list (2026-08-10)
 
 `ListCashDocuments` filtered on `CashDrawerSessionId`/`CounterId` **after** projecting the join into
