@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Rpom.Infrastructure.Database.Seeding;
 using Rpom.Infrastructure.Database.Seeding.Essential;
 using Rpom.Infrastructure.Database.Seeding.Demo;
+using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Serilog;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -75,6 +76,14 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
 
 // Seed demo data — only when Seed:Demo=true.
 SeedOptions seedOptions = app.Services.GetRequiredService<IOptions<SeedOptions>>().Value;
+if (SeedExecutionPolicy.ShouldRunPresentation(seedOptions.PresentationBaseline))
+{
+    await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+    PresentationBaselineSeeder presentationSeeder =
+        scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>();
+    await presentationSeeder.SeedAsync();
+}
+
 if (SeedExecutionPolicy.ShouldRunDemo(app.Environment.EnvironmentName, seedOptions.Demo))
 {
     DemoDataSeeder demoDataSeeder = app.Services.GetRequiredService<DemoDataSeeder>();

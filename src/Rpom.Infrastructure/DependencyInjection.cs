@@ -33,6 +33,7 @@ using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Database.Seeding;
 using Rpom.Infrastructure.Database.Seeding.Essential;
 using Rpom.Infrastructure.Database.Seeding.Demo;
+using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Rpom.Infrastructure.Outbox;
 using Rpom.Infrastructure.Pricing;
 using Rpom.Infrastructure.Export;
@@ -119,6 +120,15 @@ public static class DependencyInjection
         services.AddSingleton<DemoOperationsSeeder>();
         services.AddSingleton<DemoInventorySeeder>();
         services.AddSingleton<DemoDataSeeder>();
+
+        // Production presentation baseline — create once when Seed:PresentationBaseline=true.
+        // These share one scoped DbContext so the orchestrator can keep all stages atomic.
+        services.AddScoped<PresentationValidationSeeder>();
+        services.AddScoped<PresentationRestaurantSeeder>();
+        services.AddScoped<PresentationMenuSeeder>();
+        services.AddScoped<PresentationPricingSeeder>();
+        services.AddScoped<PresentationInventorySeeder>();
+        services.AddScoped<PresentationBaselineSeeder>();
 
         return services;
     }

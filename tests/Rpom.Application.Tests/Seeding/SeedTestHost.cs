@@ -40,7 +40,8 @@ public class SeedTestHost : IAsyncDisposable
         bool withPresentationRestaurant = false,
         bool withPresentationMenu = false,
         bool withPresentationPricing = false,
-        bool withPresentationInventory = false)
+        bool withPresentationInventory = false,
+        bool withPresentationBaseline = false)
     {
         await _db.StartAsync();
         string cs = _db.GetConnectionString();
@@ -88,6 +89,8 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<PresentationMenuSeeder>();
         services.AddScoped<PresentationPricingSeeder>();
         services.AddScoped<PresentationInventorySeeder>();
+        services.AddScoped<PresentationValidationSeeder>();
+        services.AddScoped<PresentationBaselineSeeder>();
 
         _provider = services.BuildServiceProvider();
 
@@ -109,23 +112,28 @@ public class SeedTestHost : IAsyncDisposable
                 await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
             }
 
-            if (withPresentationRestaurant || withPresentationMenu || withPresentationPricing
-                || withPresentationInventory)
+            if (withPresentationBaseline)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>().SeedAsync();
+            }
+            else if (withPresentationRestaurant || withPresentationMenu || withPresentationPricing
+                     || withPresentationInventory)
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationRestaurantSeeder>().SeedAsync();
             }
 
-            if (withPresentationMenu || withPresentationPricing || withPresentationInventory)
+            if (!withPresentationBaseline
+                && (withPresentationMenu || withPresentationPricing || withPresentationInventory))
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationMenuSeeder>().SeedAsync();
             }
 
-            if (withPresentationPricing || withPresentationInventory)
+            if (!withPresentationBaseline && (withPresentationPricing || withPresentationInventory))
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationPricingSeeder>().SeedAsync();
             }
 
-            if (withPresentationInventory)
+            if (!withPresentationBaseline && withPresentationInventory)
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationInventorySeeder>().SeedAsync();
             }
@@ -160,6 +168,12 @@ public class SeedTestHost : IAsyncDisposable
     {
         await using var scope = _provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<PresentationInventorySeeder>().SeedAsync();
+    }
+
+    public async Task SeedPresentationBaselineAgainAsync()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>().SeedAsync();
     }
 
     public async ValueTask DisposeAsync()
@@ -206,5 +220,11 @@ public sealed class PresentationPricingSeedFixture : SeedTestHost, IAsyncLifetim
 public sealed class PresentationInventorySeedFixture : SeedTestHost, IAsyncLifetime
 {
     public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationInventory: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationBaselineSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationBaseline: true);
     Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
 }
