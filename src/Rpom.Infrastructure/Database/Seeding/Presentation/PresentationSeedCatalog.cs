@@ -275,7 +275,7 @@ public static class PresentationSeedCatalog
     {
         return Enumerable.Range(first, count)
             .Select(i => new TableSpec(
-                prefix == "T" ? $"T{i:D2}" : $"{prefix}{i:D2}",
+                prefix == "VIP" ? $"VIP{i}" : $"{prefix}{i:D2}",
                 seats))
             .ToArray();
     }

@@ -13,6 +13,7 @@ using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Database.Seeding;
 using Rpom.Infrastructure.Database.Seeding.Demo;
 using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Rpom.Infrastructure.Inventory;
 using Testcontainers.PostgreSql;
 
@@ -34,7 +35,7 @@ public class SeedTestHost : IAsyncDisposable
     /// <summary>Read-only context for assertions. Separate from the seeders' scoped contexts.</summary>
     public ApplicationDbContext Db { get; private set; } = null!;
 
-    public async Task StartAsync(bool withDemo)
+    public async Task StartAsync(bool withDemo, bool withPresentationRestaurant = false)
     {
         await _db.StartAsync();
         string cs = _db.GetConnectionString();
@@ -78,6 +79,7 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<DemoStaffSeeder>();
         services.AddScoped<DemoOperationsSeeder>();
         services.AddScoped<DemoInventorySeeder>();
+        services.AddScoped<PresentationRestaurantSeeder>();
 
         _provider = services.BuildServiceProvider();
 
@@ -97,6 +99,11 @@ public class SeedTestHost : IAsyncDisposable
             if (withDemo)
             {
                 await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+            }
+
+            if (withPresentationRestaurant)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationRestaurantSeeder>().SeedAsync();
             }
         }
 
@@ -145,5 +152,11 @@ public sealed class EssentialSeedFixture : SeedTestHost, IAsyncLifetime
 public sealed class DemoSeedFixture : SeedTestHost, IAsyncLifetime
 {
     public Task InitializeAsync() => StartAsync(withDemo: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationRestaurantSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationRestaurant: true);
     Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
 }
