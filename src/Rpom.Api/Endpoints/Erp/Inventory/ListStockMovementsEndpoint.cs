@@ -26,7 +26,7 @@ internal sealed class ListStockMovementsEndpoint : IEndpoint
                             itemId, movementType, fromDate, toDate, pageIndex ?? 1, pageSize ?? 50), ct);
                     return result.MatchOk();
                 })
-            .RequireAuthorization(Permissions.MasterDataView)
+            .RequireAuthorization(Permissions.InventoryView)
             .WithTags("Inventory")
             .WithName("ListStockMovements")
             .Produces<ApiResult<Page<ListStockMovements.Response>>>()

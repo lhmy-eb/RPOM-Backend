@@ -19,7 +19,7 @@ internal sealed class CreateStockMovementEndpoint : IEndpoint
                             request.ItemId, request.MovementType, request.Quantity, request.UomId, request.Reason), ct);
                     return result.MatchCreated(m => $"/api/stock-movements/{m.Id}");
                 })
-            .RequireAuthorization(Permissions.MasterDataManage)
+            .RequireAuthorization(Permissions.InventoryManage)
             .WithTags("Inventory")
             .WithName("CreateStockMovement")
             .Produces<ApiResult<CreateStockMovement.Response>>(StatusCodes.Status201Created)

@@ -11,4 +11,16 @@ public sealed class SeedOptions
 
     /// <summary>Seed demonstration data. Default false — opt in explicitly.</summary>
     public bool Demo { get; set; }
+
+    /// <summary>
+    ///     Seed the create-once restaurant baseline used by the production presentation environment.
+    ///     Default false — enable only for the first startup of a fresh demo database.
+    /// </summary>
+    public bool PresentationBaseline { get; set; }
+
+    /// <summary>
+    ///     Seed the deterministic July 2026 transaction snapshots used by the presentation reports.
+    ///     Default false; enable once only after (or together with) PresentationBaseline.
+    /// </summary>
+    public bool PresentationReportHistory { get; set; }
 }

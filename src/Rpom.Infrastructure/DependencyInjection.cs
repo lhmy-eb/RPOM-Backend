@@ -15,14 +15,14 @@ using Rpom.Application.Abstraction.Authorization;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Abstraction.Email;
+using Rpom.Application.Abstraction.Export;
 using Rpom.Application.Abstraction.Inventory;
 using Rpom.Application.Abstraction.Kitchen;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Tables;
-using Rpom.Application.Abstraction.Export;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
-using Rpom.Application.Abstraction.Email;
 using Rpom.Application.Scheduling.EventHandlers;
 using Rpom.Domain.Common;
 using Rpom.Infrastructure.Authentication;
@@ -31,16 +31,17 @@ using Rpom.Infrastructure.Clock;
 using Rpom.Infrastructure.Configuration;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Database.Seeding;
-using Rpom.Infrastructure.Database.Seeding.Essential;
 using Rpom.Infrastructure.Database.Seeding.Demo;
-using Rpom.Infrastructure.Outbox;
-using Rpom.Infrastructure.Pricing;
+using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Rpom.Infrastructure.Export;
-using Rpom.Infrastructure.Tables;
-using Rpom.Infrastructure.Versioning;
 using Rpom.Infrastructure.Inventory;
 using Rpom.Infrastructure.Kitchen;
+using Rpom.Infrastructure.Outbox;
+using Rpom.Infrastructure.Pricing;
 using Rpom.Infrastructure.Scheduling;
+using Rpom.Infrastructure.Tables;
+using Rpom.Infrastructure.Versioning;
 using CurrentStaffImpl = Rpom.Infrastructure.User.CurrentStaff;
 
 namespace Rpom.Infrastructure;
@@ -105,6 +106,8 @@ public static class DependencyInjection
 
         // Essential — always seeded
         services.AddSingleton<AccessSeeder>();
+        services.AddSingleton<BootstrapStaffSeeder>();
+        services.AddSingleton<PrintServiceAccountSeeder>();
         services.AddSingleton<SystemLookupSeeder>();
         services.AddSingleton<ConfigValueSeeder>();
         services.AddSingleton<RoundingConfigSeeder>();
@@ -117,6 +120,16 @@ public static class DependencyInjection
         services.AddSingleton<DemoOperationsSeeder>();
         services.AddSingleton<DemoInventorySeeder>();
         services.AddSingleton<DemoDataSeeder>();
+
+        // Production presentation baseline — create once when Seed:PresentationBaseline=true.
+        // These share one scoped DbContext so the orchestrator can keep all stages atomic.
+        services.AddScoped<PresentationValidationSeeder>();
+        services.AddScoped<PresentationRestaurantSeeder>();
+        services.AddScoped<PresentationMenuSeeder>();
+        services.AddScoped<PresentationPricingSeeder>();
+        services.AddScoped<PresentationInventorySeeder>();
+        services.AddScoped<PresentationBaselineSeeder>();
+        services.AddScoped<PresentationReportHistorySeeder>();
 
         return services;
     }

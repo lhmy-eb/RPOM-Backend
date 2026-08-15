@@ -18,23 +18,31 @@ public static class ChoiceCategoryErrors
 
     public static readonly Error ItemNotFound = Error.NotFound(
         "ChoiceCategory.ItemNotFound",
-        "Một hoặc nhiều Mặt hàng (modifier) không tồn tại.");
+        "Có món trong danh sách không còn tồn tại. Hãy tải lại trang rồi chọn lại món.");
 
     public static readonly Error DuplicateModifierItem = Error.BadRequest(
         "ChoiceCategory.DuplicateModifierItem",
-        "Danh sách modifier có Mặt hàng trùng lặp.");
+        "Một món đang bị thêm hai lần vào nhóm này. Hãy xoá bớt dòng trùng.");
 
-    public static Error MaxPerModifierExceedsMaxChoice(int itemId, int maxChoice) => Error.BadRequest(
+    // Messages below are read by the restaurant owner in NextERP, so they use the labels shown
+    // on screen (Món, Nhóm lựa chọn, Min, Max) rather than the database column names, name the
+    // offending dish, and end with the action that fixes it.
+    public static Error MaxPerModifierExceedsMaxChoice(
+        string itemName, int maxPerModifier, int maxChoice) => Error.BadRequest(
         "Modifier.MaxPerModifierExceedsMaxChoice",
-        $"MaxPerModifier của Item {itemId} vượt quá MaxChoice ({maxChoice}) của Nhóm lựa chọn. " +
-        "Modifier không thể được chọn đủ số lượng vì bị giới hạn bởi MaxChoice.");
+        $"Món “{itemName}” đang cho chọn tối đa {maxPerModifier}, nhiều hơn mức tối đa {maxChoice} " +
+        $"của cả nhóm nên khách sẽ không bao giờ chọn được đủ. " +
+        $"Hãy giảm Max của món xuống {maxChoice}, hoặc tăng Max của nhóm lựa chọn.");
 
-    public static Error MinPerModifierExceedsMaxPerModifier(int itemId) => Error.BadRequest(
+    public static Error MinPerModifierExceedsMaxPerModifier(
+        string itemName, int minPerModifier, int maxPerModifier) => Error.BadRequest(
         "Modifier.MinPerModifierExceedsMaxPerModifier",
-        $"MinPerModifier của Item {itemId} lớn hơn MaxPerModifier. Min phải ≤ Max.");
+        $"Món “{itemName}” có Min ({minPerModifier}) lớn hơn Max ({maxPerModifier}). " +
+        "Hãy nhập Min nhỏ hơn hoặc bằng Max.");
 
     public static Error MinPerModifierSumExceedsMaxChoice(int sumMin, int maxChoice) => Error.BadRequest(
         "Modifier.MinPerModifierSumExceedsMaxChoice",
-        $"Tổng MinPerModifier ({sumMin}) của tất cả modifier vượt quá MaxChoice ({maxChoice}) của Nhóm lựa chọn. " +
-        "Không thể thoả mãn tất cả yêu cầu tối thiểu của modifier.");
+        $"Tổng Min của các món trong nhóm là {sumMin}, vượt mức tối đa {maxChoice} của cả nhóm " +
+        "nên khách không thể chọn đủ số lượng bắt buộc. " +
+        "Hãy giảm Min ở một vài món, hoặc tăng Max của nhóm lựa chọn.");
 }

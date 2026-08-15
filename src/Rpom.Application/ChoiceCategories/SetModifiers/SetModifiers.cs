@@ -71,28 +71,43 @@ public static class SetModifiers
                 return Result.Failure<Response>(ChoiceCategoryErrors.NotFound);
             }
 
+            var itemIds = request.Modifiers.Select(m => m.ItemId).ToList();
+            if (itemIds.Count != itemIds.Distinct().Count())
+            {
+                return Result.Failure<Response>(ChoiceCategoryErrors.DuplicateModifierItem);
+            }
+
+            // Names are resolved before the limit checks so those errors can name the dish the
+            // owner sees on screen instead of a raw item id.
+            var distinctIds = itemIds.Distinct().ToList();
+            Dictionary<int, string> itemNames = await db.Items
+                .Where(i => distinctIds.Contains(i.Id))
+                .ToDictionaryAsync(i => i.Id, i => i.Name, ct);
+            if (itemNames.Count != distinctIds.Count)
+            {
+                return Result.Failure<Response>(ChoiceCategoryErrors.ItemNotFound);
+            }
+
             // A modifier's MaxPerModifier must not exceed the category's MaxChoice.
             // Otherwise the modifier could never be fully selected (blocked by MaxChoice).
             if (cc.MaxChoice != null)
             {
-                var overshoot = request.Modifiers
-                    .Where(m => m.MaxPerModifier > cc.MaxChoice.Value)
-                    .Select(m => m.ItemId).ToList();
-                if (overshoot.Count > 0)
+                ModifierInput? overshoot = request.Modifiers
+                    .FirstOrDefault(m => m.MaxPerModifier > cc.MaxChoice.Value);
+                if (overshoot is not null)
                 {
                     return Result.Failure<Response>(ChoiceCategoryErrors.MaxPerModifierExceedsMaxChoice(
-                        overshoot.First(), cc.MaxChoice.Value));
+                        itemNames[overshoot.ItemId], overshoot.MaxPerModifier, cc.MaxChoice.Value));
                 }
             }
 
             // MinPerModifier must not exceed MaxPerModifier on the same modifier row.
-            var inverted = request.Modifiers
-                .Where(m => m.MinPerModifier > m.MaxPerModifier)
-                .Select(m => m.ItemId).ToList();
-            if (inverted.Count > 0)
+            ModifierInput? inverted = request.Modifiers
+                .FirstOrDefault(m => m.MinPerModifier > m.MaxPerModifier);
+            if (inverted is not null)
             {
                 return Result.Failure<Response>(ChoiceCategoryErrors.MinPerModifierExceedsMaxPerModifier(
-                    inverted.First()));
+                    itemNames[inverted.ItemId], inverted.MinPerModifier, inverted.MaxPerModifier));
             }
 
             // Sum of MinPerModifier across all modifiers must not exceed MaxChoice.
@@ -104,22 +119,6 @@ public static class SetModifiers
                 {
                     return Result.Failure<Response>(ChoiceCategoryErrors.MinPerModifierSumExceedsMaxChoice(
                         sumMin, cc.MaxChoice.Value));
-                }
-            }
-
-            var itemIds = request.Modifiers.Select(m => m.ItemId).ToList();
-            if (itemIds.Count != itemIds.Distinct().Count())
-            {
-                return Result.Failure<Response>(ChoiceCategoryErrors.DuplicateModifierItem);
-            }
-
-            if (itemIds.Count > 0)
-            {
-                var distinct = itemIds.Distinct().ToList();
-                int found = await db.Items.CountAsync(i => distinct.Contains(i.Id), ct);
-                if (found != distinct.Count)
-                {
-                    return Result.Failure<Response>(ChoiceCategoryErrors.ItemNotFound);
                 }
             }
 

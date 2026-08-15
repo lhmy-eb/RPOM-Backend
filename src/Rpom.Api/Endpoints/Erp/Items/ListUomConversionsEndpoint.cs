@@ -17,7 +17,7 @@ internal sealed class ListUomConversionsEndpoint : IEndpoint
                         await sender.Send(new ListUomConversions.Query(itemId, isActive), ct);
                     return result.MatchOk();
                 })
-            .RequireAuthorization(Permissions.MasterDataView)
+            .RequireAuthorization(Permissions.InventoryView)
             .WithTags("Items")
             .WithName("ListUomConversions")
             .Produces<ApiResult<IReadOnlyList<ListUomConversions.Response>>>()

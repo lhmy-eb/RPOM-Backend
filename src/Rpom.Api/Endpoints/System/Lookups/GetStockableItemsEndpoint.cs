@@ -1,5 +1,6 @@
 using MediatR;
 using Rpom.Api.Results;
+using Rpom.Application.Access;
 using Rpom.Application.Lookups.GetStockableItems;
 using Rpom.Domain.Common;
 
@@ -16,7 +17,7 @@ internal sealed class GetStockableItemsEndpoint : IEndpoint
                     await sender.Send(new GetStockableItems.Query(search, lowStock), ct);
                 return result.MatchOk();
             })
-            .RequireAuthorization()
+            .RequireAuthorization(Permissions.InventoryView)
             .WithTags("Lookups")
             .WithName("GetStockableItems")
             .Produces<ApiResult<IReadOnlyList<GetStockableItems.StockableItem>>>()

@@ -1,13 +1,14 @@
+using Microsoft.Extensions.Options;
 using Rpom.Api;
 using Rpom.Api.Endpoints;
 using Rpom.Api.Extensions;
 using Rpom.Api.Middleware;
 using Rpom.Application;
 using Rpom.Infrastructure;
-using Microsoft.Extensions.Options;
 using Rpom.Infrastructure.Database.Seeding;
-using Rpom.Infrastructure.Database.Seeding.Essential;
 using Rpom.Infrastructure.Database.Seeding.Demo;
+using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Serilog;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -55,6 +56,14 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
     AccessSeeder accessSeeder = scope.ServiceProvider.GetRequiredService<AccessSeeder>();
     await accessSeeder.SeedAsync();
 
+    BootstrapStaffSeeder bootstrapStaffSeeder =
+        scope.ServiceProvider.GetRequiredService<BootstrapStaffSeeder>();
+    await bootstrapStaffSeeder.SeedAsync();
+
+    PrintServiceAccountSeeder printServiceAccountSeeder =
+        scope.ServiceProvider.GetRequiredService<PrintServiceAccountSeeder>();
+    await printServiceAccountSeeder.SeedAsync();
+
     SystemLookupSeeder systemLookupSeeder = scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>();
     await systemLookupSeeder.SeedAsync();
 
@@ -65,9 +74,33 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
     await roundingConfigSeeder.SeedAsync();
 }
 
-// Seed demo data — only when Seed:Demo=true.
+// Optional presentation data runs only under its explicit flags; demo data only when Seed:Demo=true.
+// Every decision resolves first so a forbidden Production demo flag aborts startup before any
+// presentation write occurs.
 SeedOptions seedOptions = app.Services.GetRequiredService<IOptions<SeedOptions>>().Value;
-if (seedOptions.Demo)
+(bool runPresentation, bool runPresentationReportHistory, bool runDemo) = SeedExecutionPolicy.Resolve(
+    app.Environment.EnvironmentName,
+    seedOptions.Demo,
+    seedOptions.PresentationBaseline,
+    seedOptions.PresentationReportHistory);
+
+if (runPresentation)
+{
+    await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+    PresentationBaselineSeeder presentationSeeder =
+        scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>();
+    await presentationSeeder.SeedAsync();
+}
+
+if (runPresentationReportHistory)
+{
+    await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+    PresentationReportHistorySeeder reportHistorySeeder =
+        scope.ServiceProvider.GetRequiredService<PresentationReportHistorySeeder>();
+    await reportHistorySeeder.SeedAsync();
+}
+
+if (runDemo)
 {
     DemoDataSeeder demoDataSeeder = app.Services.GetRequiredService<DemoDataSeeder>();
     await demoDataSeeder.SeedAsync();

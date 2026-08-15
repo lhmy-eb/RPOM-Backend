@@ -2,28 +2,20 @@ namespace Rpom.Application.Access;
 
 /// <summary>
 ///     Default page-access template per role. NOT a runtime gate — a convenience
-///     default applied when resetting an account's page access (and, later, when
-///     creating a new account). Owner is intentionally omitted: the bootstrap Owner
-///     is seeded with ALL pages by AccessSeeder, and custom roles get an empty default.
+///     default applied when resetting an account's page access and when creating
+///     bootstrap/demo accounts. Unknown roles get an empty default.
 /// </summary>
 public static class RolePageDefaults
 {
     public static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> ByRole =
         new Dictionary<string, IReadOnlyList<string>>
         {
+            [Roles.Owner] = Pages.All,
+            [Roles.AdminVendor] = Pages.All,
             [Roles.Manager] = new[]
             {
-                // NextERP — all 18 implemented pages
-                Pages.NextErpCounters, Pages.NextErpAreas, Pages.NextErpAreaMenuCategory,
-                Pages.NextErpTables, Pages.NextErpItems, Pages.NextErpUom,
-                Pages.NextErpUomConversion, Pages.NextErpChoiceCategories, Pages.NextErpSetMenu,
-                Pages.NextErpKitchenStations, Pages.NextErpRecipes,
                 Pages.NextErpStock, Pages.NextErpStockMovement,
-                Pages.NextErpPricing, Pages.NextErpDiscountPolicies, Pages.NextErpStaffAccounts,
-                Pages.NextErpShifts, Pages.NextErpCancellationReasons,
-                // Operations — Cashier
-                Pages.CashierFloorPlan, Pages.CashierTickets, Pages.CashierMenu,
-                Pages.CashierPayment, Pages.CashierCashDrawer
+                Pages.NextErpReports, Pages.NextErpSchedule
             },
             [Roles.Cashier] = new[]
             {

@@ -25,6 +25,28 @@ boundaries — unchanged. Test `Overlaps_AdjacentTouchingWindows_True` flipped t
 
 ---
 
+=======
+## Production presentation baseline seeding (2026-08-15)
+
+The presentation database had to be built by hand through NextERP the night before a defence:
+two counters, 23 tables, three kitchens, 57 dishes with the nine ATC IDs the KDS scripts hard-code,
+prices, discounts, BOMs and opening stock. Any typo surfaced on stage.
+
+`Seed:PresentationBaseline=true` now builds that master data from a single declarative catalog
+(`Database/Seeding/Presentation/`). It is off by default and, unlike `Seed:Demo`, it is allowed in
+Production — it creates master data only, never a Ticket, Order, Payment, drawer or invoice, so the
+five operational flows are still performed live.
+
+- One transaction guarded by `pg_advisory_xact_lock`: several API replicas starting at once
+  serialize instead of each posting its own opening stock.
+- Create-or-verify, never update. An existing row that disagrees with the catalog throws naming the
+  code or ID; opening stock is skipped for any item that already has a movement, so a rerun cannot
+  top up or reset balances.
+- Postflight refuses to commit unless exactly the nine ATC items route to `BN` (checked over every
+  item, not just the seeded ones), all 57 dishes are priced, exactly `GIAM10` and `GIAM100`
+  auto-apply, and the objects the presenter creates on stage are still absent.
+- `SeedExecutionPolicy.Resolve` decides both flags before any seeder writes, so `Seed:Demo=true` in
+  Production aborts startup instead of leaving a half-built baseline behind.
 ## Cross-counter reservation list (2026-08-13)
 
 `GetReservationList` (`GET /api/reservations`) stays counter/date-required, unchanged — nothing else
@@ -169,6 +191,72 @@ caller's station, so a set spanning several stations is only ever partially visi
 `KitchenItem` now carries `ParentStatus` (projected from `d.OrderItem.Status`, NULL for
 standalone rows). The frontend renders it as-is and `deriveSetStatus` is gone.
 `GetKitchenOrderHistory` is unchanged — its board shows counts, not a status badge.
+
+## Nested commands crashed on a second transaction (2026-08-14)
+
+Approving a lock suggestion returned **500**: `The connection is already in a transaction and
+cannot participate in another transaction`.
+
+`TransactionPipelineBehavior` opens a transaction for every `IBaseCommand`, unconditionally.
+`ApproveLockSuggestion` is one, and inside its handler it dispatches `LockItemArea.Command` per
+approved dish (`ApproveLockSuggestion.cs:53`) — deliberately, so the lock always goes through the
+same domain command kitchen staff use manually, never a direct table write. That inner command
+reaches the behavior too and tries to begin a second transaction on the same connection.
+
+- The behavior now **joins an existing transaction** instead of opening its own: the outer command
+  owns the unit of work and its commit/rollback covers both. Same ownership rule the SQL side
+  expresses with `@@TRANCOUNT`.
+- Only one call site dispatches a nested command today, so every other command still finds
+  `CurrentTransaction == null` and behaves exactly as before.
+
+**Latent since the handler was written** — the feature had no UI, so nobody had ever pressed
+approve. Verified end to end after the fix: 200 with four `LOCKED` lines, suggestion moved to
+`APPROVED`, and four `item_area_locks` rows carrying the AI note. 680/680 tests pass.
+
+---
+
+## Lock-suggestion reasons are written for cooks, not engineers (2026-08-14)
+
+The per-item `reason` shown on the KDS was leaking internal vocabulary — "Món khai vị dùng bò,
+**valueDensity** cao và không thuộc **set/combo** nên khoá". The prompt only said `"reason": "1-2 câu
+tiếng Việt"`, so the model reused the terms the surrounding prompt taught it.
+
+- **Rule 5 added to the system prompt**: the per-item reason is shown to a cook on the kitchen
+  screen, so it must name dishes and ingredients rather than ids, must never use valueDensity /
+  itemId / materialId / knapsack / projectedGain / usableQty / shortfall / keep=, and must state the
+  trade-off in restaurant language. The aggregate `reasoning` is explicitly exempt — it stays
+  evidence-heavy because it backs the audit trail, not the screen.
+- After: *"Tạm dừng Nộm bò khô đu đủ để tiết kiệm thịt bò cho các món chính như Bún bò Huế, vừa đỡ
+  tốn bò mà không ảnh hưởng nhiều đến doanh thu chung."* Zero rows match the banned-term regex.
+
+**Also fixed a latent timeout.** `OverallTimeout` was 30s for the whole tool loop, and a real run
+took 24.8s across three round trips — so the slightly longer prompt tipped it into
+`TaskCanceledException`. The failure is quiet: the pipeline falls back to the bare OR plan and still
+publishes a suggestion, just with `LlmVerdict = null` and no item reasons. Raised to 90s; nothing
+waits on the Quartz path, and only the manual run-now endpoint has a caller. The regenerated run
+came back in 20.7s with verdict MODIFY.
+
+---
+
+## BOM material picker was offering sellable goods (2026-08-14)
+
+The ingredient dropdown on the recipe screen listed every stockable item without a recipe. That is
+not what makes something an ingredient — a canned drink is stockable and recipe-free, and it is sold,
+not cooked with. Measured on the demo database, **28 of the 31 items on offer were HANG_BAN** (7Up
+lon, Bia Heineken lon, Ba chỉ heo nướng…); only 3 were real materials.
+
+- **`GetBomMaterials` now also requires the item's MAIN category to descend from the
+  `NGUYEN_VAT_LIEU` root**, the same signal `CreateItem` already uses to decide an item is not
+  sellable. The lookup returns 3 rows instead of 31.
+- **`CreateBomLine` enforces the same rule** (`BomLine.MaterialNotRawMaterial`). Filtering the
+  dropdown only shapes what the UI offers; the endpoint takes any item id, and posting item 213
+  ("7Up lon") used to succeed — it now returns 400.
+- No data cleanup needed: **0 of 59** stored BOM lines had used a non-material item.
+
+`CategoryCodes.NguyenVatLieu` already existed and its doc comment already said "Raw materials
+consumed by recipes. Never ordered or cooked directly" — nothing referenced it outside the seeder.
+
+---
 
 ## Item.BaseUomId is now immutable (2026-08-09)
 

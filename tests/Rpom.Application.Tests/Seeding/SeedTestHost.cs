@@ -2,8 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Rpom.Application.Abstraction.Authentication;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
@@ -13,6 +11,7 @@ using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Database.Seeding;
 using Rpom.Infrastructure.Database.Seeding.Demo;
 using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Rpom.Infrastructure.Inventory;
 using Testcontainers.PostgreSql;
 
@@ -34,7 +33,14 @@ public class SeedTestHost : IAsyncDisposable
     /// <summary>Read-only context for assertions. Separate from the seeders' scoped contexts.</summary>
     public ApplicationDbContext Db { get; private set; } = null!;
 
-    public async Task StartAsync(bool withDemo)
+    public async Task StartAsync(
+        bool withDemo,
+        bool withPresentationRestaurant = false,
+        bool withPresentationMenu = false,
+        bool withPresentationPricing = false,
+        bool withPresentationInventory = false,
+        bool withPresentationBaseline = false,
+        bool withPresentationReportHistory = false)
     {
         await _db.StartAsync();
         string cs = _db.GetConnectionString();
@@ -47,16 +53,13 @@ public class SeedTestHost : IAsyncDisposable
                 .UseVector())
             .UseSnakeCaseNamingConvention());
 
-        // The bootstrap Owner is only seeded when a password is supplied (AccessSeeder skips it
-        // otherwise), so give it one — several rules assert that account exists.
         services.Configure<BootstrapOptions>(o =>
         {
-            o.OwnerUsername = "owner";
-            o.OwnerPassword = "Bootstrap!123";
-            o.OwnerFullName = "Bootstrap Owner";
+            o.PrintServiceUsername = "print-service";
+            o.PrintServicePassword = "PrintSvc!123";
         });
 
-        // AccessSeeder hashes the bootstrap Owner's password through this.
+        // Bootstrap human and service accounts hash their passwords through this.
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<IDateTimeProvider, Rpom.Infrastructure.Clock.DateTimeProvider>();
 
@@ -68,6 +71,8 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<IStockMovementService, StockMovementService>();
 
         services.AddScoped<AccessSeeder>();
+        services.AddScoped<BootstrapStaffSeeder>();
+        services.AddScoped<PrintServiceAccountSeeder>();
         services.AddScoped<SystemLookupSeeder>();
         services.AddScoped<ConfigValueSeeder>();
         services.AddScoped<RoundingConfigSeeder>();
@@ -79,6 +84,13 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<DemoStaffSeeder>();
         services.AddScoped<DemoOperationsSeeder>();
         services.AddScoped<DemoInventorySeeder>();
+        services.AddScoped<PresentationRestaurantSeeder>();
+        services.AddScoped<PresentationMenuSeeder>();
+        services.AddScoped<PresentationPricingSeeder>();
+        services.AddScoped<PresentationInventorySeeder>();
+        services.AddScoped<PresentationValidationSeeder>();
+        services.AddScoped<PresentationBaselineSeeder>();
+        services.AddScoped<PresentationReportHistorySeeder>();
 
         _provider = services.BuildServiceProvider();
 
@@ -89,6 +101,8 @@ public class SeedTestHost : IAsyncDisposable
 
             // ESSENTIAL — mirrors Program.cs order.
             await scope.ServiceProvider.GetRequiredService<AccessSeeder>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<BootstrapStaffSeeder>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<PrintServiceAccountSeeder>().SeedAsync();
             await scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>().SeedAsync();
             await scope.ServiceProvider.GetRequiredService<ConfigValueSeeder>().SeedAsync();
             await scope.ServiceProvider.GetRequiredService<RoundingConfigSeeder>().SeedAsync();
@@ -96,6 +110,37 @@ public class SeedTestHost : IAsyncDisposable
             if (withDemo)
             {
                 await scope.ServiceProvider.GetRequiredService<DemoDataSeeder>().SeedAsync();
+            }
+
+            if (withPresentationBaseline)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>().SeedAsync();
+            }
+            else if (withPresentationRestaurant || withPresentationMenu || withPresentationPricing
+                     || withPresentationInventory)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationRestaurantSeeder>().SeedAsync();
+            }
+
+            if (!withPresentationBaseline
+                && (withPresentationMenu || withPresentationPricing || withPresentationInventory))
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationMenuSeeder>().SeedAsync();
+            }
+
+            if (!withPresentationBaseline && (withPresentationPricing || withPresentationInventory))
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationPricingSeeder>().SeedAsync();
+            }
+
+            if (!withPresentationBaseline && withPresentationInventory)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationInventorySeeder>().SeedAsync();
+            }
+
+            if (withPresentationReportHistory)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationReportHistorySeeder>().SeedAsync();
             }
         }
 
@@ -113,6 +158,8 @@ public class SeedTestHost : IAsyncDisposable
     {
         await using var scope = _provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<AccessSeeder>().SeedAsync();
+        await scope.ServiceProvider.GetRequiredService<BootstrapStaffSeeder>().SeedAsync();
+        await scope.ServiceProvider.GetRequiredService<PrintServiceAccountSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<ConfigValueSeeder>().SeedAsync();
         await scope.ServiceProvider.GetRequiredService<RoundingConfigSeeder>().SeedAsync();
@@ -122,13 +169,38 @@ public class SeedTestHost : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
+    public async Task SeedPresentationInventoryAgainAsync()
     {
-        if (Db is not null) await Db.DisposeAsync();
-        if (_provider is not null) await _provider.DisposeAsync();
-        await _db.DisposeAsync();
+        await using var scope = _provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PresentationInventorySeeder>().SeedAsync();
     }
 
+    public async Task SeedPresentationBaselineAgainAsync()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>().SeedAsync();
+    }
+
+    public async Task SeedPresentationReportHistoryAgainAsync()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PresentationReportHistorySeeder>().SeedAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Db is not null)
+        {
+            await Db.DisposeAsync();
+        }
+
+        if (_provider is not null)
+        {
+            await _provider.DisposeAsync();
+        }
+
+        await _db.DisposeAsync();
+    }
 }
 
 /// <summary>Shared per test class: essential layer only (Seed:Demo OFF).</summary>
@@ -142,5 +214,35 @@ public sealed class EssentialSeedFixture : SeedTestHost, IAsyncLifetime
 public sealed class DemoSeedFixture : SeedTestHost, IAsyncLifetime
 {
     public Task InitializeAsync() => StartAsync(withDemo: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationRestaurantSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationRestaurant: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationMenuSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationMenu: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationPricingSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationPricing: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationInventorySeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationInventory: true);
+    Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
+}
+
+public sealed class PresentationBaselineSeedFixture : SeedTestHost, IAsyncLifetime
+{
+    public Task InitializeAsync() => StartAsync(withDemo: false, withPresentationBaseline: true);
     Task IAsyncLifetime.DisposeAsync() => DisposeAsync().AsTask();
 }

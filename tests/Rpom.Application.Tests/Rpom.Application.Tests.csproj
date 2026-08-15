@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Rpom.Api\Rpom.Api.csproj" />
     <ProjectReference Include="..\..\src\Rpom.Application\Rpom.Application.csproj" />
     <ProjectReference Include="..\..\src\Rpom.Domain\Rpom.Domain.csproj" />
     <ProjectReference Include="..\..\src\Rpom.Infrastructure\Rpom.Infrastructure.csproj" />

@@ -36,8 +36,9 @@ public static class ShiftReport
     {
         public async Task<Result<IReadOnlyList<Response>>> Handle(Query q, CancellationToken ct)
         {
-            var from = q.Filter.FromDate ?? DateTime.UtcNow.Date.AddDays(-7);
-            var to = q.Filter.ToDate ?? DateTime.UtcNow.Date.AddDays(1).AddTicks(-1);
+            var now = DateTime.UtcNow;
+            var from = q.Filter.ResolveFrom(now, defaultDaysBack: 7);
+            var to = q.Filter.ResolveTo(now);
 
             var query = db.CashDrawerSessions
                 .Include(d => d.Counter)

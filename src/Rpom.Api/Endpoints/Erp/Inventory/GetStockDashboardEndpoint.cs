@@ -21,7 +21,7 @@ internal sealed class GetStockDashboardEndpoint : IEndpoint
                         await sender.Send(new GetStockDashboard.Query(search, lowStock), ct);
                     return result.MatchOk();
                 })
-            .RequireAuthorization(Permissions.MasterDataView)
+            .RequireAuthorization(Permissions.InventoryView)
             .WithTags("Inventory")
             .WithName("GetStockDashboard")
             .Produces<ApiResult<IReadOnlyList<GetStockDashboard.StockItem>>>()
