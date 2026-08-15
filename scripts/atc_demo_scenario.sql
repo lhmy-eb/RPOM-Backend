@@ -1,101 +1,303 @@
--- ATC live-demo queue setup. Run right BEFORE demoing (timing is relative to now()).
--- Re-runnable. Sets up a clean, curated PENDING queue that shows every case on screen.
---   Step A: cancel stale junk PENDING (dev seed >1 day old) so the strip shows only demo data.
---   Step B: (re)insert curated demo lines, marked notes='__ATC_DEMO__', timed relative to now().
---   Step C: pin one demo order (station 1) to show the pin override.
---   Step D: widen top_n so all demo lines show.
+-- Curated ATC queue for a KDS-only presentation.
+-- Run right before presenting because every SentAt is relative to now().
+-- Re-runnable on a seeded presentation database; no hard-coded order/ticket IDs.
 --
--- Run:  docker compose exec -T postgres psql -U postgres -d rpom < scripts/atc_demo_scenario.sql
--- Undo: UPDATE config_values SET value='5' WHERE code='kitchen.atc.top_n';
---       DELETE FROM order_items WHERE notes='__ATC_DEMO__';
---       DELETE FROM kitchen_order_pins WHERE order_id=5 AND kitchen_station_id=1;
---       (cancelled junk stays cancelled — it was stale test data.)
+-- Visible KDS data uses real table codes and real menu-item names:
+--   T08: Lẩu hải sản (lượt 1), Cơm gà Hải Nam (lượt 2)
+--   T09: Nộm sứa hoa chuối (lượt 1), Gỏi tôm càng (lượt 2)
+--   T10: Phở gà (lượt 1), Lẩu riêu cua bắp bò (lượt 2)
+--   VIP3: Mì xào hải sản, Hối
+--   VIP4: Gỏi gà xé phay + Bún bò Huế, Ghim
 --
--- Prerequisite: run scripts/atc_demo_seed.sql first (PrepMinutes + cook history).
+-- Prerequisite: run scripts/atc_demo_seed.sql first.
+-- Undo: re-run this script for a fresh queue, or delete tickets whose
+--       notes='__ATC_KDS__' on the presentation database.
 
 \set ON_ERROR_STOP on
 BEGIN;
 
--- ---------- Step A: park stale junk so the demo screen is clean ----------
--- Standalone lines:
-UPDATE order_items
-SET status='CANCELLED', cancelled_at=now(), updated_at=now()
-WHERE status='PENDING'
-  AND sent_at < now() - interval '1 day'
-  AND notes IS DISTINCT FROM '__ATC_DEMO__';
--- Set-menu components (the handler unions these too — clock off the parent's sent_at):
-UPDATE order_item_details d
-SET status='CANCELLED', updated_at=now()
-FROM order_items oi
-WHERE d.order_item_id = oi.id
-  AND d.status='PENDING'
-  AND oi.sent_at < now() - interval '1 day';
+-- Fail early instead of silently creating an incomplete KDS queue.
+DO $$
+BEGIN
+  IF (
+    SELECT count(*)
+    FROM (VALUES
+      ('T08', 'Sảnh chính'),
+      ('T09', 'Sảnh chính'),
+      ('T10', 'Sảnh chính'),
+      ('VIP3', 'Khu VIP'),
+      ('VIP4', 'Khu VIP')
+    ) AS e(table_code, area_name)
+    JOIN tables tb ON tb.code = e.table_code AND tb.is_active
+    JOIN areas a ON a.id = tb.area_id AND a.name = e.area_name AND a.is_active
+    JOIN counters c ON c.id = a.counter_id
+                   AND c.name = 'Quầy Trung Tâm'
+                   AND c.is_active
+  ) <> 5 THEN
+    RAISE EXCEPTION 'Required active ATC tables T08, T09, T10, VIP3, VIP4 are missing';
+  END IF;
 
--- ---------- Step B: curated demo lines ----------
-DELETE FROM order_items WHERE notes='__ATC_DEMO__';
+  IF NOT EXISTS (
+    SELECT 1
+    FROM cash_drawer_sessions cds
+    JOIN counters c ON c.id = cds.counter_id
+    WHERE c.name = 'Quầy Trung Tâm'
+      AND c.is_active
+  ) THEN
+    RAISE EXCEPTION 'ATC scenario requires a cash drawer session at Quầy Trung Tâm as ticket context';
+  END IF;
 
--- (order_id, ticket_id, item_id, prep-for-comment, minutes_ago, rushed)
--- BN (station 1) main cast on order 1 / ticket 76:
---   Lẩu hải sản p30 sent 12'  → FIFO #1 (oldest), ATC pushes to bottom
---   Cơm gà HN   p8  sent 9'   → already late
---   Nộm sứa     p5  sent 3'   → quick + near due → ATC top of the non-override group
---   Gỏi tôm     p5  sent 1'   → quick, newest
---   Phở gà      p6  sent 5'
---   Lẩu riêu    p28 sent 2'   → slow, newest → ATC bottom
---   Mì xào HS   p8  sent 4'  RUSHED → forced to #1 (rush override)
-INSERT INTO order_items
-  (order_id, ticket_id, item_id, item_code, item_name, uom_id, uom_code, uom_name,
-   unit_price, kitchen_station_id, status, quantity, is_rushed, notes, sent_at, created_at, updated_at)
-SELECT d.order_id, d.ticket_id, i.id, i.code, i.name, 3, 'PLATE', 'Đĩa',
-       0, i.kitchen_station_id, 'PENDING', 1, d.rushed, '__ATC_DEMO__',
-       now() - (d.mins || ' min')::interval, now(), now()
-FROM (VALUES
-    (1::bigint, 76::bigint, 89, 12, false),
-    (1, 76, 42,  9, false),
-    (1, 76,  5,  3, false),
-    (1, 76, 10,  1, false),
-    (1, 76, 60,  5, false),
-    (1, 76, 91,  2, false),
-    (1, 76, 76,  4, true )          -- RUSHED
-) AS d(order_id, ticket_id, item_id, mins, rushed)
-JOIN items i ON i.id = d.item_id;
+  IF NOT EXISTS (
+    SELECT 1 FROM kitchen_stations WHERE code = 'BN' AND is_active
+  ) THEN
+    RAISE EXCEPTION 'Required active kitchen station BN is missing';
+  END IF;
 
--- BN pinned order (order 5 / ticket 77): floats above non-rushed by the pin override
-INSERT INTO order_items
-  (order_id, ticket_id, item_id, item_code, item_name, uom_id, uom_code, uom_name,
-   unit_price, kitchen_station_id, status, quantity, notes, sent_at, created_at, updated_at)
-SELECT d.order_id, d.ticket_id, i.id, i.code, i.name, 3, 'PLATE', 'Đĩa',
-       0, i.kitchen_station_id, 'PENDING', 1, '__ATC_DEMO__',
-       now() - (d.mins || ' min')::interval, now(), now()
-FROM (VALUES
-    (5::bigint, 77::bigint, 62, 6),
-    (5, 77, 12, 7)
-) AS d(order_id, ticket_id, item_id, mins)
-JOIN items i ON i.id = d.item_id;
+  IF (
+    SELECT count(*)
+    FROM (VALUES
+      ( 5, 'KV_GOI_005', 'Nộm sứa hoa chuối'),
+      (10, 'KV_GOI_010', 'Gỏi tôm càng'),
+      (12, 'KV_GOI_012', 'Gỏi gà xé phay'),
+      (42, 'MC_COM_042', 'Cơm gà Hải Nam'),
+      (60, 'MC_PHO_060', 'Phở gà'),
+      (62, 'MC_PHO_062', 'Bún bò Huế'),
+      (76, 'MC_MI_076', 'Mì xào hải sản'),
+      (89, 'LN_LAU_089', 'Lẩu hải sản'),
+      (91, 'LN_LAU_091', 'Lẩu riêu cua bắp bò')
+    ) AS e(item_id, item_code, item_name)
+    JOIN items i ON i.id = e.item_id
+                AND i.code = e.item_code
+                AND i.name = e.item_name
+    JOIN kitchen_stations ks ON ks.id = i.kitchen_station_id
+                            AND ks.code = 'BN'
+  ) <> 9 THEN
+    RAISE EXCEPTION 'ATC scenario requires the exact nine curated items at station BN';
+  END IF;
 
--- BL (station 2) fast-station cast on order 1 / ticket 76: all p≈1 → score ≈ 1.0, QUICK
-INSERT INTO order_items
-  (order_id, ticket_id, item_id, item_code, item_name, uom_id, uom_code, uom_name,
-   unit_price, kitchen_station_id, status, quantity, notes, sent_at, created_at, updated_at)
-SELECT d.order_id, d.ticket_id, i.id, i.code, i.name, 3, 'PLATE', 'Đĩa',
-       0, i.kitchen_station_id, 'PENDING', 1, '__ATC_DEMO__',
-       now() - (d.mins || ' min')::interval, now(), now()
-FROM (VALUES
-    (1::bigint, 76::bigint, 214, 2),   -- Sprite p1
-    (1, 76, 208, 1),                   -- Bia Sapporo p1
-    (1, 76, 201, 3)                    -- Bia Saigon Special p2
-) AS d(order_id, ticket_id, item_id, mins)
-JOIN items i ON i.id = d.item_id;
+  IF (
+    SELECT count(*) FROM order_items
+    WHERE notes = '__ATC_SEED__'
+  ) <> 63 THEN
+    RAISE EXCEPTION 'Run atc_demo_seed.sql first: expected 63 ATC history rows';
+  END IF;
 
--- ---------- Step C: pin the demo order 5 for station 1 (BN) ----------
-INSERT INTO kitchen_order_pins (kitchen_station_id, order_id, pinned_at, pinned_by_staff_id)
-VALUES (1, 5, now(), 1)
-ON CONFLICT (kitchen_station_id, order_id) DO UPDATE SET pinned_at = excluded.pinned_at;
+  IF EXISTS (
+    SELECT 1
+    FROM order_items oi
+    JOIN tickets tk ON tk.id = oi.ticket_id
+    JOIN kitchen_stations ks ON ks.id = oi.kitchen_station_id
+    WHERE ks.code = 'BN'
+      AND oi.status IN ('PENDING','PROCESSING','READY')
+      AND tk.notes IS DISTINCT FROM '__ATC_KDS__'
+  ) THEN
+    RAISE EXCEPTION 'BN contains an active operational queue; finish it in OMS/KDS before resetting ATC';
+  END IF;
 
--- ---------- Step D: widen top_n so all demo lines show ----------
-UPDATE config_values SET value='8', updated_at=now() WHERE code='kitchen.atc.top_n';
+  IF EXISTS (
+    SELECT 1
+    FROM order_item_details oid
+    JOIN order_items oi ON oi.id = oid.order_item_id
+    JOIN tickets tk ON tk.id = oi.ticket_id
+    JOIN kitchen_stations ks ON ks.id = oid.kitchen_station_id
+    WHERE ks.code = 'BN'
+      AND oid.status IN ('PENDING','PROCESSING','READY')
+      AND tk.notes IS DISTINCT FROM '__ATC_KDS__'
+  ) THEN
+    RAISE EXCEPTION 'BN contains an active operational Set Menu component; finish it in OMS/KDS before resetting ATC';
+  END IF;
+END $$;
+
+-- ---------- Step A: remove a previous curated queue ----------
+DELETE FROM order_items WHERE notes = '__ATC_DEMO__'; -- compatibility with the old script
+
+DELETE FROM kitchen_order_pins p
+USING orders o, tickets t
+WHERE p.order_id = o.id
+  AND o.ticket_id = t.id
+  AND t.notes = '__ATC_KDS__';
+
+DELETE FROM order_items oi
+USING tickets t
+WHERE oi.ticket_id = t.id
+  AND t.notes = '__ATC_KDS__';
+
+DELETE FROM orders o
+USING tickets t
+WHERE o.ticket_id = t.id
+  AND t.notes = '__ATC_KDS__';
+
+DELETE FROM tickets WHERE notes = '__ATC_KDS__';
+
+-- ---------- Step B: create five real-looking open tickets ----------
+WITH session_context AS (
+  SELECT cds.id AS cash_drawer_session_id, cds.counter_id, cds.shift_id
+  FROM cash_drawer_sessions cds
+  JOIN counters c ON c.id = cds.counter_id
+  WHERE c.name = 'Quầy Trung Tâm'
+    AND c.is_active
+  ORDER BY (cds.status = 'OPEN') DESC, cds.id DESC
+  LIMIT 1
+),
+ticket_map(table_code, area_name, suffix, guest_count) AS (VALUES
+  ('T08',  'Sảnh chính', '91', 4::smallint),
+  ('T09',  'Sảnh chính', '92', 4::smallint),
+  ('T10',  'Sảnh chính', '93', 6::smallint),
+  ('VIP3', 'Khu VIP',    '94', 6::smallint),
+  ('VIP4', 'Khu VIP',    '95', 8::smallint)
+)
+INSERT INTO tickets (
+  code, table_id, area_id, counter_id, cash_drawer_session_id, shift_id,
+  guest_count, waiter_staff_id, status, opened_at, notes, created_at, updated_at
+)
+SELECT
+  'T-' || to_char(current_date, 'YYYYMMDD') || '-QuầyTrungTâm-' || tm.suffix,
+  tb.id, a.id, c.id, sc.cash_drawer_session_id, sc.shift_id,
+  tm.guest_count,
+  (SELECT id FROM staff_accounts WHERE username = 'order01' LIMIT 1),
+  'OPEN', now() - interval '20 min', '__ATC_KDS__', now(), now()
+FROM ticket_map tm
+JOIN tables tb ON tb.code = tm.table_code AND tb.is_active
+JOIN areas a ON a.id = tb.area_id
+            AND a.name = tm.area_name
+            AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
+JOIN session_context sc ON sc.counter_id = c.id;
+
+-- ---------- Step C: create eight sent kitchen orders ----------
+WITH order_map(table_code, area_name, order_number, minutes_ago) AS (VALUES
+  ('T08',  'Sảnh chính', 1::smallint, 12),
+  ('T08',  'Sảnh chính', 2::smallint,  9),
+  ('VIP4', 'Khu VIP',    1::smallint,  7),
+  ('T10',  'Sảnh chính', 1::smallint,  5),
+  ('VIP3', 'Khu VIP',    1::smallint,  4),
+  ('T09',  'Sảnh chính', 1::smallint,  3),
+  ('T10',  'Sảnh chính', 2::smallint,  2),
+  ('T09',  'Sảnh chính', 2::smallint,  1)
+)
+INSERT INTO orders (
+  ticket_id, order_number, status, sent_at, created_by_staff_id,
+  created_at, updated_at
+)
+SELECT
+  tk.id, om.order_number, 'SENT', now() - (om.minutes_ago || ' min')::interval,
+  (SELECT id FROM staff_accounts WHERE username = 'order01' LIMIT 1),
+  now(), now()
+FROM order_map om
+JOIN tables tb ON tb.code = om.table_code AND tb.is_active
+JOIN areas a ON a.id = tb.area_id AND a.name = om.area_name AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
+JOIN tickets tk ON tk.table_id = tb.id
+               AND tk.area_id = a.id
+               AND tk.counter_id = c.id
+               AND tk.notes = '__ATC_KDS__';
+
+-- ---------- Step D: create nine PENDING Bếp Nóng dishes ----------
+WITH line_map(table_code, area_name, order_number, item_id, minutes_ago, rushed) AS (VALUES
+  ('T08',  'Sảnh chính', 1::smallint, 89, 12, false), -- Lẩu hải sản, oldest
+  ('T08',  'Sảnh chính', 2::smallint, 42,  9, false), -- Cơm gà Hải Nam
+  ('VIP4', 'Khu VIP',    1::smallint, 12,  7, false), -- Gỏi gà xé phay, pinned order
+  ('VIP4', 'Khu VIP',    1::smallint, 62,  6, false), -- Bún bò Huế, pinned order
+  ('T10',  'Sảnh chính', 1::smallint, 60,  5, false), -- Phở gà
+  ('VIP3', 'Khu VIP',    1::smallint, 76,  4, true ), -- Mì xào hải sản, rushed
+  ('T09',  'Sảnh chính', 1::smallint,  5,  3, false), -- Nộm sứa hoa chuối
+  ('T10',  'Sảnh chính', 2::smallint, 91,  2, false), -- Lẩu riêu cua bắp bò
+  ('T09',  'Sảnh chính', 2::smallint, 10,  1, false)  -- Gỏi tôm càng
+)
+INSERT INTO order_items (
+  order_id, ticket_id, item_id, item_code, item_name,
+  uom_id, uom_code, uom_name, unit_price, kitchen_station_id,
+  status, quantity, is_rushed, sent_at, created_at, updated_at
+)
+SELECT
+  o.id, tk.id, i.id, i.code, i.name,
+  u.id, u.code, u.name, 0, i.kitchen_station_id,
+  'PENDING', 1, lm.rushed,
+  now() - (lm.minutes_ago || ' min')::interval, now(), now()
+FROM line_map lm
+JOIN tables tb ON tb.code = lm.table_code AND tb.is_active
+JOIN areas a ON a.id = tb.area_id AND a.name = lm.area_name AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
+JOIN tickets tk ON tk.table_id = tb.id
+               AND tk.area_id = a.id
+               AND tk.counter_id = c.id
+               AND tk.notes = '__ATC_KDS__'
+JOIN orders o ON o.ticket_id = tk.id AND o.order_number = lm.order_number
+JOIN items i ON i.id = lm.item_id
+JOIN kitchen_stations ks ON ks.id = i.kitchen_station_id
+                        AND ks.code = 'BN'
+JOIN uoms u ON u.id = i.base_uom_id;
+
+-- ---------- Step E: pin VIP4 at Bếp Nóng ----------
+INSERT INTO kitchen_order_pins (
+  kitchen_station_id, order_id, pinned_at, pinned_by_staff_id
+)
+SELECT
+  ks.id, o.id, now(),
+  coalesce(
+    (SELECT id FROM staff_accounts WHERE username = 'kitchen01' LIMIT 1),
+    (SELECT id FROM staff_accounts ORDER BY id LIMIT 1)
+  )
+FROM tickets tk
+JOIN tables tb ON tb.id = tk.table_id AND tb.code = 'VIP4' AND tb.is_active
+JOIN areas a ON a.id = tb.area_id AND a.name = 'Khu VIP' AND a.is_active
+JOIN counters c ON c.id = a.counter_id
+               AND c.name = 'Quầy Trung Tâm'
+               AND c.is_active
+JOIN orders o ON o.ticket_id = tk.id AND o.order_number = 1
+CROSS JOIN kitchen_stations ks
+WHERE tk.notes = '__ATC_KDS__'
+  AND tk.area_id = a.id
+  AND tk.counter_id = c.id
+  AND ks.code = 'BN'
+ON CONFLICT (kitchen_station_id, order_id)
+DO UPDATE SET pinned_at = excluded.pinned_at,
+              pinned_by_staff_id = excluded.pinned_by_staff_id;
+
+-- ---------- Step F: show all eight recommendations ----------
+UPDATE config_values
+SET value = '8', updated_at = now()
+WHERE code = 'kitchen.atc.top_n';
 
 COMMIT;
 
-SELECT 'demo PENDING lines' AS metric, kitchen_station_id AS station, count(*) AS n
-FROM order_items WHERE notes='__ATC_DEMO__' GROUP BY kitchen_station_id ORDER BY 2;
+SELECT tb.code AS table_code, o.order_number, i.name AS item_name,
+       oi.status, oi.is_rushed,
+       round(extract(epoch FROM (now() - oi.sent_at)) / 60.0, 1) AS minutes_waiting
+FROM order_items oi
+JOIN orders o ON o.id = oi.order_id
+JOIN tickets tk ON tk.id = oi.ticket_id
+JOIN tables tb ON tb.id = tk.table_id
+JOIN items i ON i.id = oi.item_id
+WHERE tk.notes = '__ATC_KDS__'
+ORDER BY oi.sent_at;
+
+SELECT count(*) AS pending_rows,
+       count(DISTINCT oi.item_id) AS distinct_items,
+       count(*) FILTER (WHERE oi.is_rushed) AS rushed_rows,
+       CASE WHEN count(*) = 9
+                  AND count(DISTINCT oi.item_id) = 9
+                  AND count(*) FILTER (WHERE oi.is_rushed) = 1
+            THEN 'PASS' ELSE 'FAIL' END AS invariant
+FROM order_items oi
+JOIN tickets tk ON tk.id = oi.ticket_id
+JOIN kitchen_stations ks ON ks.id = oi.kitchen_station_id
+WHERE tk.notes = '__ATC_KDS__'
+  AND ks.code = 'BN'
+  AND oi.status = 'PENDING';
+
+SELECT count(*) AS unmarked_active_bn_details,
+       CASE WHEN count(*) = 0 THEN 'PASS' ELSE 'FAIL' END AS invariant
+FROM order_item_details oid
+JOIN order_items oi ON oi.id = oid.order_item_id
+JOIN tickets tk ON tk.id = oi.ticket_id
+JOIN kitchen_stations ks ON ks.id = oid.kitchen_station_id
+WHERE ks.code = 'BN'
+  AND oid.status IN ('PENDING','PROCESSING','READY')
+  AND tk.notes IS DISTINCT FROM '__ATC_KDS__';

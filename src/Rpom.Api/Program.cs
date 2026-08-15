@@ -1,13 +1,14 @@
+using Microsoft.Extensions.Options;
 using Rpom.Api;
 using Rpom.Api.Endpoints;
 using Rpom.Api.Extensions;
 using Rpom.Api.Middleware;
 using Rpom.Application;
 using Rpom.Infrastructure;
-using Microsoft.Extensions.Options;
 using Rpom.Infrastructure.Database.Seeding;
-using Rpom.Infrastructure.Database.Seeding.Essential;
 using Rpom.Infrastructure.Database.Seeding.Demo;
+using Rpom.Infrastructure.Database.Seeding.Essential;
+using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Serilog;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -55,6 +56,14 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
     AccessSeeder accessSeeder = scope.ServiceProvider.GetRequiredService<AccessSeeder>();
     await accessSeeder.SeedAsync();
 
+    BootstrapStaffSeeder bootstrapStaffSeeder =
+        scope.ServiceProvider.GetRequiredService<BootstrapStaffSeeder>();
+    await bootstrapStaffSeeder.SeedAsync();
+
+    PrintServiceAccountSeeder printServiceAccountSeeder =
+        scope.ServiceProvider.GetRequiredService<PrintServiceAccountSeeder>();
+    await printServiceAccountSeeder.SeedAsync();
+
     SystemLookupSeeder systemLookupSeeder = scope.ServiceProvider.GetRequiredService<SystemLookupSeeder>();
     await systemLookupSeeder.SeedAsync();
 
@@ -65,9 +74,22 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
     await roundingConfigSeeder.SeedAsync();
 }
 
-// Seed demo data — only when Seed:Demo=true.
+// Presentation baseline runs only when Seed:PresentationBaseline=true, demo data only when
+// Seed:Demo=true. Both decisions resolve first so a forbidden Production demo flag aborts startup
+// before the baseline writes anything.
 SeedOptions seedOptions = app.Services.GetRequiredService<IOptions<SeedOptions>>().Value;
-if (seedOptions.Demo)
+(bool runPresentation, bool runDemo) = SeedExecutionPolicy.Resolve(
+    app.Environment.EnvironmentName, seedOptions.Demo, seedOptions.PresentationBaseline);
+
+if (runPresentation)
+{
+    await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+    PresentationBaselineSeeder presentationSeeder =
+        scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>();
+    await presentationSeeder.SeedAsync();
+}
+
+if (runDemo)
 {
     DemoDataSeeder demoDataSeeder = app.Services.GetRequiredService<DemoDataSeeder>();
     await demoDataSeeder.SeedAsync();

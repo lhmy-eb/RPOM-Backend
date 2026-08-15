@@ -4,6 +4,27 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Production presentation baseline seeding (2026-08-15)
+
+The presentation database had to be built by hand through NextERP the night before a defence:
+two counters, 23 tables, three kitchens, 57 dishes with the nine ATC IDs the KDS scripts hard-code,
+prices, discounts, BOMs and opening stock. Any typo surfaced on stage.
+
+`Seed:PresentationBaseline=true` now builds that master data from a single declarative catalog
+(`Database/Seeding/Presentation/`). It is off by default and, unlike `Seed:Demo`, it is allowed in
+Production — it creates master data only, never a Ticket, Order, Payment, drawer or invoice, so the
+five operational flows are still performed live.
+
+- One transaction guarded by `pg_advisory_xact_lock`: several API replicas starting at once
+  serialize instead of each posting its own opening stock.
+- Create-or-verify, never update. An existing row that disagrees with the catalog throws naming the
+  code or ID; opening stock is skipped for any item that already has a movement, so a rerun cannot
+  top up or reset balances.
+- Postflight refuses to commit unless exactly the nine ATC items route to `BN` (checked over every
+  item, not just the seeded ones), all 57 dishes are priced, exactly `GIAM10` and `GIAM100`
+  auto-apply, and the objects the presenter creates on stage are still absent.
+- `SeedExecutionPolicy.Resolve` decides both flags before any seeder writes, so `Seed:Demo=true` in
+  Production aborts startup instead of leaving a half-built baseline behind.
 ## Cross-counter reservation list (2026-08-13)
 
 `GetReservationList` (`GET /api/reservations`) stays counter/date-required, unchanged — nothing else

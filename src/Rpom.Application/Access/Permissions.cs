@@ -21,6 +21,10 @@ public static class Permissions
     public const string MasterDataView = "master_data:view";
     public const string MasterDataManage = "master_data:manage";
 
+    // ============ Inventory — Manager/Owner ==========
+    public const string InventoryView = "inventory:view";
+    public const string InventoryManage = "inventory:manage";
+
     // ============ POS — Order Staff + Cashier ============
     public const string TicketOpen = "ticket:open";
     public const string TicketViewDetail = "ticket:view_detail";
@@ -134,4 +138,12 @@ public static class Permissions
     public const string ScheduleViewOwn = "schedule:view_own";
     public const string SwapRequest = "swap:request";
     public const string SwapApprove = "swap:approve";
+
+    /// <summary>Every declared permission code, used by full-access bootstrap roles.</summary>
+    public static readonly IReadOnlyList<string> All = typeof(Permissions)
+        .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+        .Where(field => field.IsLiteral && !field.IsInitOnly && field.FieldType == typeof(string))
+        .Select(field => (string)field.GetRawConstantValue()!)
+        .Distinct(StringComparer.Ordinal)
+        .ToArray();
 }

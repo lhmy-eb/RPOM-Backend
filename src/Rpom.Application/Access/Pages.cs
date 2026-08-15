@@ -65,4 +65,12 @@ public static class Pages
     public const string KitchenKds = "kitchen.kds";
     public const string KitchenStations = "kitchen.stations";
     public const string KitchenIngredients = "kitchen.ingredients";
+
+    /// <summary>Every declared page code, used by full-access bootstrap roles.</summary>
+    public static readonly IReadOnlyList<string> All = typeof(Pages)
+        .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+        .Where(field => field.IsLiteral && !field.IsInitOnly && field.FieldType == typeof(string))
+        .Select(field => (string)field.GetRawConstantValue()!)
+        .Distinct(StringComparer.Ordinal)
+        .ToArray();
 }
