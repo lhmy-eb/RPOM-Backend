@@ -44,4 +44,21 @@ public sealed class SeedExecutionPolicyTests
     {
         SeedExecutionPolicy.ShouldRunDemo("Production", false).Should().BeFalse();
     }
+
+    [Fact]
+    public void Resolve_ProductionWithBothFlags_FailsBeforeApprovingPresentation()
+    {
+        Action act = () => SeedExecutionPolicy.Resolve(
+            "Production", demoEnabled: true, presentationEnabled: true);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Seed:Demo=true*Production*");
+    }
+
+    [Fact]
+    public void Resolve_ProductionWithPresentationOnly_RunsPresentationWithoutDemo()
+    {
+        SeedExecutionPolicy.Resolve("Production", demoEnabled: false, presentationEnabled: true)
+            .Should().Be((true, false));
+    }
 }

@@ -1,13 +1,13 @@
+using Microsoft.Extensions.Options;
 using Rpom.Api;
 using Rpom.Api.Endpoints;
 using Rpom.Api.Extensions;
 using Rpom.Api.Middleware;
 using Rpom.Application;
 using Rpom.Infrastructure;
-using Microsoft.Extensions.Options;
 using Rpom.Infrastructure.Database.Seeding;
-using Rpom.Infrastructure.Database.Seeding.Essential;
 using Rpom.Infrastructure.Database.Seeding.Demo;
+using Rpom.Infrastructure.Database.Seeding.Essential;
 using Rpom.Infrastructure.Database.Seeding.Presentation;
 using Serilog;
 
@@ -74,9 +74,14 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
     await roundingConfigSeeder.SeedAsync();
 }
 
-// Seed demo data — only when Seed:Demo=true.
+// Presentation baseline runs only when Seed:PresentationBaseline=true, demo data only when
+// Seed:Demo=true. Both decisions resolve first so a forbidden Production demo flag aborts startup
+// before the baseline writes anything.
 SeedOptions seedOptions = app.Services.GetRequiredService<IOptions<SeedOptions>>().Value;
-if (SeedExecutionPolicy.ShouldRunPresentation(seedOptions.PresentationBaseline))
+(bool runPresentation, bool runDemo) = SeedExecutionPolicy.Resolve(
+    app.Environment.EnvironmentName, seedOptions.Demo, seedOptions.PresentationBaseline);
+
+if (runPresentation)
 {
     await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
     PresentationBaselineSeeder presentationSeeder =
@@ -84,7 +89,7 @@ if (SeedExecutionPolicy.ShouldRunPresentation(seedOptions.PresentationBaseline))
     await presentationSeeder.SeedAsync();
 }
 
-if (SeedExecutionPolicy.ShouldRunDemo(app.Environment.EnvironmentName, seedOptions.Demo))
+if (runDemo)
 {
     DemoDataSeeder demoDataSeeder = app.Services.GetRequiredService<DemoDataSeeder>();
     await demoDataSeeder.SeedAsync();

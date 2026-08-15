@@ -2,8 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using Rpom.Application.Abstraction.Authentication;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
@@ -178,11 +176,18 @@ public class SeedTestHost : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Db is not null) await Db.DisposeAsync();
-        if (_provider is not null) await _provider.DisposeAsync();
+        if (Db is not null)
+        {
+            await Db.DisposeAsync();
+        }
+
+        if (_provider is not null)
+        {
+            await _provider.DisposeAsync();
+        }
+
         await _db.DisposeAsync();
     }
-
 }
 
 /// <summary>Shared per test class: essential layer only (Seed:Demo OFF).</summary>

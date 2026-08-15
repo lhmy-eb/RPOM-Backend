@@ -201,7 +201,16 @@ public sealed class PresentationMenuSeeder(
     {
         int rootId = await db.Categories.Where(x => x.Code == "HANG_BAN")
             .Select(x => x.Id).SingleAsync(ct);
-        List<int> areaIds = await db.Areas.Select(x => x.Id).ToListAsync(ct);
+
+        // Only the four baseline areas get the menu root. Areas created later by the restaurant owner
+        // choose their own categories through ERP and must not be rewritten by a rerun.
+        HashSet<string> counterNames = PresentationSeedCatalog.Counters.Select(x => x.Name).ToHashSet();
+        HashSet<string> areaNames = PresentationSeedCatalog.Counters
+            .SelectMany(x => x.Areas).Select(x => x.Name).ToHashSet();
+        List<int> areaIds = await db.Areas
+            .Where(x => counterNames.Contains(x.Counter.Name) && areaNames.Contains(x.Name))
+            .Select(x => x.Id)
+            .ToListAsync(ct);
 
         foreach (int areaId in areaIds)
         {

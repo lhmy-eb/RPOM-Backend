@@ -14,6 +14,13 @@ public sealed class PresentationBaselineSeeder(
     PresentationInventorySeeder inventory,
     ILogger<PresentationBaselineSeeder> logger)
 {
+    /// <summary>
+    ///     Serializes concurrent baseline runs. Several API instances can start against the same
+    ///     database at once; without this lock each would read an empty stock ledger and post its own
+    ///     opening movement, doubling the tồn đầu kỳ.
+    /// </summary>
+    private const long AdvisoryLockKey = 2026081501L;
+
     public async Task SeedAsync(CancellationToken ct = default)
     {
         logger.LogInformation("Starting presentation baseline seed.");
@@ -25,6 +32,10 @@ public sealed class PresentationBaselineSeeder(
             await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
             try
             {
+                // Released automatically when the transaction ends, so a rerun never sees a stale lock.
+                await db.Database.ExecuteSqlAsync(
+                    $"SELECT pg_advisory_xact_lock({AdvisoryLockKey})", ct);
+
                 await restaurant.SeedAsync(ct);
                 await menu.SeedAsync(ct);
                 await pricing.SeedAsync(ct);

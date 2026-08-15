@@ -66,4 +66,14 @@ public sealed class PresentationSeedContractTests
         PresentationSeedCatalog.BomLines.Should()
             .NotContain(x => x.MaterialCode == "NVL_GAO_ST25");
     }
+
+    [Fact]
+    public void OpeningInventory_MatchesTheApprovedCategoryProfileAndTwentyPercentThreshold()
+    {
+        PresentationSeedCatalog.Materials
+            .Where(x => x.CategoryCode == "NVL_THIT_GIA_CAM")
+            .Should().OnlyContain(x => x.OpeningQuantity == 15m && x.LowStockThreshold == 3m);
+        PresentationSeedCatalog.DirectStockItems.Should().OnlyContain(x =>
+            x.OpeningQuantity == 48m && x.LowStockThreshold == 9.6m);
+    }
 }

@@ -50,14 +50,16 @@ public sealed class PresentationValidationSeeder(ApplicationDbContext db)
             throw PresentationSeedGuard.Conflict("Every ATC item must route exclusively to station 'BN'.");
         }
 
-        bool nonAtcAtBn = await db.Items.AnyAsync(
-            x => sellableCodes.Contains(x.Code)
-                 && !atcIds.Contains(x.Id)
-                 && x.KitchenStation != null
-                 && x.KitchenStation.Code == "BN", ct);
-        if (nonAtcAtBn)
+        // Every item in the database, not just the catalog — a stray dish routed to BN would still
+        // pollute the ATC cook-suggestion queue.
+        List<string> nonAtcAtBn = await db.Items
+            .Where(x => !atcIds.Contains(x.Id) && x.KitchenStation != null && x.KitchenStation.Code == "BN")
+            .Select(x => x.Code)
+            .ToListAsync(ct);
+        if (nonAtcAtBn.Count > 0)
         {
-            throw PresentationSeedGuard.Conflict("Non-ATC presentation items must not route to station 'BN'.");
+            throw PresentationSeedGuard.Conflict(
+                $"Non-ATC items must not route to station 'BN': {string.Join(", ", nonAtcAtBn)}.");
         }
 
         int tableCount = await db.Tables.CountAsync(
@@ -76,6 +78,19 @@ public sealed class PresentationValidationSeeder(ApplicationDbContext db)
         {
             throw PresentationSeedGuard.Conflict(
                 $"Variant 'PV-NIEM-YET' has {priceCount} prices, expected {PresentationSeedCatalog.SellableItems.Count}.");
+        }
+
+        // Only GIAM10 and GIAM100 may auto-apply; any extra one would silently discount the demo bills.
+        List<string> autoPolicies = await db.DiscountPolicies
+            .Where(x => x.IsAutoApply && x.IsActive)
+            .Select(x => x.Code)
+            .OrderBy(x => x)
+            .ToListAsync(ct);
+        if (autoPolicies.Count != 2 || autoPolicies[0] != "GIAM10" || autoPolicies[1] != "GIAM100")
+        {
+            throw PresentationSeedGuard.Conflict(
+                "Exactly the approved automatic discount policies 'GIAM10' and 'GIAM100' may be active, " +
+                $"found: {(autoPolicies.Count == 0 ? "none" : string.Join(", ", autoPolicies))}.");
         }
 
         string[] materialCodes = PresentationSeedCatalog.Materials.Select(x => x.Code).ToArray();

@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
-using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Infrastructure.Database.Seeding.Presentation;
 

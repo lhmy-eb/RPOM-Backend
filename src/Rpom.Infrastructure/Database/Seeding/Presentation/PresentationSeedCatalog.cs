@@ -161,12 +161,12 @@ public static class PresentationSeedCatalog
         Kg("NVL_THIT_HEO_XAY", "Thịt heo xay", "NVL_THIT_GIA_CAM", 15m),
         Kg("NVL_GIO_HEO", "Giò heo", "NVL_THIT_GIA_CAM", 15m),
         Kg("NVL_SUON_HEO", "Sườn heo", "NVL_THIT_GIA_CAM", 15m),
-        Kg("NVL_BI_HEO", "Bì heo", "NVL_THIT_GIA_CAM", 8m),
-        Kg("NVL_TAI_HEO", "Tai heo", "NVL_THIT_GIA_CAM", 8m),
-        Kg("NVL_KHO_BO", "Khô bò", "NVL_THIT_GIA_CAM", 8m),
-        Kg("NVL_NEM_CHUA", "Nem chua", "NVL_THIT_GIA_CAM", 8m),
-        Kg("NVL_CHA_TRUNG", "Chả trứng", "NVL_THIT_GIA_CAM", 8m),
-        Kg("NVL_LAP_XUONG", "Lạp xưởng", "NVL_THIT_GIA_CAM", 8m),
+        Kg("NVL_BI_HEO", "Bì heo", "NVL_THIT_GIA_CAM", 15m),
+        Kg("NVL_TAI_HEO", "Tai heo", "NVL_THIT_GIA_CAM", 15m),
+        Kg("NVL_KHO_BO", "Khô bò", "NVL_THIT_GIA_CAM", 15m),
+        Kg("NVL_NEM_CHUA", "Nem chua", "NVL_THIT_GIA_CAM", 15m),
+        Kg("NVL_CHA_TRUNG", "Chả trứng", "NVL_THIT_GIA_CAM", 15m),
+        Kg("NVL_LAP_XUONG", "Lạp xưởng", "NVL_THIT_GIA_CAM", 15m),
 
         // Seafood.
         Kg("NVL_SUA_SO_CHE", "Sứa sơ chế", "NVL_HAI_SAN", 12m),
@@ -260,13 +260,13 @@ public static class PresentationSeedCatalog
 
     public static readonly IReadOnlyList<DirectStockSpec> DirectStockItems =
     [
-        new("DOUONG_NGOT_131", 48m, 10m),
-        new("DOUONG_NGOT_132", 48m, 10m),
-        new("DOUONG_NGOT_133", 48m, 10m),
-        new("DOUONG_NGOT_134", 48m, 10m),
-        new("DOUONG_NGOT_135", 48m, 10m),
-        new("DOUONG_NGOT_141", 48m, 10m),
-        new("DOUONG_NGOT_142", 48m, 10m)
+        new("DOUONG_NGOT_131", 48m, 9.6m),
+        new("DOUONG_NGOT_132", 48m, 9.6m),
+        new("DOUONG_NGOT_133", 48m, 9.6m),
+        new("DOUONG_NGOT_134", 48m, 9.6m),
+        new("DOUONG_NGOT_135", 48m, 9.6m),
+        new("DOUONG_NGOT_141", 48m, 9.6m),
+        new("DOUONG_NGOT_142", 48m, 9.6m)
     ];
 
     public static readonly IReadOnlyList<BomSpec> BomLines = BuildBomLines();
