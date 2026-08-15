@@ -63,11 +63,12 @@ public sealed class ReservationWindowTests
     }
 
     [Fact]
-    public void Overlaps_AdjacentTouchingWindows_True()
+    public void Overlaps_AdjacentTouchingWindows_False()
     {
         // targetA=18:00 → A=[17:30,18:30]; targetB=17:00 → B=[16:30,17:30]
-        // Touch at single point 17:30. aStart(17:30) <= bEnd(17:30) && bStart(16:30) <= aEnd(18:30) → true.
-        ReservationWindow.Overlaps(T18, T18.AddMinutes(-60), 30, 30).Should().BeTrue();
+        // Touch at single point 17:30 only. Exclusive boundaries: aStart(17:30) < bEnd(17:30) is
+        // false → no contention. (This is why a 9:00 booking no longer shows for a query at 8:00.)
+        ReservationWindow.Overlaps(T18, T18.AddMinutes(-60), 30, 30).Should().BeFalse();
     }
 
     [Fact]
