@@ -4,6 +4,28 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Reservation hold-window overlap: exclusive boundaries (2026-08-15)
+
+`ReservationWindow.Overlaps` now uses **exclusive** boundaries (`aStart < bEnd && bStart < aEnd`
+instead of `<=`). Two hold windows that merely touch at a single instant no longer count as
+contention — the earlier hold releases exactly when the later one begins.
+
+Why: with `pre = grace = 30`, a booking at 9:00 holds `[8:30, 9:30]`. The floor-plan projection
+(`GetReservationFloorPlanProjection`) compares that window against a hypothetical new booking's window
+at the query time, so it was flagging the 9:00 booking for queries at **8:00** (window `[7:30, 8:30]`,
+touching at 8:30) and **10:00** (window `[9:30, 10:30]`, touching at 9:30) — i.e. across the full
+`±(pre+grace) = ±60 min` span, endpoints included. Exclusive boundaries drop those exact endpoints:
+8:00 / 10:00 no longer show the 9:00 booking, while 8:01–9:59 still do.
+
+Scope: affects both call sites of `ReservationWindow.Overlaps` — the projection above and
+`CreateReservation` double-booking guard (BR-R1). A new booking whose window only touches an existing
+hold at one instant is now allowed. `IsHeld` / `Phase` (hold display, lazy-expire) keep inclusive
+boundaries — unchanged. Test `Overlaps_AdjacentTouchingWindows_True` flipped to
+`Overlaps_AdjacentTouchingWindows_False`.
+
+---
+
+=======
 ## Production presentation baseline seeding (2026-08-15)
 
 The presentation database had to be built by hand through NextERP the night before a defence:
