@@ -71,8 +71,8 @@ public static class RevenueReport
         public async Task<Result<Response>> Handle(Query q, CancellationToken ct)
         {
             var now = DateTime.UtcNow;
-            var from = q.Filter.FromDate ?? now.Date.AddDays(-30);
-            var to = q.Filter.ToDate ?? now.Date.AddDays(1).AddTicks(-1);
+            var from = q.Filter.ResolveFrom(now);
+            var to = q.Filter.ResolveTo(now);
 
             // Reusable filtered invoice query — the SAME counter/area/shift filter is
             // applied to the base period AND every comparison period (prev / same-DoW /

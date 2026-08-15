@@ -33,8 +33,9 @@ public static class DetailedRevenueReport
     {
         public async Task<Result<Response>> Handle(Query q, CancellationToken ct)
         {
-            var from = q.Filter.FromDate ?? DateTime.UtcNow.Date.AddDays(-30);
-            var to = q.Filter.ToDate ?? DateTime.UtcNow.Date.AddDays(1).AddTicks(-1);
+            var now = DateTime.UtcNow;
+            var from = q.Filter.ResolveFrom(now);
+            var to = q.Filter.ResolveTo(now);
 
             var query = db.TicketInvoices
                 .Include(i => i.Lines)
