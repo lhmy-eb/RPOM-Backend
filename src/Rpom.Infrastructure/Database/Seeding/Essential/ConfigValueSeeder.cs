@@ -36,6 +36,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.ReservationPreBufferMinutes, "30", ConfigValueType.Number, "Pre-buffer hold window (phút) trước TargetTime", ConfigGroup.Reservation),
             (ConfigCodes.ReservationGracePeriodMinutes, "30", ConfigValueType.Number, "Grace period hold window (phút) sau TargetTime", ConfigGroup.Reservation),
             (ConfigCodes.ReservationMinAdvanceMinutes, "120", ConfigValueType.Number, "Đặt bàn phải đặt trước tối thiểu (phút); 0 = tắt", ConfigGroup.Reservation),
+            (ConfigCodes.ReservationTimeSlotGapMinutes, "30", ConfigValueType.Number, "Khoảng cách (phút) giữa các mốc giờ đặt bàn sinh từ ca", ConfigGroup.Reservation),
 
             // ----- Kitchen -----
             (ConfigCodes.KitchenLateThresholdMinutes, "15", ConfigValueType.Number,

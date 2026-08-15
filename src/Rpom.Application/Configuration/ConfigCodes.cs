@@ -21,6 +21,7 @@ public static class ConfigCodes
 
     /// <summary>Đặt bàn phải đặt trước tối thiểu bao nhiêu phút so với hiện tại. 0 = tắt (cho phép cả quá khứ).</summary>
     public const string ReservationMinAdvanceMinutes = "reservation.min_advance_minutes";
+    public const string ReservationTimeSlotGapMinutes = "reservation.time_slot_gap_minutes";
 
     // ============ Kitchen ============
     public const string KitchenLateThresholdMinutes = "kitchen.late_threshold_minutes";

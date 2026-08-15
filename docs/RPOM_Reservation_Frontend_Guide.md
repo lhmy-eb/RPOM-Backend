@@ -213,6 +213,49 @@ Permission: reservation:view
 
 ---
 
+### 6.1b. Danh sách reservation — tất cả quầy (cross-counter)
+
+```
+GET /api/reservations/all?counterId={optional}&date={YYYY-MM-DD}&status={optional}
+Permission: reservation:view
+```
+
+Dùng khi màn cần xem reservation **của nhiều/tất cả quầy cùng lúc** — khác `GET /api/reservations` (§6.1) ở chỗ **`counterId` optional** (bỏ trống = lấy tất cả quầy). `date` vẫn **bắt buộc**, giống §6.1 — API này không hỗ trợ lấy tất cả ngày cùng lúc.
+
+**Query params:**
+| Param | Kiểu | Bắt buộc | Ghi chú |
+|---|---|---|---|
+| `counterId` | int | ❌ | Bỏ trống = lấy tất cả quầy |
+| `date` | date (`YYYY-MM-DD`) | ✅ | Lọc theo ngày của `targetTime`, giống §6.1 |
+| `status` | string | ❌ | Nếu truyền, lọc đúng status (`BOOKED`/`ARRIVED`/`CANCELLED`/`NOT_ARRIVED`) |
+
+**Response 200:** giống hệt `items[]` của §6.1, cộng thêm field `note` (ghi chú lúc tạo reservation, `CreateReservation.Command.Note`):
+```json
+{
+  "isSuccess": true,
+  "data": {
+    "items": [
+      {
+        "reservationId": 12,
+        "code": "R-2026-12",
+        "customerName": "Kakashi",
+        "customerPhone": "0901234567",
+        "guestCount": 6,
+        "targetTime": "2026-06-28T18:30:00Z",
+        "status": "BOOKED",
+        "phase": "HOLDING",
+        "tableIds": [3, 4],
+        "note": "Dị ứng hải sản"
+      }
+    ]
+  }
+}
+```
+
+**Hành vi:** sort theo `targetTime` tăng dần, cùng lazy-expire BR-R8 như §6.1 — chỉ khác phạm vi filter. Response **không** có `counterId`/`counterName` per item — nếu FE cần biết reservation thuộc quầy nào khi trộn nhiều quầy, phải tự suy từ `tableIds` + floor-plan của từng quầy, hoặc luôn truyền `counterId` khi chỉ xem 1 quầy.
+
+---
+
 ### 6.2. SC-B bước 2 — Sơ đồ bàn "chiếu tới giờ hẹn" (UC-R5)
 
 ```
@@ -437,7 +480,8 @@ Trong response, mỗi bàn có field `upcomingReservation` (≠ null khi bàn đ
 
 | Method | Route | Permission | Mục đích |
 |---|---|---|---|
-| GET | `/api/reservations?counterId&date&status` | `reservation:view` | Danh sách (UC-R2, lazy-expire) |
+| GET | `/api/reservations?counterId&date&status` | `reservation:view` | Danh sách 1 quầy (UC-R2, lazy-expire) |
+| GET | `/api/reservations/all?counterId&date&status` | `reservation:view` | Danh sách cross-counter, `counterId` optional, có thêm `note` |
 | GET | `/api/reservations/projection?counterId&targetTime` | `reservation:create` | Sơ đồ bàn chiếu tới giờ (UC-R5) |
 | POST | `/api/reservations` | `reservation:create` | Tạo reservation (UC-R1) |
 | POST | `/api/reservations/{id}/seat` | `reservation:seat` | Seat → mở phiếu (UC-R3) |

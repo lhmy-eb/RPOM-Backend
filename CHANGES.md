@@ -25,6 +25,19 @@ five operational flows are still performed live.
   auto-apply, and the objects the presenter creates on stage are still absent.
 - `SeedExecutionPolicy.Resolve` decides both flags before any seeder writes, so `Seed:Demo=true` in
   Production aborts startup instead of leaving a half-built baseline behind.
+## Cross-counter reservation list (2026-08-13)
+
+`GetReservationList` (`GET /api/reservations`) stays counter/date-required, unchanged — nothing else
+reads it that way and touching it would ripple into the existing FE screen for no reason.
+
+Added a separate use case, `GetAllReservations` (`GET /api/reservations/all`), for the new "xem tất cả
+quầy" reservation screens: `counterId` is optional (omit to list every counter), `date` stays required
+like `GetReservationList`, `status` stays optional. Same BR-R8 lazy no-show expiry as
+`GetReservationList`; response items are the same shape plus `note` (`Reservation.Note`, not
+previously exposed on the list). No `counterId`/`counterName` per item — deliberately out of scope for
+this pass. FE's Danh sách đặt bàn screen (`ReservationListPage.tsx`) now calls this endpoint instead of
+the old one, purely to pick up `note` — it still passes its single home `counterId`, no cross-counter
+UI wired yet.
 
 ## Fix 500 on the cash-document list (2026-08-10)
 
@@ -1158,3 +1171,8 @@ Docs: `docs/07-features/08-kitchen-kds.md` §15; spec `docs/06-design-history/sp
 - Use case `AutoUnlockAllItems` (system job, không actor): nếu bật → gỡ **TẤT CẢ** `ItemAreaLock` (F5 + cascade nguyên liệu) trên mọi khu, **không quan tâm** IngredientLock (khác `UnlockAllItemAreas` thủ công vốn bỏ qua món kẹt nguyên liệu). **Giữ** các dòng `IngredientLock` (chỉ reset khoá cấp món). KHÔNG bắn StaffNotification; ghi 1 AuditLog `ITEM_UNLOCK_ALL_AUTO` (actor SYSTEM) + bump MENU/FLOOR_PLAN. Idempotent (tắt hoặc không có khoá → no-op, không audit/bump).
 - Quartz `AutoUnlockAllItemsJob` + `ConfigureAutoUnlockAllItemsJob` (cron `0 0 0 * * ?` — mỗi ngày 00:00 UTC), `[DisallowConcurrentExecution]`, đăng ký DI.
 - Test: `AutoUnlockAllItemsTests` (bật → gỡ cả F5 lẫn cascade + giữ IngredientLock + 0 notification + 1 audit; tắt → no-op; bật nhưng rỗng → idempotent) — 3/3 pass.
+
+## 44. Lookup — mốc giờ đặt bàn sinh từ ca (2026-08-01)
+- Config mới `reservation.time_slot_gap_minutes` (Number, default 30; seed idempotent) — khoảng cách phút giữa các mốc, Owner chỉnh được.
+- Use case + endpoint `GetShiftReservationSlots` (`GET /api/lookups/shifts/{shiftId}/reservation-slots`, chỉ cần đăng nhập, tag Lookups): sinh mốc giờ ("HH:mm") từ Begin/End của 1 ca, bước = gap. Mốc chạy từ BeginTime, mỗi bước + gap, **chỉ giữ mốc < EndTime** → mốc cuối luôn thoả `mốc + gap >= EndTime` (chia chẵn → mốc cuối + gap = EndTime). Ca qua đêm (IsNextDay/End≤Begin) tính theo tổng thời lượng + cuộn vòng 24h. gap ≤ 0 → 400 `Reservation.TimeSlotGapInvalid`; ca không tồn tại → 404 `Shift.NotFound`.
+- Test: `GetShiftReservationSlotsTests` (chia chẵn; gap lẻ loại mốc chạm/vượt end; qua đêm cuộn vòng; gap invalid; ca not found) — 5/5 pass.
