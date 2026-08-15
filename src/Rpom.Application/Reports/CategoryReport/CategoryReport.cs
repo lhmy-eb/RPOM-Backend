@@ -19,8 +19,9 @@ public static class CategoryReport
     {
         public async Task<Result<IReadOnlyList<Response>>> Handle(Query q, CancellationToken ct)
         {
-            var from = q.Filter.FromDate ?? DateTime.UtcNow.Date.AddDays(-30);
-            var to = q.Filter.ToDate ?? DateTime.UtcNow.Date.AddDays(1).AddTicks(-1);
+            var now = DateTime.UtcNow;
+            var from = q.Filter.ResolveFrom(now);
+            var to = q.Filter.ResolveTo(now);
 
             // Get all invoice lines in period
             var lineQuery = db.TicketInvoiceLines
