@@ -6,16 +6,20 @@ public static class SeedExecutionPolicy
     public static bool ShouldRunPresentation(bool presentationEnabled) => presentationEnabled;
 
     /// <summary>
-    ///     Resolves both seed decisions before any seeder writes, so a forbidden Production demo flag
+    ///     Resolves all seed decisions before any seeder writes, so a forbidden Production demo flag
     ///     fails startup instead of leaving a half-built presentation baseline behind.
     /// </summary>
-    public static (bool Presentation, bool Demo) Resolve(
+    public static (bool Presentation, bool PresentationReportHistory, bool Demo) Resolve(
         string environmentName,
         bool demoEnabled,
-        bool presentationEnabled)
+        bool presentationEnabled,
+        bool presentationReportHistoryEnabled = false)
     {
         bool demo = ShouldRunDemo(environmentName, demoEnabled);
-        return (ShouldRunPresentation(presentationEnabled), demo);
+        return (
+            ShouldRunPresentation(presentationEnabled),
+            ShouldRunPresentation(presentationReportHistoryEnabled),
+            demo);
     }
 
     public static bool ShouldRunDemo(string environmentName, bool demoEnabled)

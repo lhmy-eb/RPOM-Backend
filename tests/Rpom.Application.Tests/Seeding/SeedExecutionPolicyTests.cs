@@ -19,6 +19,12 @@ public sealed class SeedExecutionPolicyTests
         new SeedOptions().PresentationBaseline.Should().BeFalse();
     }
 
+    [Fact]
+    public void SeedOptions_PresentationReportHistory_DefaultsToFalse()
+    {
+        new SeedOptions().PresentationReportHistory.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("Development", true, true)]
     [InlineData("Development", false, false)]
@@ -49,7 +55,8 @@ public sealed class SeedExecutionPolicyTests
     public void Resolve_ProductionWithBothFlags_FailsBeforeApprovingPresentation()
     {
         Action act = () => SeedExecutionPolicy.Resolve(
-            "Production", demoEnabled: true, presentationEnabled: true);
+            "Production", demoEnabled: true, presentationEnabled: true,
+            presentationReportHistoryEnabled: true);
 
         act.Should().Throw<InvalidOperationException>()
             .WithMessage("*Seed:Demo=true*Production*");
@@ -59,6 +66,15 @@ public sealed class SeedExecutionPolicyTests
     public void Resolve_ProductionWithPresentationOnly_RunsPresentationWithoutDemo()
     {
         SeedExecutionPolicy.Resolve("Production", demoEnabled: false, presentationEnabled: true)
-            .Should().Be((true, false));
+            .Should().Be((true, false, false));
+    }
+
+    [Fact]
+    public void Resolve_ProductionWithReportHistoryOnly_RunsReportHistoryWithoutDemo()
+    {
+        SeedExecutionPolicy.Resolve(
+                "Production", demoEnabled: false, presentationEnabled: false,
+                presentationReportHistoryEnabled: true)
+            .Should().Be((false, true, false));
     }
 }

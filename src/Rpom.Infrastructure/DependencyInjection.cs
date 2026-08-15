@@ -129,6 +129,7 @@ public static class DependencyInjection
         services.AddScoped<PresentationPricingSeeder>();
         services.AddScoped<PresentationInventorySeeder>();
         services.AddScoped<PresentationBaselineSeeder>();
+        services.AddScoped<PresentationReportHistorySeeder>();
 
         return services;
     }

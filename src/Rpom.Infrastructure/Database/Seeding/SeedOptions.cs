@@ -17,4 +17,10 @@ public sealed class SeedOptions
     ///     Default false — enable only for the first startup of a fresh demo database.
     /// </summary>
     public bool PresentationBaseline { get; set; }
+
+    /// <summary>
+    ///     Seed the deterministic July 2026 transaction snapshots used by the presentation reports.
+    ///     Default false; enable once only after (or together with) PresentationBaseline.
+    /// </summary>
+    public bool PresentationReportHistory { get; set; }
 }

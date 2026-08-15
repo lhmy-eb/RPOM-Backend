@@ -39,7 +39,8 @@ public class SeedTestHost : IAsyncDisposable
         bool withPresentationMenu = false,
         bool withPresentationPricing = false,
         bool withPresentationInventory = false,
-        bool withPresentationBaseline = false)
+        bool withPresentationBaseline = false,
+        bool withPresentationReportHistory = false)
     {
         await _db.StartAsync();
         string cs = _db.GetConnectionString();
@@ -89,6 +90,7 @@ public class SeedTestHost : IAsyncDisposable
         services.AddScoped<PresentationInventorySeeder>();
         services.AddScoped<PresentationValidationSeeder>();
         services.AddScoped<PresentationBaselineSeeder>();
+        services.AddScoped<PresentationReportHistorySeeder>();
 
         _provider = services.BuildServiceProvider();
 
@@ -135,6 +137,11 @@ public class SeedTestHost : IAsyncDisposable
             {
                 await scope.ServiceProvider.GetRequiredService<PresentationInventorySeeder>().SeedAsync();
             }
+
+            if (withPresentationReportHistory)
+            {
+                await scope.ServiceProvider.GetRequiredService<PresentationReportHistorySeeder>().SeedAsync();
+            }
         }
 
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
@@ -172,6 +179,12 @@ public class SeedTestHost : IAsyncDisposable
     {
         await using var scope = _provider.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>().SeedAsync();
+    }
+
+    public async Task SeedPresentationReportHistoryAgainAsync()
+    {
+        await using var scope = _provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<PresentationReportHistorySeeder>().SeedAsync();
     }
 
     public async ValueTask DisposeAsync()

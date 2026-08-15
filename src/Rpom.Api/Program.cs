@@ -74,12 +74,15 @@ await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
     await roundingConfigSeeder.SeedAsync();
 }
 
-// Presentation baseline runs only when Seed:PresentationBaseline=true, demo data only when
-// Seed:Demo=true. Both decisions resolve first so a forbidden Production demo flag aborts startup
-// before the baseline writes anything.
+// Optional presentation data runs only under its explicit flags; demo data only when Seed:Demo=true.
+// Every decision resolves first so a forbidden Production demo flag aborts startup before any
+// presentation write occurs.
 SeedOptions seedOptions = app.Services.GetRequiredService<IOptions<SeedOptions>>().Value;
-(bool runPresentation, bool runDemo) = SeedExecutionPolicy.Resolve(
-    app.Environment.EnvironmentName, seedOptions.Demo, seedOptions.PresentationBaseline);
+(bool runPresentation, bool runPresentationReportHistory, bool runDemo) = SeedExecutionPolicy.Resolve(
+    app.Environment.EnvironmentName,
+    seedOptions.Demo,
+    seedOptions.PresentationBaseline,
+    seedOptions.PresentationReportHistory);
 
 if (runPresentation)
 {
@@ -87,6 +90,14 @@ if (runPresentation)
     PresentationBaselineSeeder presentationSeeder =
         scope.ServiceProvider.GetRequiredService<PresentationBaselineSeeder>();
     await presentationSeeder.SeedAsync();
+}
+
+if (runPresentationReportHistory)
+{
+    await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+    PresentationReportHistorySeeder reportHistorySeeder =
+        scope.ServiceProvider.GetRequiredService<PresentationReportHistorySeeder>();
+    await reportHistorySeeder.SeedAsync();
 }
 
 if (runDemo)
