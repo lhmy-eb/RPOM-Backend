@@ -131,6 +131,7 @@ public sealed class AccessSeeder(
             (Permissions.PaymentCancelPending, "Cancel pending payment", PermissionGroups.Cashier),
             (Permissions.PaymentDeleteRecord, "Soft-delete payment record", PermissionGroups.Cashier),
             (Permissions.TicketApplyDiscount, "Apply discount policy at payment", PermissionGroups.Cashier),
+            (Permissions.TicketDiscountPolicy, "View discount policies at payment", PermissionGroups.Cashier),
             (Permissions.TicketClose, "Close ticket after payment", PermissionGroups.Cashier),
             (Permissions.EInvoiceIssue, "Issue VAT e-invoice", PermissionGroups.Cashier),
             (Permissions.CashierFloorPlan, "View cashier floor plan", PermissionGroups.Cashier),
