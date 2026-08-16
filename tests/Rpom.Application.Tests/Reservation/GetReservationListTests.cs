@@ -18,6 +18,9 @@ namespace Rpom.Application.Tests.Reservation;
 
 public sealed class GetReservationListTests : IAsyncLifetime
 {
+    private static readonly TimeZoneInfo VietnamTimeZone =
+        TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+
     private readonly PostgreSqlContainer _db =
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
 
@@ -52,7 +55,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
         await CreateAt(past);
 
         var res = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetReservationList.Query(_counter1, DateOnly.FromDateTime(past), null),
+            .Handle(new GetReservationList.Query(_counter1, BusinessDate(past), null),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -67,7 +70,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
     {
         await CreateAt(DateTime.UtcNow); // now ∈ window
         var res = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetReservationList.Query(_counter1, DateOnly.FromDateTime(DateTime.UtcNow), null),
+            .Handle(new GetReservationList.Query(_counter1, BusinessDate(DateTime.UtcNow), null),
                 CancellationToken.None);
         res.Value.Items.Single().Phase.Should().Be("HOLDING");
         res.Value.Items.Single().Status.Should().Be(ReservationStatus.Booked);
@@ -83,7 +86,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
         await CreateAtOn(_counter1, new[] { _tableB }, target);
         await CreateAtOn(_counter2, new[] { _tableC }, target);
 
-        var date = DateOnly.FromDateTime(target);
+        var date = BusinessDate(target);
         var res = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
             .Handle(new GetReservationList.Query(_counter1, date, null), CancellationToken.None);
 
@@ -108,7 +111,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
         r.Status = ReservationStatus.Cancelled;
         await _ctx.SaveChangesAsync();
 
-        var date = DateOnly.FromDateTime(targetCancel); // same calendar day as targetBooked
+        var date = BusinessDate(targetCancel); // same business day as targetBooked
 
         // CANCELLED filter → only the cancelled one.
         var resCancelled = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
@@ -139,7 +142,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
         await CreateAtOn(_counter1, new[] { _tableD }, targetTomorrow);
 
         var res = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetReservationList.Query(_counter1, DateOnly.FromDateTime(targetToday), null),
+            .Handle(new GetReservationList.Query(_counter1, BusinessDate(targetToday), null),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -156,7 +159,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
         await CreateAtOn(_counter1, new[] { _tableA, _tableB }, target);
 
         var res = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetReservationList.Query(_counter1, DateOnly.FromDateTime(target), null),
+            .Handle(new GetReservationList.Query(_counter1, BusinessDate(target), null),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -179,7 +182,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
 
         var res = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetReservationList.Query(_counter1, DateOnly.FromDateTime(target), null),
+            .Handle(new GetReservationList.Query(_counter1, BusinessDate(target), null),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -196,7 +199,7 @@ public sealed class GetReservationListTests : IAsyncLifetime
         await CreateAtOn(_counter1, new[] { _tableD }, target);
 
         var res = await new GetReservationList.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetReservationList.Query(_counter1, DateOnly.FromDateTime(target), null),
+            .Handle(new GetReservationList.Query(_counter1, BusinessDate(target), null),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -247,6 +250,9 @@ public sealed class GetReservationListTests : IAsyncLifetime
         c.UtcNow.Returns(_ => DateTime.UtcNow);
         return c;
     }
+
+    private static DateOnly BusinessDate(DateTime utc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, VietnamTimeZone));
 
     private async Task SeedAsync()
     {
