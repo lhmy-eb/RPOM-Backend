@@ -22,19 +22,19 @@ public static class GetReservationSettings
     ///     UTC. A POS terminal with a drifting clock would otherwise gate against the wrong time —
     ///     the client subtracts its own clock from this once and applies the offset thereafter.
     /// </param>
-    public sealed record Response(int MinAdvanceMinutes, int TimeSlotGapMinutes, DateTime ServerNow);
+    public sealed record Response(int MinAdvanceMinutes, DateTime ServerNow);
 
     internal sealed class Handler(IConfigValueService config, IDateTimeProvider clock)
         : IQueryHandler<Query, Response>
     {
         public async Task<Result<Response>> Handle(Query request, CancellationToken ct)
         {
-            // Fallbacks mirror CreateReservation.cs and GetShiftReservationSlots.cs exactly; a
-            // different default here would make the UI disagree with the server.
+            // The fallback mirrors CreateReservation.cs exactly; a different default here would
+            // make the UI disagree with the server. The slot gap is not published: marks arrive
+            // ready-made from GetReservationSlotsForDate, so the client never steps time itself.
             int minAdvance = await config.GetIntAsync(ConfigCodes.ReservationMinAdvanceMinutes, 120, ct);
-            int gap = await config.GetIntAsync(ConfigCodes.ReservationTimeSlotGapMinutes, 30, ct);
 
-            return Result.Success(new Response(minAdvance, gap, clock.UtcNow));
+            return Result.Success(new Response(minAdvance, clock.UtcNow));
         }
     }
 }
