@@ -112,6 +112,13 @@ public static class SeatReservation
                 return Result.Failure<Response>(ReservationErrors.SeatTablesCrossCounter);
             }
 
+            bool hasOpenTicket = await db.Tickets
+                .AnyAsync(t => tableIds.Contains(t.TableId) && t.Status == TicketStatus.Open, ct);
+            if (hasOpenTicket)
+            {
+                return Result.Failure<Response>(ReservationErrors.SeatTableOccupied);
+            }
+
             var drawer = await db.CashDrawerSessions
                 .Where(d => d.CounterId == reservation.CounterId && d.Status == CashDrawerStatus.Open)
                 .Select(d => new { d.Id, d.ShiftId })
