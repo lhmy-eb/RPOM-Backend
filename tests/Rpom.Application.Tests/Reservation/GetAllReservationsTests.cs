@@ -18,6 +18,9 @@ namespace Rpom.Application.Tests.Reservation;
 
 public sealed class GetAllReservationsTests : IAsyncLifetime
 {
+    private static readonly TimeZoneInfo VietnamTimeZone =
+        TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+
     private readonly PostgreSqlContainer _db =
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
 
@@ -51,7 +54,7 @@ public sealed class GetAllReservationsTests : IAsyncLifetime
         await CreateAtOn(_counter2, new[] { _tableC }, target, "note-2");
 
         var res = await new GetAllReservations.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetAllReservations.Query(null, DateOnly.FromDateTime(target), null), CancellationToken.None);
+            .Handle(new GetAllReservations.Query(null, BusinessDate(target), null), CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
         res.Value.Items.Should().HaveCountGreaterThanOrEqualTo(2);
@@ -67,7 +70,7 @@ public sealed class GetAllReservationsTests : IAsyncLifetime
         await CreateAtOn(_counter2, new[] { _tableC }, target, null);
 
         var res = await new GetAllReservations.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetAllReservations.Query(_counter1, DateOnly.FromDateTime(target), null), CancellationToken.None);
+            .Handle(new GetAllReservations.Query(_counter1, BusinessDate(target), null), CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
         res.Value.Items.Should().OnlyContain(i => i.TableIds.Contains(_tableA));
@@ -84,7 +87,7 @@ public sealed class GetAllReservationsTests : IAsyncLifetime
         await CreateAtOn(_counter1, new[] { _tableA }, targetTomorrow, null);
 
         var res = await new GetAllReservations.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetAllReservations.Query(null, DateOnly.FromDateTime(targetToday), null),
+            .Handle(new GetAllReservations.Query(null, BusinessDate(targetToday), null),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -103,7 +106,7 @@ public sealed class GetAllReservationsTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
 
         var res = await new GetAllReservations.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetAllReservations.Query(null, DateOnly.FromDateTime(target), ReservationStatus.Cancelled),
+            .Handle(new GetAllReservations.Query(null, BusinessDate(target), ReservationStatus.Cancelled),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -118,7 +121,7 @@ public sealed class GetAllReservationsTests : IAsyncLifetime
         await CreateAtOn(_counter1, new[] { _tableA }, target, "call back before 5pm");
 
         var res = await new GetAllReservations.Handler(_ctx, Staff(), Clock(), Config())
-            .Handle(new GetAllReservations.Query(_counter1, DateOnly.FromDateTime(target), null),
+            .Handle(new GetAllReservations.Query(_counter1, BusinessDate(target), null),
                 CancellationToken.None);
 
         res.IsSuccess.Should().BeTrue();
@@ -160,6 +163,9 @@ public sealed class GetAllReservationsTests : IAsyncLifetime
         c.UtcNow.Returns(_ => DateTime.UtcNow);
         return c;
     }
+
+    private static DateOnly BusinessDate(DateTime utc) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, VietnamTimeZone));
 
     private async Task SeedAsync()
     {

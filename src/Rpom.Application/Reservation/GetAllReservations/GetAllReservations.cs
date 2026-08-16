@@ -49,8 +49,7 @@ public static class GetAllReservations
             int pre = await config.GetIntAsync(ConfigCodes.ReservationPreBufferMinutes, 30, ct);
             int grace = await config.GetIntAsync(ConfigCodes.ReservationGracePeriodMinutes, 30, ct);
 
-            DateTime dayStart = request.Date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            DateTime dayEnd = dayStart.AddDays(1);
+            (DateTime dayStart, DateTime dayEnd) = ReservationBusinessDate.UtcRange(request.Date);
 
             List<ReservationEntity> rows = await db.Reservations
                 .Where(r => (request.CounterId == null || r.CounterId == request.CounterId)
