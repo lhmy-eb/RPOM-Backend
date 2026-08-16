@@ -25,6 +25,8 @@
 - Create: `src/Rpom.Application/Reservation/ReservationBusinessDate.cs`
 - Modify: `src/Rpom.Application/Reservation/GetReservationList/GetReservationList.cs:49-50`
 - Modify: `src/Rpom.Application/Reservation/GetAllReservations/GetAllReservations.cs:52-53`
+- Modify: `tests/Rpom.Application.Tests/Reservation/GetReservationListTests.cs`
+- Modify: `tests/Rpom.Application.Tests/Reservation/GetAllReservationsTests.cs`
 
 **Interfaces:**
 - Produces: `ReservationBusinessDate.UtcRange(DateOnly date)` returning `(DateTime StartUtc, DateTime EndUtc)`.
@@ -75,7 +77,21 @@ In `GetAllReservations.Handler`, make the identical replacement:
 
 Keep counter filtering, status filtering, ordering, lazy expiry, and response mapping unchanged.
 
-- [ ] **Step 4: Verify formatting and compilation**
+- [ ] **Step 4: Align existing test queries with the local-date contract**
+
+The existing tests must derive their request `DateOnly` from the Vietnam representation of each UTC target instant rather than from the UTC calendar date. Add a cached `Asia/Ho_Chi_Minh` timezone and a test helper in each existing list test class:
+
+```csharp
+private static readonly TimeZoneInfo VietnamTimeZone =
+    TimeZoneInfo.FindSystemTimeZoneById("Asia/Ho_Chi_Minh");
+
+private static DateOnly BusinessDate(DateTime utc) =>
+    DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, VietnamTimeZone));
+```
+
+Replace each `DateOnly.FromDateTime(target)` used as a list query date with `BusinessDate(target)`. This updates existing test assumptions only; do not add test cases.
+
+- [ ] **Step 5: Verify formatting and compilation**
 
 Run:
 
@@ -86,7 +102,7 @@ dotnet build --no-restore
 
 Expected: both commands exit 0. Existing compiler warnings may remain, but there must be no errors.
 
-- [ ] **Step 5: Run existing reservation list tests**
+- [ ] **Step 6: Run existing reservation list tests**
 
 Run:
 
@@ -96,14 +112,15 @@ dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-buil
 
 Expected: all selected existing tests pass. Do not create new test files or test cases.
 
-- [ ] **Step 6: Review scope and commit**
+- [ ] **Step 7: Review scope and commit**
 
-Confirm `git diff --stat` contains only the helper and two handlers, then commit:
+Confirm the implementation diff contains only the helper, two handlers, and the two existing list test files, then commit:
 
 ```bash
 git add src/Rpom.Application/Reservation/ReservationBusinessDate.cs \
   src/Rpom.Application/Reservation/GetReservationList/GetReservationList.cs \
-  src/Rpom.Application/Reservation/GetAllReservations/GetAllReservations.cs
+  src/Rpom.Application/Reservation/GetAllReservations/GetAllReservations.cs \
+  tests/Rpom.Application.Tests/Reservation/GetReservationListTests.cs \
+  tests/Rpom.Application.Tests/Reservation/GetAllReservationsTests.cs
 git commit -m "fix(reservation): filter lists by local business date"
 ```
-
