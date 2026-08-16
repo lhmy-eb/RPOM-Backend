@@ -482,6 +482,7 @@ $RECYCLE.BIN/
 *.swp
 
 .superpowers/
+/.worktrees/
 
 # Local credential fill-in files (never commit)
 *.local.md
