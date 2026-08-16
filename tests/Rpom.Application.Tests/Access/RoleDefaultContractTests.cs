@@ -78,6 +78,7 @@ public sealed class RoleDefaultContractTests
             Permissions.OrderItemCancelPending,
             Permissions.OrderItemRefundLine,
             Permissions.OrderItemMarkDone,
+            Permissions.TicketDiscountPolicy,
             Permissions.TicketApplyDiscount,
             Permissions.TicketClose,
             Permissions.CashDrawerOpen,
