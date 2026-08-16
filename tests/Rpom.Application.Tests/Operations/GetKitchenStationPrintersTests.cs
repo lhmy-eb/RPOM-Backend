@@ -52,6 +52,19 @@ public sealed class GetKitchenStationPrintersTests : IAsyncLifetime
                 PrintCopy = 1, IsActive = true,
                 CreatedAt = Now, UpdatedAt = Now });
         await _ctx.SaveChangesAsync();
+
+        _ctx.PrintConfigs.AddRange(
+            new PrintConfig
+            {
+                KitchenStationId = hot.Id, PrintType = PrintType.Bep,
+                PrinterName = "EPSON_HOT_OLD", UpdatedAt = Now
+            },
+            new PrintConfig
+            {
+                KitchenStationId = bar.Id, PrintType = PrintType.Bep,
+                PrinterName = "EPSON_BAR_A", UpdatedAt = Now
+            });
+        await _ctx.SaveChangesAsync();
     }
 
     public async Task DisposeAsync()
@@ -85,5 +98,20 @@ public sealed class GetKitchenStationPrintersTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Printers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Returns_configs_only_for_requested_station_including_inactive_printer_mapping()
+    {
+        var handler = new GetKitchenStationPrinters.Handler(_ctx);
+
+        var result = await handler.Handle(
+            new GetKitchenStationPrinters.Query(_stationId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Configs.Should().BeEquivalentTo(new[]
+        {
+            new GetKitchenStationPrinters.PrintConfigItem(PrintType.Bep, "EPSON_HOT_OLD")
+        });
     }
 }
