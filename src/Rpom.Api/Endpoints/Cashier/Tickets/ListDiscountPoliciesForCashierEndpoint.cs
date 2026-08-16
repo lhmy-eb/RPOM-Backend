@@ -22,7 +22,9 @@ internal sealed class ListDiscountPoliciesForCashierEndpoint : IEndpoint
                         await sender.Send(new ListDiscountPolicies.Query(search, isActive ?? true, discountType), ct);
                     return result.MatchOk();
                 })
-            .RequireAuthorization(Permissions.TicketApplyDiscount)
+            // Reading the policy list is its own permission: a cashier can be allowed to see which
+            // policies exist without being allowed to attach one to a ticket (ticket:apply_discount).
+            .RequireAuthorization(Permissions.TicketDiscountPolicy)
             .WithTags("Tickets")
             .WithName("ListDiscountPoliciesForCashier")
             .Produces<ApiResult<IReadOnlyList<ListDiscountPolicies.Response>>>()
