@@ -4,6 +4,20 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Fresh production presentation reset and self-contained ATC seed (2026-08-18)
+
+The official ATC timing script previously required an arbitrary existing `OrderItem` as its
+Order/Ticket/UOM template. A fresh production presentation database deliberately has no Orders or
+OrderItems, so the first ATC seed failed before creating its 63 timing samples.
+
+`atc_demo_seed.sql` now creates one marker-owned cancelled Ticket and terminal Order, resolves each
+curated item's actual base UOM, and recreates only its own technical context on rerun. The new
+home-server reset runbook deletes only the labelled Postgres volume (preserving Seq), drives
+migrations and presentation seeders through API startup, applies private configuration, runs the two
+official ATC scripts and verifies the complete defence-demo invariants.
+
+---
+
 ## Cash-drawer expected cash uses closed-ticket revenue consistently (2026-08-17)
 
 `CloseCashDrawer`, `GetCashDrawerSummary`, and `ShiftReport` previously used different recognition
