@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.CashDrawers;
 using Rpom.Application.Reports;
 using Rpom.Domain.Common;
-using Rpom.Domain.Documents;
-using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 
 namespace Rpom.Application.Reports.ShiftReport;
@@ -57,29 +56,11 @@ public static class ShiftReport
             var result = new List<Response>();
             foreach (var s in sessions)
             {
-                var tickets = await db.TicketInvoices
-                    .Where(t => t.CounterId == s.CounterId
-                        && t.ClosedAt >= s.OpenedAt
-                        && t.ClosedAt <= (s.ClosedAt ?? DateTime.MaxValue))
-                    .ToListAsync(ct);
-
-                var ticketIds = tickets.Select(t => t.TicketId).ToList();
-                // Project the payment-method Code via an explicit join (no lazy-loading, no
-                // Include) so the navigation can never be null on a cold DbContext.
-                var payments = ticketIds.Count > 0
-                    ? await db.TicketPaymentDetails
-                        .Where(p => ticketIds.Contains(p.TicketId) && p.Status == TicketPaymentStatus.Success)
-                        .Join(db.PaymentMethods, p => p.PaymentMethodId, m => m.Id,
-                            (p, m) => new { m.Code, p.Amount })
-                        .ToListAsync(ct)
-                    : [];
-
-                decimal totalReceive = await db.Receives
-                    .Where(r => r.CashDrawerSessionId == s.Id && r.Document.Status == DocumentStatus.Active)
-                    .SumAsync(r => (decimal?)r.Amount, ct) ?? 0m;
-                decimal totalPayment = await db.Payments
-                    .Where(p => p.CashDrawerSessionId == s.Id && p.Document.Status == DocumentStatus.Active)
-                    .SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
+                var financials = await CashDrawerFinancialCalculator.CalculateAsync(
+                    db, s, s.ClosedAt ?? DateTime.MaxValue, ct);
+                decimal? variance = s.ActualClosingCash.HasValue
+                    ? s.ActualClosingCash.Value - financials.ExpectedClosingCash
+                    : null;
 
                 result.Add(new Response(
                     s.Id, s.CounterId, s.Counter.Name,
@@ -87,12 +68,11 @@ public static class ShiftReport
                     s.OpenedByStaff?.FullName,
                     s.ClosedByStaff?.FullName,
                     s.OpenedAt, s.ClosedAt,
-                    s.OpeningCash, s.ExpectedClosingCash,
-                    s.ActualClosingCash, s.Variance,
-                    tickets.Count, tickets.Sum(t => t.TotalAmount),
-                    payments.Where(p => p.Code == PaymentMethodCodes.Cash).Sum(p => p.Amount),
-                    payments.Where(p => p.Code == PaymentMethodCodes.Qr).Sum(p => p.Amount),
-                    totalReceive, totalPayment));
+                    s.OpeningCash, financials.ExpectedClosingCash,
+                    s.ActualClosingCash, variance,
+                    financials.TotalBills, financials.TotalRevenue,
+                    financials.CashRevenue, financials.QrRevenue,
+                    financials.TotalReceive, financials.TotalPayment));
             }
 
             return Result.Success<IReadOnlyList<Response>>(result);

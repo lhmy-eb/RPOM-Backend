@@ -4,6 +4,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
+using Rpom.Application.CashDrawers;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -121,23 +122,8 @@ public static class CloseCashDrawer
                 });
             }
 
-            decimal cashNet = await dbContext.TicketPaymentDetails
-                .Where(p => p.Status == TicketPaymentStatus.Success
-                            && p.PaymentMethod.Code == PaymentMethodCodes.Cash
-                            && p.Ticket.CounterId == entity.CounterId
-                            && p.UpdatedAt >= entity.OpenedAt
-                            && p.UpdatedAt <= now)
-                .SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
-
-            decimal receiveNet = await dbContext.Receives
-                .Where(r => r.CashDrawerSessionId == entity.Id && r.Document.Status == DocumentStatus.Active)
-                .SumAsync(r => (decimal?)r.Amount, ct) ?? 0m;
-
-            decimal paymentNet = await dbContext.Payments
-                .Where(p => p.CashDrawerSessionId == entity.Id && p.Document.Status == DocumentStatus.Active)
-                .SumAsync(p => (decimal?)p.Amount, ct) ?? 0m;
-
-            decimal expected = entity.OpeningCash + cashNet + receiveNet - paymentNet;
+            var financials = await CashDrawerFinancialCalculator.CalculateAsync(dbContext, entity, now, ct);
+            decimal expected = financials.ExpectedClosingCash;
 
             entity.ClosedByStaffAccountId = staffId;
             entity.ClosedAt = now;

@@ -343,7 +343,7 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ShiftReport_ReturnsVarianceAndRevenue()
+    public async Task ShiftReport_RecomputesExpectedAndVarianceFromClosedTicketCash()
     {
         var env = await SeedEnvAsync();
         var staff = await SeedStaffAsync("cashier1", "Le Van C");
@@ -362,6 +362,15 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
 
         await SeedTicketAndInvoiceAsync(env, "T-SFT-1", 500000, 540000, 3, now.AddHours(-1));
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Code == "T-SFT-1");
+        _ctx.TicketPaymentDetails.Add(new TicketPaymentDetail
+        {
+            TicketId = ticket.Id, PaymentMethodId = env.PayCash.Id,
+            Amount = 540000, Status = TicketPaymentStatus.Success,
+            ProcessedByStaffId = staff.Id, ProcessedAt = now.AddHours(-1),
+            CreatedAt = now.AddHours(-1), UpdatedAt = now.AddHours(-1)
+        });
+        await _ctx.SaveChangesAsync();
 
         var handler = new ShiftReport.Handler(_ctx);
         var result = await handler.Handle(new ShiftReport.Query(
@@ -370,7 +379,8 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         result.Value.Should().HaveCount(1);
         result.Value[0].OpeningCash.Should().Be(1000000);
-        result.Value[0].Variance.Should().Be(-50000);
+        result.Value[0].ExpectedClosingCash.Should().Be(1540000);
+        result.Value[0].Variance.Should().Be(-40000);
         result.Value[0].TotalBills.Should().Be(1);
         result.Value[0].TotalRevenue.Should().Be(540000);
     }
@@ -596,6 +606,39 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.OpenTicketCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CashDrawerSummary_RecomputesExpectedForClosedSession()
+    {
+        var env = await SeedEnvAsync("SUMMARY_CLOSED", withDrawer: true);
+        var now = _now;
+        await SeedTicketAndInvoiceAsync(env, "T-SUMMARY-CLOSED-EXPECTED", 200000, 200000, 2, now.AddHours(-1));
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Code == "T-SUMMARY-CLOSED-EXPECTED");
+        _ctx.TicketPaymentDetails.Add(new TicketPaymentDetail
+        {
+            TicketId = ticket.Id,
+            PaymentMethodId = env.PayCash.Id,
+            Amount = 200000,
+            Status = TicketPaymentStatus.Success,
+            ProcessedByStaffId = env.Drawer!.OpenedByStaffAccountId,
+            ProcessedAt = now.AddHours(-1),
+            CreatedAt = now.AddHours(-1),
+            UpdatedAt = now.AddHours(-1)
+        });
+        env.Drawer.Status = CashDrawerStatus.Closed;
+        env.Drawer.ClosedAt = now;
+        env.Drawer.ExpectedClosingCash = 999m;
+        env.Drawer.ActualClosingCash = 1200000m;
+        env.Drawer.Variance = 1199001m;
+        await _ctx.SaveChangesAsync();
+
+        var handler = new GetCashDrawerSummary.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetCashDrawerSummary.Query(env.Drawer.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ExpectedClosingCash.Should().Be(1200000m);
     }
 
     // ==================== Helpers ====================
