@@ -4,6 +4,20 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Cash-drawer expected cash uses closed-ticket revenue consistently (2026-08-17)
+
+`CloseCashDrawer`, `GetCashDrawerSummary`, and `ShiftReport` previously used different recognition
+rules. The summary counted CASH only from `TicketInvoice`s closed in the drawer window, while close
+counted every successful CASH payment updated in the window, including partial payments on tickets
+that remained OPEN. The pre-close summary could therefore disagree with the saved variance.
+
+All three flows now use `CashDrawerFinancialCalculator`: opening cash plus CASH from invoices closed
+within the session, plus active receives, minus active payments. Summary and Shift Report recompute
+expected cash instead of trusting stored legacy values; Shift Report also recomputes variance from
+the counted closing cash, so existing sessions display consistently without a data backfill.
+
+---
+
 ## Reservation hold-window overlap: exclusive boundaries (2026-08-15)
 
 `ReservationWindow.Overlaps` now uses **exclusive** boundaries (`aStart < bEnd && bStart < aEnd`
