@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.CashDrawers.GetCashDrawerSummary;
 using Rpom.Application.Reports;
 using Rpom.Application.Reports.RevenueReport;
 using Rpom.Application.Reports.DetailedRevenueReport;
@@ -577,6 +578,26 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
         result.IsFailure.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task CashDrawerSummary_CountsOnlyOpenTicketsAtSessionCounter()
+    {
+        var current = await SeedEnvAsync("SUMMARY_CURRENT", withDrawer: true);
+        var other = await SeedEnvAsync("SUMMARY_OTHER", withDrawer: true);
+
+        _ctx.Tickets.AddRange(
+            CreateTicket(current, "T-SUMMARY-OPEN", TicketStatus.Open),
+            CreateTicket(current, "T-SUMMARY-CLOSED", TicketStatus.Closed),
+            CreateTicket(other, "T-SUMMARY-OTHER", TicketStatus.Open));
+        await _ctx.SaveChangesAsync();
+
+        var handler = new GetCashDrawerSummary.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetCashDrawerSummary.Query(current.Drawer!.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.OpenTicketCount.Should().Be(1);
+    }
+
     // ==================== Helpers ====================
 
     private record Env(
@@ -609,6 +630,25 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
         }
 
         return new Env(counter, area, table, shift, payCash, payQr, drawer);
+    }
+
+    private Ticket CreateTicket(Env env, string code, string status)
+    {
+        return new Ticket
+        {
+            Code = code,
+            CounterId = env.Counter.Id,
+            AreaId = env.Area.Id,
+            TableId = env.Table.Id,
+            CashDrawerSessionId = env.Drawer!.Id,
+            ShiftId = env.Shift.Id,
+            Status = status,
+            GuestCount = 2,
+            OpenedAt = _now.AddHours(-1),
+            ClosedAt = status == TicketStatus.Closed ? _now : null,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        };
     }
 
     private async Task<(Ticket Ticket, TicketInvoice Invoice)> SeedTicketAndInvoiceAsync(
