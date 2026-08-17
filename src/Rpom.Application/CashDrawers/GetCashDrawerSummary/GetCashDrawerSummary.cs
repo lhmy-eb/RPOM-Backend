@@ -26,6 +26,7 @@ public static class GetCashDrawerSummary
         DateTime OpenedAt,
         decimal OpeningCash,
         int TotalBills,
+        int OpenTicketCount,
         decimal TotalRevenue,
         decimal CashRevenue,
         decimal QrRevenue,
@@ -56,6 +57,9 @@ public static class GetCashDrawerSummary
                 .ToListAsync(ct);
 
             var ticketIds = tickets.Select(t => t.TicketId).ToList();
+
+            int openTicketCount = await db.Tickets
+                .CountAsync(t => t.CounterId == session.CounterId && t.Status == TicketStatus.Open, ct);
 
             var payments = ticketIds.Count > 0
                 ? await db.TicketPaymentDetails
@@ -104,6 +108,7 @@ public static class GetCashDrawerSummary
                 session.OpenedAt,
                 session.OpeningCash,
                 tickets.Count,
+                openTicketCount,
                 totalRevenue,
                 cashRevenue,
                 qrRevenue,
