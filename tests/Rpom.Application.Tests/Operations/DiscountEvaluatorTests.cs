@@ -45,6 +45,48 @@ public class DiscountEvaluatorTests
     }
 
     [Fact]
+    public void TicketThreshold_MixedApplyTypes_PicksHighestEffectiveAmount()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.TicketThreshold, null, 1,
+            1_000_000m, 1, [],
+            [
+                T(500_000m, DiscountApplyType.Fixed, 100_000m),
+                T(1_000_000m, DiscountApplyType.Percent, 15m),
+            ]);
+
+        r.Should().NotBeNull();
+        r!.ApplyType.Should().Be(DiscountApplyType.Percent);
+        r.DiscountValue.Should().Be(15m);
+        r.EffectiveDiscountAmount.Should().Be(150_000m);
+    }
+
+    [Fact]
+    public void TicketThreshold_MixedApplyTypes_FixedCanWin()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.TicketThreshold, null, 1,
+            1_000_000m, 1, [],
+            [
+                T(500_000m, DiscountApplyType.Fixed, 200_000m),
+                T(1_000_000m, DiscountApplyType.Percent, 15m),
+            ]);
+
+        r.Should().NotBeNull();
+        r!.ApplyType.Should().Be(DiscountApplyType.Fixed);
+        r.DiscountValue.Should().Be(200_000m);
+        r.EffectiveDiscountAmount.Should().Be(200_000m);
+    }
+
+    [Fact]
+    public void TicketThreshold_FixedEffectiveAmount_IsCappedAtTicketSubtotal()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.TicketThreshold, null, 1,
+            200_000m, 1, [], [T(100_000m, DiscountApplyType.Fixed, 300_000m)]);
+
+        r.Should().NotBeNull();
+        r!.EffectiveDiscountAmount.Should().Be(200_000m);
+    }
+
+    [Fact]
     public void TicketThreshold_AreaScope_MatchOnlyWhenCorrect()
     {
         var conditions = new[] { T(500_000m, areaId: 2) };
@@ -75,11 +117,38 @@ public class DiscountEvaluatorTests
     }
 
     [Fact]
-    public void QuantityItem_PicksHighestValue()
+    public void QuantityItem_PicksHighestEffectiveAmount()
     {
         var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
-            0, 1, new[] { B(10, 10m) }, new[] { Q(10, 5m, value: 5m), Q(10, 10m, value: 20m) });
+            0, 1, new[] { B(10, 10m, 1_000m) }, new[] { Q(10, 5m, value: 5m), Q(10, 10m, value: 20m) });
         r!.DiscountValue.Should().Be(20m);
+    }
+
+    [Fact]
+    public void QuantityItem_MixedApplyTypes_PicksHighestEffectiveAmount()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
+            1_000_000m, 1, [B(10, 10m, 400_000m), B(20, 10m, 600_000m)],
+            [
+                Q(10, 5m, DiscountApplyType.Fixed, 100_000m),
+                Q(10, 10m, DiscountApplyType.Percent, 15m),
+            ]);
+
+        r.Should().NotBeNull();
+        r!.ApplyType.Should().Be(DiscountApplyType.Fixed);
+        r.DiscountValue.Should().Be(100_000m);
+        r.EffectiveDiscountAmount.Should().Be(100_000m);
+    }
+
+    [Fact]
+    public void QuantityItem_FixedEffectiveAmount_IsCappedAtMatchedItemSubtotal()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
+            1_000_000m, 1, [B(10, 10m, 200_000m), B(20, 10m, 800_000m)],
+            [Q(10, 5m, DiscountApplyType.Fixed, 300_000m)]);
+
+        r.Should().NotBeNull();
+        r!.EffectiveDiscountAmount.Should().Be(200_000m);
     }
 
     // ---- DaysOfWeek ----

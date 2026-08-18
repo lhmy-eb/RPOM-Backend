@@ -4,9 +4,9 @@ namespace Rpom.Application.DiscountPolicies;
 
 /// <summary>
 /// Pure (no DB) discount-policy condition evaluator. Given the ticket state and a policy,
-/// finds the best-matching condition. For FIXED-amount conditions, DiscountResolver (called from
-/// TicketRecomputeService) derives a percent from the amount — this evaluator only returns the
-/// winning condition.
+/// finds the matching condition with the highest effective discount amount. For FIXED-amount
+/// conditions, DiscountResolver (called from TicketRecomputeService) still derives the percent
+/// used by pricing; the effective amount here only makes mixed PERCENT/FIXED comparisons valid.
 /// </summary>
 public static class DiscountEvaluator
 {
@@ -18,12 +18,13 @@ public static class DiscountEvaluator
         decimal? ThresholdAmount, int? ItemId, decimal? QuantityThreshold,
         int? AreaId, string ApplyType, decimal DiscountValue);
 
-    /// <summary>Result of a successful evaluation.</summary>
-    public sealed record Result(string ApplyType, decimal DiscountValue, int? MatchedItemId);
+    /// <summary>Result of a successful evaluation, including the normalized amount used for ranking.</summary>
+    public sealed record Result(
+        string ApplyType, decimal DiscountValue, int? MatchedItemId, decimal EffectiveDiscountAmount);
 
     /// <summary>
     /// Evaluate a policy's conditions against the current ticket state.
-    /// Returns the best-matching condition (highest DiscountValue), or null if nothing matches.
+    /// Returns the best-matching condition (highest effective discount amount), or null if nothing matches.
     /// </summary>
     /// <param name="discountType">TICKET_THRESHOLD or QUANTITY_ITEM.</param>
     /// <param name="daysOfWeek">CSV "1..7" from the policy; null = all days.</param>
@@ -52,6 +53,7 @@ public static class DiscountEvaluator
         }
 
         ConditionSpec? best = null;
+        decimal bestEffectiveAmount = 0m;
 
         foreach (var c in conditions)
         {
@@ -78,14 +80,36 @@ public static class DiscountEvaluator
                 continue;
             }
 
-            if (best is null || c.DiscountValue > best.DiscountValue)
+            decimal effectiveAmount = GetEffectiveDiscountAmount(
+                discountType, ticketSubtotal, items, c);
+
+            if (best is null || effectiveAmount > bestEffectiveAmount)
             {
                 best = c;
+                bestEffectiveAmount = effectiveAmount;
             }
         }
 
         return best is null
             ? null
-            : new Result(best.ApplyType, best.DiscountValue, best.ItemId);
+            : new Result(best.ApplyType, best.DiscountValue, best.ItemId, bestEffectiveAmount);
+    }
+
+    private static decimal GetEffectiveDiscountAmount(
+        string discountType,
+        decimal ticketSubtotal,
+        IReadOnlyList<ItemBucket> items,
+        ConditionSpec condition)
+    {
+        decimal baseAmount = discountType == DiscountType.TicketThreshold
+            ? ticketSubtotal
+            : items.Where(i => i.ItemId == condition.ItemId).Sum(i => i.TotalLineSubtotal);
+
+        baseAmount = Math.Max(0m, baseAmount);
+        decimal amount = condition.ApplyType == DiscountApplyType.Percent
+            ? baseAmount * condition.DiscountValue / 100m
+            : condition.DiscountValue;
+
+        return Math.Clamp(amount, 0m, baseAmount);
     }
 }

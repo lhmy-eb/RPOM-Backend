@@ -16,6 +16,15 @@ public sealed class DiscountResolverTests
         new(DiscountType.TicketThreshold, DaysOfWeek: null,
             new[] { new DiscountEvaluator.ConditionSpec(threshold, null, null, null, DiscountApplyType.Percent, percent) });
 
+    private static DiscountResolver.PolicySpec QuantityItem(
+        int itemId, decimal quantity, string applyType, decimal value) =>
+        new(DiscountType.QuantityItem, DaysOfWeek: null,
+            new[]
+            {
+                new DiscountEvaluator.ConditionSpec(
+                    null, itemId, quantity, null, applyType, value),
+            });
+
     [Fact]
     public void FixedTicketDiscount_DerivesPercentFromCurrentSubtotal()
     {
@@ -66,5 +75,35 @@ public sealed class DiscountResolverTests
             today: 1, ticketSubtotal: 200_000m, ticketAreaId: 1, buckets: []);
 
         r.TicketDiscountPercent.Should().Be(100m);
+    }
+
+    [Fact]
+    public void FixedItemDiscount_DerivesPercentFromMatchedItemSubtotal()
+    {
+        var r = DiscountResolver.Resolve(
+            QuantityItem(10, 2m, DiscountApplyType.Fixed, 100_000m),
+            today: 1, ticketSubtotal: 1_000_000m, ticketAreaId: 1,
+            buckets:
+            [
+                new DiscountEvaluator.ItemBucket(10, 5m, 500_000m),
+                new DiscountEvaluator.ItemBucket(20, 5m, 500_000m),
+            ]);
+
+        r.Applies.Should().BeTrue();
+        r.LineDiscountPercent.Should().Be(20m);
+        r.MatchedItemId.Should().Be(10);
+    }
+
+    [Fact]
+    public void PercentItemDiscount_UsedDirectly()
+    {
+        var r = DiscountResolver.Resolve(
+            QuantityItem(10, 2m, DiscountApplyType.Percent, 15m),
+            today: 1, ticketSubtotal: 1_000_000m, ticketAreaId: 1,
+            buckets: [new DiscountEvaluator.ItemBucket(10, 5m, 500_000m)]);
+
+        r.Applies.Should().BeTrue();
+        r.LineDiscountPercent.Should().Be(15m);
+        r.MatchedItemId.Should().Be(10);
     }
 }

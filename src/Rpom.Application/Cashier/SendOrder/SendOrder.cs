@@ -367,7 +367,8 @@ public static class SendOrder
                     p.DiscountType, p.DaysOfWeek, today,
                     ticket.Subtotal, ticket.AreaId, buckets, specs);
 
-                if (r is not null && (bestEval is null || r.DiscountValue > bestEval.DiscountValue))
+                if (r is not null && (bestEval is null
+                    || r.EffectiveDiscountAmount > bestEval.EffectiveDiscountAmount))
                 {
                     bestEval = r;
                     bestPolicy = p;

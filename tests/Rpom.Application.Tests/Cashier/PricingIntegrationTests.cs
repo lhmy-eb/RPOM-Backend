@@ -108,19 +108,111 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DiscountFixed_AutoApply_BillAboveThreshold()
+    public async Task AutoApply_PicksLargerPercentDiscountOverFixedAmount()
     {
         await AcquireLock();
         var ticket = await OpenTicket();
         for (int i = 0; i < 20; i++) await AddItem(ticket, _phoId, 1);
         var send = await Send(ticket);
-        // Subtotal=1000000, Discount=-100000, 900000+8%VAT=72000, Total=972000
-        send.Value.TotalAmount.Should().Be(972_000m);
+        // GIAM10's 15% = 150,000, which is better than GIAM100's fixed 100,000.
+        send.Value.TotalAmount.Should().Be(918_000m);
+
+        var applied = await _ctx.Tickets.AsNoTracking()
+            .Where(t => t.Id == ticket)
+            .Select(t => new { t.DiscountAmount, PolicyCode = t.DiscountPolicy!.Code })
+            .FirstAsync();
+        applied.PolicyCode.Should().Be("GIAM10");
+        applied.DiscountAmount.Should().Be(150_000m);
+    }
+
+    [Fact]
+    public async Task AutoApply_ChoosesHighestEffectiveAmountAcrossTicketAndItemPolicies()
+    {
+        var now = DateTime.UtcNow;
+        var itemPolicy = new DiscountPolicy
+        {
+            Code = "ITEM20",
+            Name = "Pho giam 20%",
+            DiscountType = DiscountType.QuantityItem,
+            IsAutoApply = true,
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        itemPolicy.Conditions.Add(new DiscountPolicyCondition
+        {
+            DiscountPolicy = itemPolicy,
+            ItemId = _phoId,
+            QuantityThreshold = 1m,
+            ApplyType = DiscountApplyType.Percent,
+            DiscountValue = 20m,
+            DisplayOrder = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        _ctx.DiscountPolicies.Add(itemPolicy);
+        await _ctx.SaveChangesAsync();
+
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        for (int i = 0; i < 20; i++) await AddItem(ticket, _phoId, 1);
+        await Send(ticket);
+
+        var applied = await _ctx.Tickets.AsNoTracking()
+            .Where(t => t.Id == ticket)
+            .Select(t => new { t.DiscountAmount, t.TotalAmount, PolicyCode = t.DiscountPolicy!.Code })
+            .FirstAsync();
+        applied.PolicyCode.Should().Be("ITEM20");
+        applied.DiscountAmount.Should().Be(200_000m);
+        applied.TotalAmount.Should().Be(864_000m);
+    }
+
+    [Fact]
+    public async Task AutoApply_UsesMatchedItemSubtotalWhenComparingTicketAndItemPolicies()
+    {
+        var now = DateTime.UtcNow;
+        var itemPolicy = new DiscountPolicy
+        {
+            Code = "PHO20",
+            Name = "Pho giam 20%",
+            DiscountType = DiscountType.QuantityItem,
+            IsAutoApply = true,
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        itemPolicy.Conditions.Add(new DiscountPolicyCondition
+        {
+            DiscountPolicy = itemPolicy,
+            ItemId = _phoId,
+            QuantityThreshold = 1m,
+            ApplyType = DiscountApplyType.Percent,
+            DiscountValue = 20m,
+            DisplayOrder = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        _ctx.DiscountPolicies.Add(itemPolicy);
+        await _ctx.SaveChangesAsync();
+
+        await AcquireLock();
+        var ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 10m);  // 500,000; PHO20 reduces 100,000.
+        await AddItem(ticket, _cocaId, 34m); // +510,000; GIAM10's 15% reduces 151,500.
+        await Send(ticket);
+
+        var applied = await _ctx.Tickets.AsNoTracking()
+            .Where(t => t.Id == ticket)
+            .Select(t => new { t.DiscountAmount, PolicyCode = t.DiscountPolicy!.Code })
+            .FirstAsync();
+        applied.PolicyCode.Should().Be("GIAM10");
+        applied.DiscountAmount.Should().Be(151_500m);
     }
 
     [Fact]
     public async Task FixedDiscount_ReDerivesPercent_KeepsAmountAsBillGrows()
     {
+        await DisablePolicyAsync("GIAM10");
         await AcquireLock();
         var ticket = await OpenTicket();
         for (int i = 0; i < 20; i++) await AddItem(ticket, _phoId, 1);   // 20 * 50k = 1,000,000
@@ -136,6 +228,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
     [Fact]
     public async Task FixedDiscount_RemovedWhenSubtotalDropsBelowThreshold()
     {
+        await DisablePolicyAsync("GIAM10");
         await AcquireLock();
         var ticket = await OpenTicket();
         for (int i = 0; i < 20; i++) await AddItem(ticket, _phoId, 1);   // 1,000,000
@@ -583,6 +676,13 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
     {
         return new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), Substitute.For<IPrintJobEnqueuer>())
             .Handle(new SendOrder.Command(ticketId, null), CancellationToken.None);
+    }
+
+    private async Task DisablePolicyAsync(string code)
+    {
+        var policy = await _ctx.DiscountPolicies.SingleAsync(p => p.Code == code);
+        policy.IsActive = false;
+        await _ctx.SaveChangesAsync();
     }
 
     [Fact]
