@@ -16,6 +16,10 @@ public static class TicketErrors
         "Ticket.NoOpenCashDrawer",
         "Quầy chưa mở ca tiền mặt. Hãy mở ca trước khi mở bàn.");
 
+    public static readonly Error TableAlreadyOwned = Error.Conflict(
+        "Ticket.TableAlreadyOwned",
+        "Bàn đã thuộc một phiếu đang mở trong chế độ nhà hàng.");
+
     public static readonly Error ShiftNotFound = Error.NotFound(
         "Ticket.ShiftNotFound",
         "Ca làm việc không tồn tại.");

@@ -660,7 +660,8 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
     private async Task<long> OpenTicket()
     {
-        var r = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var r = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
         r.IsSuccess.Should().BeTrue();
         return r.Value.TicketId;

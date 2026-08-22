@@ -158,7 +158,8 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
     {
         await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
             .Handle(new AcquireTableLock.Command(tableId), CancellationToken.None);
-        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(tableId, 2, null), CancellationToken.None);
         long ticketId = open.Value.TicketId;
         await Add().Handle(new AddCartItem.Command(ticketId, _itemId, qty, null, []), CancellationToken.None);
