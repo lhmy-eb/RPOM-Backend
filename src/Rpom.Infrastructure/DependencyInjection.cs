@@ -188,6 +188,8 @@ public static class DependencyInjection
         services.AddScoped<IRefreshPaymentTotalsService, RefreshPaymentTotalsService>();
         services.AddScoped<ITableOperationGuard, TableOperationGuard>();
         services.AddScoped<ITicketTableModeService, TicketTableModeService>();
+        services.AddScoped<ITableRowLockService, PostgresTableRowLockService>();
+        services.AddScoped<IReservationHoldGuard, ReservationHoldGuard>();
         services.AddScoped<Rpom.Application.Configuration.TicketTableModeTransitionGuard>();
         services.AddScoped<IStockMovementService, StockMovementService>();
         services.AddScoped<IStockAvailabilityService, StockAvailabilityService>();

@@ -28,6 +28,9 @@ public static class ReservationErrors
     public static readonly Error SeatTableOccupied = Error.Conflict(
         "Reservation.SeatTableOccupied", "Một hoặc nhiều bàn được chọn đang có phiếu mở.");
 
+    public static readonly Error TableHeld = Error.Conflict(
+        "Reservation.TableHeld", "Bàn đang được giữ cho một đặt bàn khác.");
+
     public static readonly Error TooSoon = Error.Conflict(
         "Reservation.TooSoon", "Giờ đặt quá gần hiện tại — chưa đủ thời gian đặt trước tối thiểu.");
 }
