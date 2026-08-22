@@ -20,15 +20,18 @@ using ReservationEntity = Rpom.Domain.Reservation.Reservation;
 namespace Rpom.Application.Reservation.SeatReservation;
 
 /// <summary>
-///     UC-R3. Opens one independent ticket per selected table (actual seated tables, which may
-///     differ from the booked tables), links them via Ticket.ReservationId, marks the reservation
-///     ARRIVED. Requires each table's operation lock. Rejects past-window (BR-R7) and cross-counter.
+///     UC-R3. Seats a reservation on actual tables that may differ from the planned tables.
+///     QUICK_SERVICE opens one ticket per actual table. RESTAURANT opens one ticket owning all
+///     actual tables and requires an explicit primary table.
 /// </summary>
 public static class SeatReservation
 {
     public sealed record SeatTable(int TableId, short GuestCount);
 
-    public sealed record Command(long ReservationId, IReadOnlyList<SeatTable> Tables) : ICommand<Response>;
+    public sealed record Command(
+        long ReservationId,
+        int? PrimaryTableId,
+        IReadOnlyList<SeatTable> Tables) : ICommand<Response>;
 
     public sealed record Response(IReadOnlyList<OpenedTicket> Tickets);
 
@@ -54,7 +57,10 @@ public static class SeatReservation
         IDateTimeProvider clock,
         ITableOperationGuard guard,
         IConfigValueService config,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITicketTableModeService modeService,
+        ITableRowLockService rowLock,
+        IReservationHoldGuard reservationHoldGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -64,35 +70,30 @@ public static class SeatReservation
                 .Select(g => new SeatTable(g.Key, g.First().GuestCount))
                 .ToList();
 
-            ReservationEntity? reservation = await db.Reservations
+            var discoveredReservation = await db.Reservations
+                .AsNoTracking()
+                .Where(r => r.Id == request.ReservationId)
+                .Select(r => new { r.Id, r.Status, r.TargetTime })
                 .FirstOrDefaultAsync(r => r.Id == request.ReservationId, ct);
-            if (reservation is null)
+            if (discoveredReservation is null)
             {
                 return Result.Failure<Response>(ReservationErrors.NotFound);
             }
-            if (reservation.Status != ReservationStatus.Booked)
+            if (discoveredReservation.Status != ReservationStatus.Booked)
             {
                 return Result.Failure<Response>(ReservationErrors.NotBooked);
             }
 
             int grace = await config.GetIntAsync(ConfigCodes.ReservationGracePeriodMinutes, 30, ct);
             DateTime now = clock.UtcNow;
-            if (now > reservation.TargetTime.AddMinutes(grace))
+            if (now > discoveredReservation.TargetTime.AddMinutes(grace))
             {
                 return Result.Failure<Response>(ReservationErrors.WindowExpired);
             }
 
-            foreach (SeatTable st in seatTables)
-            {
-                Result held = await guard.EnsureHeldAsync(st.TableId, staffId, ct);
-                if (held.IsFailure)
-                {
-                    return Result.Failure<Response>(held.Error);
-                }
-            }
-
-            var tableIds = seatTables.Select(s => s.TableId).ToList();
+            int[] tableIds = seatTables.Select(s => s.TableId).Order().ToArray();
             var tables = await db.Tables
+                .AsNoTracking()
                 .Where(t => tableIds.Contains(t.Id) && t.IsActive)
                 .Select(t => new
                 {
@@ -107,20 +108,94 @@ public static class SeatReservation
             {
                 return Result.Failure<Response>(TableErrors.NotFound);
             }
-            if (tables.Any(t => t.CounterId != reservation.CounterId))
+            if (tables.Select(t => t.AreaId).Distinct().Count() != 1)
             {
-                return Result.Failure<Response>(ReservationErrors.SeatTablesCrossCounter);
+                return Result.Failure<Response>(ReservationErrors.SeatTablesCrossArea);
             }
 
-            bool hasOpenTicket = await db.Tickets
-                .AnyAsync(t => tableIds.Contains(t.TableId) && t.Status == TicketStatus.Open, ct);
-            if (hasOpenTicket)
+            TicketTableMode mode = await modeService.GetModeAsync(ct);
+            if (mode == TicketTableMode.Restaurant
+                && (!request.PrimaryTableId.HasValue || !tableIds.Contains(request.PrimaryTableId.Value)))
+            {
+                return Result.Failure<Response>(ReservationErrors.PrimaryTableInvalid);
+            }
+
+            await rowLock.LockAsync(tableIds, ct);
+
+            var reservationSnapshot = await db.Reservations
+                .AsNoTracking()
+                .Where(r => r.Id == request.ReservationId)
+                .Select(r => new { r.Id, r.Code, r.Status, r.TargetTime, r.GuestCount })
+                .FirstOrDefaultAsync(ct);
+            if (reservationSnapshot is null)
+            {
+                return Result.Failure<Response>(ReservationErrors.NotFound);
+            }
+            if (reservationSnapshot.Status != ReservationStatus.Booked)
+            {
+                return Result.Failure<Response>(ReservationErrors.NotBooked);
+            }
+            if (now > reservationSnapshot.TargetTime.AddMinutes(grace))
+            {
+                return Result.Failure<Response>(ReservationErrors.WindowExpired);
+            }
+
+            tables = await db.Tables
+                .AsNoTracking()
+                .Where(t => tableIds.Contains(t.Id) && t.IsActive)
+                .Select(t => new
+                {
+                    t.Id,
+                    t.AreaId,
+                    t.Area.CounterId,
+                    t.Area.ServiceChargePercent,
+                    t.Area.ServiceChargeVatPercent
+                })
+                .ToListAsync(ct);
+            if (tables.Count != tableIds.Length)
+            {
+                return Result.Failure<Response>(TableErrors.NotFound);
+            }
+            if (tables.Select(t => t.AreaId).Distinct().Count() != 1)
+            {
+                return Result.Failure<Response>(ReservationErrors.SeatTablesCrossArea);
+            }
+
+            bool hasOwner = await db.TicketTableAssignments
+                .AsNoTracking()
+                .AnyAsync(x => tableIds.Contains(x.TableId), ct);
+            if (hasOwner)
             {
                 return Result.Failure<Response>(ReservationErrors.SeatTableOccupied);
             }
 
+            foreach (int tableId in tableIds)
+            {
+                Result holdAllowed = await reservationHoldGuard.EnsureOwnershipIncreaseAllowedAsync(
+                    tableId,
+                    reservationSnapshot.Id,
+                    ct);
+                if (holdAllowed.IsFailure)
+                {
+                    return Result.Failure<Response>(holdAllowed.Error);
+                }
+            }
+
+            int[] operationLockIds = mode == TicketTableMode.Restaurant
+                ? new[] { request.PrimaryTableId!.Value }
+                : tableIds;
+            foreach (int tableId in operationLockIds.Order())
+            {
+                Result held = await guard.EnsureHeldAsync(tableId, staffId, ct);
+                if (held.IsFailure)
+                {
+                    return Result.Failure<Response>(held.Error);
+                }
+            }
+
+            int actualCounterId = tables[0].CounterId;
             var drawer = await db.CashDrawerSessions
-                .Where(d => d.CounterId == reservation.CounterId && d.Status == CashDrawerStatus.Open)
+                .Where(d => d.CounterId == actualCounterId && d.Status == CashDrawerStatus.Open)
                 .Select(d => new { d.Id, d.ShiftId })
                 .FirstOrDefaultAsync(ct);
             if (drawer is null)
@@ -131,41 +206,91 @@ public static class SeatReservation
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
             var opened = new List<Ticket>();
 
-            // Insert each ticket individually so it gets its DB-assigned ID before
-            // we compute the final code (mirrors OpenTicket pattern; avoids unique-code
-            // constraint violation when inserting multiple tickets in one batch).
-            foreach (SeatTable st in seatTables)
+            if (mode == TicketTableMode.Restaurant)
             {
-                var tbl = tables.First(t => t.Id == st.TableId);
+                int primaryTableId = request.PrimaryTableId!.Value;
+                var primary = tables.Single(t => t.Id == primaryTableId);
                 var ticket = new Ticket
                 {
                     Code = "TK-PENDING",
-                    TableId = tbl.Id,
-                    AreaId = tbl.AreaId,
-                    CounterId = tbl.CounterId,
+                    TableId = primary.Id,
+                    AreaId = primary.AreaId,
+                    CounterId = primary.CounterId,
                     CashDrawerSessionId = drawer.Id,
                     ShiftId = drawer.ShiftId,
-                    GuestCount = st.GuestCount,
+                    GuestCount = reservationSnapshot.GuestCount,
                     WaiterStaffId = staffId,
                     Status = TicketStatus.Open,
                     OpenedAt = now,
-                    ServiceChargePercent = tbl.ServiceChargePercent,
-                    ServiceChargeVatPercent = tbl.ServiceChargeVatPercent,
-                    ReservationId = reservation.Id,
+                    ServiceChargePercent = primary.ServiceChargePercent,
+                    ServiceChargeVatPercent = primary.ServiceChargeVatPercent,
+                    ReservationId = reservationSnapshot.Id,
                     CreatedAt = now,
                     UpdatedAt = now
                 };
                 db.Tickets.Add(ticket);
-                await db.SaveChangesAsync(ct); // flush now to receive the DB-generated Id
+                await db.SaveChangesAsync(ct);
                 ticket.Code = $"TK-{now:yyyyMMdd}-{ticket.Id}";
                 opened.Add(ticket);
+
+                foreach (int tableId in tableIds)
+                {
+                    db.TicketTableAssignments.Add(new TicketTableAssignment
+                    {
+                        TicketId = ticket.Id,
+                        TableId = tableId,
+                        IsPrimary = tableId == primaryTableId,
+                        AssignedAt = now
+                    });
+                }
+            }
+            else
+            {
+                // Insert individually so every generated code uses its database ticket ID.
+                foreach (SeatTable st in seatTables.OrderBy(x => x.TableId))
+                {
+                    var tbl = tables.Single(t => t.Id == st.TableId);
+                    var ticket = new Ticket
+                    {
+                        Code = "TK-PENDING",
+                        TableId = tbl.Id,
+                        AreaId = tbl.AreaId,
+                        CounterId = tbl.CounterId,
+                        CashDrawerSessionId = drawer.Id,
+                        ShiftId = drawer.ShiftId,
+                        GuestCount = st.GuestCount,
+                        WaiterStaffId = staffId,
+                        Status = TicketStatus.Open,
+                        OpenedAt = now,
+                        ServiceChargePercent = tbl.ServiceChargePercent,
+                        ServiceChargeVatPercent = tbl.ServiceChargeVatPercent,
+                        ReservationId = reservationSnapshot.Id,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+                    db.Tickets.Add(ticket);
+                    await db.SaveChangesAsync(ct);
+                    ticket.Code = $"TK-{now:yyyyMMdd}-{ticket.Id}";
+                    opened.Add(ticket);
+                    db.TicketTableAssignments.Add(new TicketTableAssignment
+                    {
+                        TicketId = ticket.Id,
+                        TableId = tbl.Id,
+                        IsPrimary = true,
+                        AssignedAt = now
+                    });
+                }
+            }
+
+            List<Table> tableRows = await db.Tables.Where(t => tableIds.Contains(t.Id)).ToListAsync(ct);
+            foreach (Table tableRow in tableRows)
+            {
+                tableRow.Status = TableStatus.Occupied;
+                tableRow.UpdatedAt = now;
             }
 
             foreach (Ticket ticket in opened)
             {
-                Table tableRow = await db.Tables.FirstAsync(t => t.Id == ticket.TableId, ct);
-                tableRow.Status = TableStatus.Occupied;
-                tableRow.UpdatedAt = now;
                 db.AuditLogs.Add(new AuditLog
                 {
                     EntityType = nameof(Ticket),
@@ -174,10 +299,12 @@ public static class SeatReservation
                     ActorStaffAccountId = staffId,
                     ActorFullName = staff.FullName,
                     Timestamp = now,
-                    Summary = $"Ticket {ticket.Code} opened by seating reservation {reservation.Code}"
+                    Summary = $"Ticket {ticket.Code} opened by seating reservation {reservationSnapshot.Code}"
                 });
             }
 
+            ReservationEntity reservation = await db.Reservations
+                .FirstAsync(r => r.Id == reservationSnapshot.Id, ct);
             reservation.Status = ReservationStatus.Arrived;
             reservation.ArrivedAt = now;
             reservation.UpdatedAt = now;
@@ -189,7 +316,7 @@ public static class SeatReservation
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Reservation {reservation.Code} seated on {opened.Count} table(s)."
+                Summary = $"Reservation {reservation.Code} seated on {tableIds.Length} table(s)."
             });
             await db.SaveChangesAsync(ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Reservation.Seat(id={reservation.Id})", ct);
