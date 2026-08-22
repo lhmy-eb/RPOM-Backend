@@ -69,7 +69,7 @@ public sealed class ConfigValueHandlerTests : IAsyncLifetime
     [Fact]
     public async Task Update_NumberWithNonNumeric_Fails()
     {
-        var handler = new UpdateConfigValue.Handler(_ctx, Staff(), Clock());
+        var handler = new UpdateConfigValue.Handler(_ctx, Staff(), Clock(), new TicketTableModeTransitionGuard(_ctx));
         var result = await handler.Handle(
             new UpdateConfigValue.Command("restaurant.vat_default_percent", "abc"), CancellationToken.None);
 
@@ -80,7 +80,7 @@ public sealed class ConfigValueHandlerTests : IAsyncLifetime
     [Fact]
     public async Task Update_NumberWithNumeric_Succeeds()
     {
-        var handler = new UpdateConfigValue.Handler(_ctx, Staff(), Clock());
+        var handler = new UpdateConfigValue.Handler(_ctx, Staff(), Clock(), new TicketTableModeTransitionGuard(_ctx));
         var result = await handler.Handle(
             new UpdateConfigValue.Command("restaurant.vat_default_percent", "12.5"), CancellationToken.None);
 
@@ -91,7 +91,7 @@ public sealed class ConfigValueHandlerTests : IAsyncLifetime
     [Fact]
     public async Task Update_UnknownCode_NotFound()
     {
-        var handler = new UpdateConfigValue.Handler(_ctx, Staff(), Clock());
+        var handler = new UpdateConfigValue.Handler(_ctx, Staff(), Clock(), new TicketTableModeTransitionGuard(_ctx));
         var result = await handler.Handle(
             new UpdateConfigValue.Command("does.not.exist", "x"), CancellationToken.None);
 

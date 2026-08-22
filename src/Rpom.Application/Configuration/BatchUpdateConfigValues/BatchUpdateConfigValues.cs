@@ -36,7 +36,8 @@ public static class BatchUpdateConfigValues
     internal sealed class Handler(
         IDbContext dbContext,
         ICurrentStaff currentStaff,
-        IDateTimeProvider clock) : ICommandHandler<Command, Response>
+        IDateTimeProvider clock,
+        TicketTableModeTransitionGuard modeTransitionGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -46,11 +47,6 @@ public static class BatchUpdateConfigValues
                 .ToListAsync(ct);
 
             var rowMap = rows.ToDictionary(x => x.Code);
-            int staffId = currentStaff.StaffAccountId;
-            DateTime now = clock.UtcNow;
-            var updated = new List<Item>();
-
-            StaffAccount staff = await dbContext.StaffAccounts.FirstAsync(x => x.Id == staffId, ct);
 
             foreach (var change in request.Changes)
             {
@@ -63,6 +59,26 @@ public static class BatchUpdateConfigValues
                 {
                     return Result.Failure<Response>(ConfigErrors.InvalidValueForType);
                 }
+
+                Result transition = await modeTransitionGuard.ValidateAsync(
+                    row.Code,
+                    row.Value,
+                    change.Value,
+                    ct);
+                if (transition.IsFailure)
+                {
+                    return Result.Failure<Response>(transition.Error);
+                }
+            }
+
+            int staffId = currentStaff.StaffAccountId;
+            DateTime now = clock.UtcNow;
+            var updated = new List<Item>();
+            StaffAccount staff = await dbContext.StaffAccounts.FirstAsync(x => x.Id == staffId, ct);
+
+            foreach (var change in request.Changes)
+            {
+                ConfigValue row = rowMap[change.Code];
 
                 string? oldValue = row.Value;
                 row.Value = change.Value;

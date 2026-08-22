@@ -2,6 +2,8 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Access;
+using Rpom.Application.Configuration;
+using Rpom.Domain.Configuration;
 using Rpom.Domain.Sales;
 
 namespace Rpom.Application.Tests.Seeding;
@@ -208,6 +210,19 @@ public sealed class EssentialSeedRulesTests(EssentialSeedFixture fixture) : ICla
                     break;
             }
         }
+    }
+
+    [Fact]
+    public async Task TicketTableMode_DefaultsToQuickServiceExactlyOnce()
+    {
+        var rows = await _host.Db.ConfigValues
+            .Where(x => x.Code == ConfigCodes.TicketAllowMultipleOpenTicketsPerTable)
+            .ToListAsync();
+
+        rows.Should().ContainSingle();
+        rows[0].Value.Should().Be("true");
+        rows[0].ValueType.Should().Be(ConfigValueType.Bool);
+        rows[0].Group.Should().Be(ConfigGroup.TicketTable);
     }
 
     [Fact] // R10 — Money.Round resolves precision per key; all 14 must exist

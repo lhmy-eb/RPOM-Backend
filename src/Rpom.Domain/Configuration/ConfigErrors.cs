@@ -15,4 +15,8 @@ public static class ConfigErrors
     public static readonly Error InvalidValueForType = Error.BadRequest(
         "Config.InvalidValueForType",
         "Giá trị không hợp lệ với kiểu dữ liệu của config này.");
+
+    public static readonly Error TicketTableModeConflict = Error.Conflict(
+        "Config.TicketTableModeConflict",
+        "Không thể đổi chế độ bàn vì dữ liệu phiếu đang mở không tương thích.");
 }

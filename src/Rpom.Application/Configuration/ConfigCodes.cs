@@ -59,6 +59,9 @@ public static class ConfigCodes
     // ============ Table operation lock ============
     public const string TableLockTtlSeconds = "table.lock_ttl_seconds";
 
+    // ============ Ticket/table operating mode ============
+    public const string TicketAllowMultipleOpenTicketsPerTable = "ticket.allow_multiple_open_tickets_per_table";
+
     // ============ Pagination ============
     public const string PaginationMaxPageSize = "pagination.max_page_size";
 

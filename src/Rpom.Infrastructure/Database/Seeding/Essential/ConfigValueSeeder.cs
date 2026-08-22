@@ -73,6 +73,10 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.TableLockTtlSeconds, "60", ConfigValueType.Number,
                 "Thời gian giữ lock bàn (giây) sau heartbeat cuối", ConfigGroup.TableLock),
 
+            // ----- Ticket/table operating mode -----
+            (ConfigCodes.TicketAllowMultipleOpenTicketsPerTable, "true", ConfigValueType.Bool,
+                "Cho phép nhiều phiếu đang mở trên một bàn", ConfigGroup.TicketTable),
+
             // ----- Pagination -----
             (ConfigCodes.PaginationMaxPageSize, "500", ConfigValueType.Number,
                 "Số bản ghi tối đa cho mỗi trang khi list", ConfigGroup.Pagination),

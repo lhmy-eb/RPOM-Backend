@@ -187,6 +187,8 @@ public static class DependencyInjection
         services.AddScoped<ITicketRecomputeService, TicketRecomputeService>();
         services.AddScoped<IRefreshPaymentTotalsService, RefreshPaymentTotalsService>();
         services.AddScoped<ITableOperationGuard, TableOperationGuard>();
+        services.AddScoped<ITicketTableModeService, TicketTableModeService>();
+        services.AddScoped<Rpom.Application.Configuration.TicketTableModeTransitionGuard>();
         services.AddScoped<IStockMovementService, StockMovementService>();
         services.AddScoped<IStockAvailabilityService, StockAvailabilityService>();
         services.AddScoped<ICookTimeEstimator, CookTimeEstimator>();
