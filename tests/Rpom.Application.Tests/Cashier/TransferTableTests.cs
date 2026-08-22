@@ -184,7 +184,8 @@ public sealed class TransferTableTests : IAsyncLifetime
 
     private async Task<long> OpenOnTableA()
     {
-        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(null))
+        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(null),
+                TicketTableTestDoubles.QuickServiceMode())
             .Handle(new AcquireTableLock.Command(_tableA), CancellationToken.None);
         var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
                 TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())

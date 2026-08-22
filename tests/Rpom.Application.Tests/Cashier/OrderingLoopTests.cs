@@ -241,7 +241,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
 
     private async Task AcquireLock()
     {
-        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
+        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
+                TicketTableTestDoubles.QuickServiceMode())
             .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
     }
 

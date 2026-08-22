@@ -22,6 +22,8 @@ public static class GetTicketsOnTable
     public sealed record TicketDto(
         long TicketId,
         string TicketCode,
+        int PrimaryTableId,
+        string OwnershipRole,
         short GuestCount,
         int? WaiterStaffId,
         string? WaiterName,
@@ -61,25 +63,27 @@ public static class GetTicketsOnTable
             // 1. Load open tickets on this table as a lightweight intermediate list (scalar
             //    columns + waiter name). Deeply-nested correlated subqueries are avoided here;
             //    the per-ticket counts/flags are computed via separate aggregate queries below.
-            var tickets = await db.Tickets
-                .Where(tk => tk.TableId == table.Id && tk.Status == TicketStatus.Open)
-                .OrderByDescending(tk => tk.OpenedAt)
-                .Select(tk => new
+            var tickets = await db.TicketTableAssignments
+                .Where(row => row.TableId == table.Id && row.Ticket.Status == TicketStatus.Open)
+                .OrderByDescending(row => row.Ticket.OpenedAt)
+                .Select(row => new
                 {
-                    tk.Id,
-                    tk.Code,
-                    tk.GuestCount,
-                    tk.WaiterStaffId,
-                    WaiterName = tk.WaiterStaff != null ? tk.WaiterStaff.FullName : null,
-                    tk.OpenedAt,
-                    tk.Subtotal,
-                    tk.DiscountAmount,
-                    tk.ServiceChargeAmount,
-                    tk.VatAmount,
-                    tk.TotalAmount,
-                    tk.PaidAmount,
-                    HasGuestQrToken = tk.GuestQrToken != null,
-                    tk.Status
+                    Id = row.Ticket.Id,
+                    Code = row.Ticket.Code,
+                    PrimaryTableId = row.Ticket.TableId,
+                    row.IsPrimary,
+                    row.Ticket.GuestCount,
+                    row.Ticket.WaiterStaffId,
+                    WaiterName = row.Ticket.WaiterStaff != null ? row.Ticket.WaiterStaff.FullName : null,
+                    row.Ticket.OpenedAt,
+                    row.Ticket.Subtotal,
+                    row.Ticket.DiscountAmount,
+                    row.Ticket.ServiceChargeAmount,
+                    row.Ticket.VatAmount,
+                    row.Ticket.TotalAmount,
+                    row.Ticket.PaidAmount,
+                    HasGuestQrToken = row.Ticket.GuestQrToken != null,
+                    row.Ticket.Status
                 })
                 .ToListAsync(ct);
             var ticketIds = tickets.Select(t => t.Id).ToList();
@@ -129,6 +133,8 @@ public static class GetTicketsOnTable
                 return new TicketDto(
                     t.Id,
                     t.Code,
+                    t.PrimaryTableId,
+                    t.IsPrimary ? "PRIMARY" : "SECONDARY",
                     t.GuestCount,
                     t.WaiterStaffId,
                     t.WaiterName,

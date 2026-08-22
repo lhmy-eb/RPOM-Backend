@@ -34,7 +34,8 @@ public static class AcquireTableLock
         ICurrentStaff currentStaff,
         IDateTimeProvider clock,
         IVersionService versionService,
-        IConfigValueService config) : ICommandHandler<Command, Response>
+        IConfigValueService config,
+        ITicketTableModeService modeService) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -45,6 +46,21 @@ public static class AcquireTableLock
             if (table is null)
             {
                 return Result.Failure<Response>(TableErrors.NotFound);
+            }
+
+            int canonicalTableId = request.TableId;
+            if (await modeService.GetModeAsync(ct) == TicketTableMode.Restaurant)
+            {
+                canonicalTableId = await db.TicketTableAssignments
+                    .AsNoTracking()
+                    .Where(row => row.TableId == request.TableId
+                                  && row.Ticket.Status == Rpom.Domain.Sales.TicketStatus.Open)
+                    .Select(row => row.Ticket.TableId)
+                    .FirstOrDefaultAsync(ct);
+                if (canonicalTableId == 0)
+                {
+                    canonicalTableId = request.TableId;
+                }
             }
 
             DateTime now = clock.UtcNow;
@@ -58,14 +74,15 @@ public static class AcquireTableLock
                 .Select(s => new { s.FullName })
                 .FirstAsync(ct);
 
-            TableLock? lockRow = await db.TableLocks.FirstOrDefaultAsync(l => l.TableId == request.TableId, ct);
+            TableLock? lockRow = await db.TableLocks.FirstOrDefaultAsync(
+                l => l.TableId == canonicalTableId, ct);
 
             bool newAcquisition;
             if (lockRow is null)
             {
                 lockRow = new TableLock
                 {
-                    TableId = request.TableId,
+                    TableId = canonicalTableId,
                     StaffAccountId = staffId,
                     StaffName = staff.FullName,
                     AcquiredAt = now,
@@ -99,7 +116,7 @@ public static class AcquireTableLock
             if (newAcquisition)
             {
                 await versionService.BumpAsync(VersionScopes.FloorPlan,
-                    $"TableLock.Acquire(tableId={request.TableId})", ct);
+                    $"TableLock.Acquire(tableId={canonicalTableId})", ct);
             }
 
             return Result.Success(new Response(

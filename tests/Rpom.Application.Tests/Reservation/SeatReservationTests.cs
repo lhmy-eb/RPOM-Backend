@@ -18,6 +18,7 @@ using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Tables;
+using Rpom.Application.Tests.Cashier;
 using Testcontainers.PostgreSql;
 
 namespace Rpom.Application.Tests.Reservation;
@@ -416,7 +417,8 @@ public sealed class SeatReservationTests : IAsyncLifetime
     }
 
     private async Task Lock(int tableId) =>
-        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
+        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
+                TicketTableTestDoubles.QuickServiceMode())
             .Handle(new AcquireTableLock.Command(tableId), CancellationToken.None);
 
     private async Task<long> CreateBooking(DateTime target, int[] tableIds) =>

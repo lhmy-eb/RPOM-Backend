@@ -10,6 +10,9 @@ using Rpom.Application.Cashier.AcquireTableLock;
 using Rpom.Application.Cashier.ReleaseTableLock;
 using Rpom.Domain.Access;
 using Rpom.Domain.Restaurant;
+using Rpom.Domain.Operations;
+using Rpom.Domain.Sales;
+using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
@@ -25,6 +28,7 @@ public sealed class TableLockTests : IAsyncLifetime
     private int _staffA;
     private int _staffB;
     private int _tableId;
+    private int _secondaryTableId;
 
     public async Task InitializeAsync()
     {
@@ -96,7 +100,8 @@ public sealed class TableLockTests : IAsyncLifetime
     public async Task Release_Mine_RemovesLock()
     {
         await Acquire(_staffA);
-        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffA), Substitute.For<IVersionService>());
+        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffA), Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.QuickService));
         var r = await rel.Handle(new ReleaseTableLock.Command(_tableId), CancellationToken.None);
 
         r.IsSuccess.Should().BeTrue();
@@ -107,7 +112,8 @@ public sealed class TableLockTests : IAsyncLifetime
     public async Task Release_NotMine_NoOp()
     {
         await Acquire(_staffA);
-        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffB), Substitute.For<IVersionService>());
+        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffB), Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.QuickService));
         var r = await rel.Handle(new ReleaseTableLock.Command(_tableId), CancellationToken.None);
 
         r.IsSuccess.Should().BeTrue();
@@ -213,14 +219,62 @@ public sealed class TableLockTests : IAsyncLifetime
         result.Error.Code.Should().Be("TableLock.HeldByOther");
     }
 
+    [Fact]
+    public async Task Restaurant_AcquireThroughSecondary_CreatesOnlyCanonicalPrimaryLock()
+    {
+        var result = await Acquire(
+            _staffA, tableId: _secondaryTableId, mode: TicketTableMode.Restaurant);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TableId.Should().Be(_tableId);
+        (await _ctx.TableLocks.Select(x => x.TableId).ToListAsync()).Should().Equal(_tableId);
+    }
+
+    [Fact]
+    public async Task Restaurant_ReleaseThroughSecondary_RemovesCanonicalPrimaryLock()
+    {
+        await Acquire(_staffA, tableId: _secondaryTableId, mode: TicketTableMode.Restaurant);
+        var handler = new ReleaseTableLock.Handler(
+            _ctx,
+            Staff(_staffA),
+            Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.Restaurant));
+
+        var result = await handler.Handle(
+            new ReleaseTableLock.Command(_secondaryTableId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await _ctx.TableLocks.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task QuickService_AcquireLocksRequestedPhysicalTable()
+    {
+        var result = await Acquire(
+            _staffA, tableId: _secondaryTableId, mode: TicketTableMode.QuickService);
+
+        result.Value.TableId.Should().Be(_secondaryTableId);
+        (await _ctx.TableLocks.Select(x => x.TableId).ToListAsync()).Should().Equal(_secondaryTableId);
+    }
+
     // ---------- helpers ----------
 
     private Task<Rpom.Domain.Common.Result<AcquireTableLock.Response>> Acquire(
-        int staffId, IVersionService? version = null)
+        int staffId,
+        IVersionService? version = null,
+        int? tableId = null,
+        TicketTableMode mode = TicketTableMode.QuickService)
         => new AcquireTableLock.Handler(
                 _ctx, Staff(staffId), Clock(),
-                version ?? Substitute.For<IVersionService>(), Config())
-            .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
+                version ?? Substitute.For<IVersionService>(), Config(), ModeService(mode))
+            .Handle(new AcquireTableLock.Command(tableId ?? _tableId), CancellationToken.None);
+
+    private static ITicketTableModeService ModeService(TicketTableMode mode)
+    {
+        var service = Substitute.For<ITicketTableModeService>();
+        service.GetModeAsync(Arg.Any<CancellationToken>()).Returns(mode);
+        return service;
+    }
 
     private ICurrentStaff Staff(int staffId)
     {
@@ -253,8 +307,20 @@ public sealed class TableLockTests : IAsyncLifetime
         var counter = new Counter { Name = "C", DisplayOrder = 1, IsActive = true, CreatedAt = now, UpdatedAt = now };
         var area = new Area { Counter = counter, Name = "A", DisplayOrder = 1, IsActive = true, ServiceChargePercent = 0m, ServiceChargeVatPercent = 0m, CreatedAt = now, UpdatedAt = now };
         var table = new Table { Area = area, Code = "T01", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = now, UpdatedAt = now };
-        _ctx.AddRange(role, a, b, counter, area, table);
+        var secondary = new Table { Area = area, Code = "T02", SeatCount = 4, Status = TableStatus.Occupied, IsActive = true, CreatedAt = now, UpdatedAt = now };
+        var shift = new Shift { Code = "S", Name = "Shift", BeginTime = new TimeOnly(0, 0), EndTime = new TimeOnly(23, 59), IsActive = true, CreatedAt = now, UpdatedAt = now };
+        _ctx.AddRange(role, a, b, counter, area, table, secondary, shift);
         await _ctx.SaveChangesAsync();
-        _staffA = a.Id; _staffB = b.Id; _tableId = table.Id;
+        var drawer = new CashDrawerSession { CounterId = counter.Id, ShiftId = shift.Id, OpenedByStaffAccountId = a.Id, Status = CashDrawerStatus.Open, OpeningCash = 0m, OpenedAt = now, CreatedAt = now, UpdatedAt = now };
+        _ctx.CashDrawerSessions.Add(drawer);
+        await _ctx.SaveChangesAsync();
+        var ticket = new Ticket { Code = "TK-LOCK", TableId = table.Id, AreaId = area.Id, CounterId = counter.Id, CashDrawerSessionId = drawer.Id, ShiftId = shift.Id, GuestCount = 2, WaiterStaffId = a.Id, Status = TicketStatus.Open, OpenedAt = now, CreatedAt = now, UpdatedAt = now };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+        _ctx.TicketTableAssignments.AddRange(
+            new TicketTableAssignment { TicketId = ticket.Id, TableId = table.Id, IsPrimary = true, AssignedAt = now },
+            new TicketTableAssignment { TicketId = ticket.Id, TableId = secondary.Id, IsPrimary = false, AssignedAt = now });
+        await _ctx.SaveChangesAsync();
+        _staffA = a.Id; _staffB = b.Id; _tableId = table.Id; _secondaryTableId = secondary.Id;
     }
 }

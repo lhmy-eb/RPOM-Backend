@@ -21,13 +21,22 @@ public static class GetFloorPlan
         int CounterId,
         string CounterName,
         DateTime ServerTime,
+        string Mode,
+        FloorStats Stats,
         IReadOnlyList<AreaDto> Areas);
+
+    public sealed record FloorStats(
+        int OpenTicketCount,
+        int GuestCount,
+        decimal TotalAmount,
+        int OccupiedTableCount);
 
     public sealed record AreaDto(
         int AreaId,
         string AreaName,
         short DisplayOrder,
         decimal ServiceChargePercent,
+        FloorStats Stats,
         IReadOnlyList<TableDto> Tables);
 
     public sealed record TableDto(
@@ -36,6 +45,8 @@ public static class GetFloorPlan
         int SeatCount,
         string Status, // AVAILABLE | OCCUPIED
         int OpenTicketCount,
+        int? PrimaryTableId,
+        string? OwnershipRole,
         TicketBrief? LatestTicket,
         ReservationBrief? UpcomingReservation,
         int? LockedByStaffId, // null when free or stale
@@ -64,7 +75,8 @@ public static class GetFloorPlan
     internal sealed class Handler(
         IDbContext db,
         IDateTimeProvider clock,
-        IConfigValueService config) : IQueryHandler<Query, Response>
+        IConfigValueService config,
+        ITicketTableModeService modeService) : IQueryHandler<Query, Response>
     {
         public async Task<Result<Response>> Handle(Query request, CancellationToken ct)
         {
@@ -84,6 +96,7 @@ public static class GetFloorPlan
                 ConfigCodes.ReservationGracePeriodMinutes, 30, ct);
             int lockTtl = await config.GetIntAsync(
                 ConfigCodes.TableLockTtlSeconds, ITableOperationGuard.DefaultTtlSeconds, ct);
+            TicketTableMode mode = await modeService.GetModeAsync(ct);
 
             var areas = await db.Areas
                 .Where(a => a.CounterId == counter.Id && a.IsActive)
@@ -99,23 +112,29 @@ public static class GetFloorPlan
                 .ToListAsync(ct);
             var tableIds = tables.Select(t => t.Id).ToList();
 
-            // All OPEN tickets on these tables, newest first.
-            var openTickets = await db.Tickets
-                .Where(tk => tableIds.Contains(tk.TableId) && tk.Status == TicketStatus.Open)
-                .OrderByDescending(tk => tk.OpenedAt)
-                .Select(tk => new
+            // Ownership rows are the source of truth. A Restaurant ticket therefore appears
+            // on every physical card it owns while its monetary/guest totals stay deduplicated.
+            var ownerships = await db.TicketTableAssignments
+                .Where(row => tableIds.Contains(row.TableId)
+                              && row.Ticket.Status == TicketStatus.Open)
+                .OrderByDescending(row => row.Ticket.OpenedAt)
+                .Select(row => new
                 {
-                    tk.Id,
-                    tk.Code,
-                    tk.TableId,
-                    tk.GuestCount,
-                    tk.OpenedAt,
-                    tk.Subtotal,
-                    tk.TotalAmount,
-                    WaiterName = tk.WaiterStaff != null ? tk.WaiterStaff.FullName : null
+                    row.TableId,
+                    row.IsPrimary,
+                    PrimaryTableId = row.Ticket.TableId,
+                    TicketId = row.Ticket.Id,
+                    TicketCode = row.Ticket.Code,
+                    row.Ticket.GuestCount,
+                    row.Ticket.OpenedAt,
+                    row.Ticket.Subtotal,
+                    row.Ticket.TotalAmount,
+                    WaiterName = row.Ticket.WaiterStaff != null
+                        ? row.Ticket.WaiterStaff.FullName
+                        : null
                 })
                 .ToListAsync(ct);
-            var openTicketIds = openTickets.Select(t => t.Id).ToList();
+            var openTicketIds = ownerships.Select(t => t.TicketId).Distinct().ToList();
 
             // HasUnsentItems flag computed in-memory: set of ticket-ids that have a DRAFT
             // order containing >= 1 CartItem. Avoids a nested .Any() inside the projection
@@ -145,19 +164,38 @@ public static class GetFloorPlan
                 })
                 .ToListAsync(ct);
 
-            // Live operation locks on these tables (stale ones filtered in memory).
+            // Locks are canonical on the primary table and projected onto every secondary.
             DateTime lockCutoff = now.AddSeconds(-lockTtl);
+            List<int> canonicalTableIds = ownerships.Select(x => x.PrimaryTableId)
+                .Concat(tableIds)
+                .Distinct()
+                .ToList();
             var liveLocks = await db.TableLocks
-                .Where(l => tableIds.Contains(l.TableId) && l.LastHeartbeatAt >= lockCutoff)
+                .Where(l => canonicalTableIds.Contains(l.TableId) && l.LastHeartbeatAt >= lockCutoff)
                 .Select(l => new { l.TableId, l.StaffAccountId, l.StaffName, l.AcquiredAt })
                 .ToListAsync(ct);
             var lockByTable = liveLocks.ToDictionary(l => l.TableId);
 
-            var ticketsByTable = openTickets.GroupBy(t => t.TableId)
+            var ticketsByTable = ownerships.GroupBy(t => t.TableId)
                 .ToDictionary(g => g.Key, g => g.ToList());
+
+            FloorStats StatsFor(IEnumerable<int> scopedTableIds)
+            {
+                HashSet<int> scoped = scopedTableIds.ToHashSet();
+                var scopedOwnerships = ownerships.Where(x => scoped.Contains(x.TableId)).ToList();
+                var uniqueTickets = scopedOwnerships.GroupBy(x => x.TicketId)
+                    .Select(group => group.First())
+                    .ToList();
+                return new FloorStats(
+                    uniqueTickets.Count,
+                    uniqueTickets.Sum(x => (int)x.GuestCount),
+                    uniqueTickets.Sum(x => x.TotalAmount),
+                    scopedOwnerships.Select(x => x.TableId).Distinct().Count());
+            }
 
             var areaDtos = areas.Select(a => new AreaDto(
                     a.Id, a.Name, a.DisplayOrder, a.ServiceChargePercent,
+                    StatsFor(tables.Where(t => t.AreaId == a.Id).Select(t => t.Id)),
                     tables.Where(t => t.AreaId == a.Id).Select(t =>
                     {
                         var ts = ticketsByTable.GetValueOrDefault(t.Id) ?? new();
@@ -168,19 +206,24 @@ public static class GetFloorPlan
                             .OrderBy(r => r.TargetTime)
                             .FirstOrDefault();
 
-                        var lk = lockByTable.GetValueOrDefault(t.Id);
+                        int? primaryTableId = latest?.PrimaryTableId;
+                        var lk = primaryTableId.HasValue
+                            ? lockByTable.GetValueOrDefault(primaryTableId.Value)
+                            : lockByTable.GetValueOrDefault(t.Id);
 
                         return new TableDto(
                             t.Id, t.Code, t.SeatCount,
                             ts.Count > 0 ? "OCCUPIED" : "AVAILABLE",
-                            ts.Count,
+                            ts.Select(x => x.TicketId).Distinct().Count(),
+                            primaryTableId,
+                            latest is null ? null : latest.IsPrimary ? "PRIMARY" : "SECONDARY",
                             latest is null
                                 ? null
                                 : new TicketBrief(
-                                    latest.Id, latest.Code, latest.GuestCount, latest.WaiterName,
+                                    latest.TicketId, latest.TicketCode, latest.GuestCount, latest.WaiterName,
                                     latest.OpenedAt, (int)(now - latest.OpenedAt).TotalMinutes,
                                     latest.Subtotal, latest.TotalAmount,
-                                    unsentTicketIds.Contains(latest.Id)),
+                                    unsentTicketIds.Contains(latest.TicketId)),
                             upcoming is null
                                 ? null
                                 : new ReservationBrief(
@@ -190,7 +233,16 @@ public static class GetFloorPlan
                     }).ToList()))
                 .ToList();
 
-            return Result.Success(new Response(counter.Id, counter.Name, now, areaDtos));
+            string serializedMode = mode == TicketTableMode.Restaurant
+                ? "RESTAURANT"
+                : "QUICK_SERVICE";
+            return Result.Success(new Response(
+                counter.Id,
+                counter.Name,
+                now,
+                serializedMode,
+                StatsFor(tableIds),
+                areaDtos));
         }
     }
 }

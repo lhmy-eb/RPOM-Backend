@@ -5,6 +5,7 @@ using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Cashier.GetFloorPlan;
 using Rpom.Application.Cashier.GetMenu;
 using Rpom.Domain.Menu;
@@ -59,7 +60,9 @@ public sealed class CashierReadApiIntegrationTests : IAsyncLifetime
         config.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<string?>("30"));
 
-        var handler = new GetFloorPlan.Handler(_ctx, clock, config);
+        var mode = Substitute.For<ITicketTableModeService>();
+        mode.GetModeAsync(Arg.Any<CancellationToken>()).Returns(TicketTableMode.QuickService);
+        var handler = new GetFloorPlan.Handler(_ctx, clock, config, mode);
         var result = await handler.Handle(new GetFloorPlan.Query(counterId), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
