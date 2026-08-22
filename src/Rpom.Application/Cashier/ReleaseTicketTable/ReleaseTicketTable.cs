@@ -58,6 +58,16 @@ public static class ReleaseTicketTable
                 return Result.Failure<Response>(TicketTableErrors.RestaurantModeRequired);
             }
 
+            List<int> discoveredTableIds = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(assignment => assignment.TicketId == request.TicketId)
+                .Select(assignment => assignment.TableId)
+                .ToListAsync(ct);
+            if (discoveredTableIds.Count == 0)
+            {
+                discoveredTableIds.Add(discovered.TableId);
+            }
+
             int staffId = currentStaff.StaffAccountId;
             Result held = await operationGuard.EnsureHeldAsync(discovered.TableId, staffId, ct);
             if (held.IsFailure)
@@ -65,7 +75,7 @@ public static class ReleaseTicketTable
                 return Result.Failure<Response>(held.Error);
             }
 
-            await rowLock.LockAsync([discovered.TableId, request.TableId], ct);
+            await rowLock.LockAsync(discoveredTableIds.Append(request.TableId), ct);
 
             string? status = await db.Tickets
                 .AsNoTracking()
@@ -80,6 +90,11 @@ public static class ReleaseTicketTable
             if (status != TicketStatus.Open)
             {
                 return Result.Failure<Response>(TicketErrors.NotOpen);
+            }
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, request.TicketId, discovered.TableId, discoveredTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
             }
 
             var assignment = await db.TicketTableAssignments

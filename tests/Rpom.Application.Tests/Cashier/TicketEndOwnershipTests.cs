@@ -6,6 +6,7 @@ using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Printing;
+using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Access;
@@ -15,6 +16,7 @@ using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Common;
 using Rpom.Domain.Operations;
+using Rpom.Domain.Reservation;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
@@ -35,6 +37,7 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
     private int _managerId;
     private int _reasonId;
     private int[] _tableIds = [];
+    private int _transferTargetTableId;
     private long _ticketId;
 
     public async Task InitializeAsync()
@@ -64,6 +67,8 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
     [Fact]
     public async Task Close_ReleasesAllOwnership_AndSnapshotsEveryTable()
     {
+        await SeedActiveHoldAfterOwnershipAsync(_tableIds[1]);
+
         var result = await Close().Handle(new CloseTicket.Command(_ticketId), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -83,6 +88,8 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
     [Fact]
     public async Task Cancel_ReleasesAllOwnership_AndWritesImmutableTableAuditSnapshotsWithoutInvoice()
     {
+        await SeedActiveHoldAfterOwnershipAsync(_tableIds[1]);
+
         var result = await Cancel().Handle(
             new CancelTicket.Command(_ticketId, _managerId, _reasonId, "Khách rời đi"),
             CancellationToken.None);
@@ -102,7 +109,32 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
         snapshots.Should().Contain(summary => summary!.Contains($"id={_tableIds[2]}") && summary.Contains("A03") && summary.Contains("SECONDARY"));
     }
 
-    private CloseTicket.Handler Close() => new(
+    [Fact]
+    public async Task Close_PrimaryTransferredAfterDiscovery_RejectsStaleLockSet()
+    {
+        var result = await Close(new CallbackRowLockService(SimulatePrimaryTransferAsync))
+            .Handle(new CloseTicket.Command(_ticketId), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.TableOwnershipChanged");
+        (await _context.Tickets.Where(x => x.Id == _ticketId).Select(x => x.Status).SingleAsync())
+            .Should().Be(TicketStatus.Open);
+    }
+
+    [Fact]
+    public async Task Cancel_PrimaryTransferredAfterDiscovery_RejectsStaleLockSet()
+    {
+        var result = await Cancel(new CallbackRowLockService(SimulatePrimaryTransferAsync)).Handle(
+            new CancelTicket.Command(_ticketId, _managerId, _reasonId, "Khách rời đi"),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.TableOwnershipChanged");
+        (await _context.Tickets.Where(x => x.Id == _ticketId).Select(x => x.Status).SingleAsync())
+            .Should().Be(TicketStatus.Open);
+    }
+
+    private CloseTicket.Handler Close(ITableRowLockService? rowLock = null) => new(
         _context,
         CurrentStaff(),
         Clock(),
@@ -110,15 +142,15 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
         Version(),
         Substitute.For<IPrintJobEnqueuer>(),
         Config(),
-        new PostgresTableRowLockService(_context));
+        rowLock ?? new PostgresTableRowLockService(_context));
 
-    private CancelTicket.Handler Cancel() => new(
+    private CancelTicket.Handler Cancel(ITableRowLockService? rowLock = null) => new(
         _context,
         CurrentStaff(),
         Clock(),
         new TableOperationGuard(_context, Clock(), Config()),
         Version(),
-        new PostgresTableRowLockService(_context));
+        rowLock ?? new PostgresTableRowLockService(_context));
 
     private async Task SeedAsync()
     {
@@ -144,7 +176,10 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
         };
         var counter = new Counter { Name = "Q1", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
         var area = new Area { Counter = counter, Name = "Khu A", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
-        var tables = new[] { NewTable(area, "A01"), NewTable(area, "A02"), NewTable(area, "A03") };
+        var tables = new[]
+        {
+            NewTable(area, "A01"), NewTable(area, "A02"), NewTable(area, "A03"), NewTable(area, "A04")
+        };
         var shift = new Shift
         {
             Code = "S1", Name = "Sáng", BeginTime = new TimeOnly(0, 0), EndTime = new TimeOnly(23, 59),
@@ -188,7 +223,8 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
         _staffId = cashier.Id;
         _managerId = manager.Id;
         _reasonId = reason.Id;
-        _tableIds = tables.Select(x => x.Id).ToArray();
+        _tableIds = tables.Take(3).Select(x => x.Id).ToArray();
+        _transferTargetTableId = tables[3].Id;
         _ticketId = ticket.Id;
         _context.ChangeTracker.Clear();
     }
@@ -225,4 +261,51 @@ public sealed class TicketEndOwnershipTests : IAsyncLifetime
     }
 
     private static IVersionService Version() => Substitute.For<IVersionService>();
+
+    private async Task SimulatePrimaryTransferAsync()
+    {
+        Ticket ticket = await _context.Tickets.SingleAsync(x => x.Id == _ticketId);
+        TicketTableAssignment oldPrimary = await _context.TicketTableAssignments.SingleAsync(x =>
+            x.TicketId == _ticketId && x.IsPrimary);
+        _context.TicketTableAssignments.Remove(oldPrimary);
+        _context.TicketTableAssignments.Add(new TicketTableAssignment
+        {
+            TicketId = _ticketId,
+            TableId = _transferTargetTableId,
+            IsPrimary = true,
+            AssignedAt = _now
+        });
+        ticket.TableId = _transferTargetTableId;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private async Task SeedActiveHoldAfterOwnershipAsync(int tableId)
+    {
+        Counter counter = await _context.Counters.SingleAsync();
+        StaffAccount staff = await _context.StaffAccounts.SingleAsync(x => x.Id == _staffId);
+        Table table = await _context.Tables.SingleAsync(x => x.Id == tableId);
+        var reservation = new Rpom.Domain.Reservation.Reservation
+        {
+            Code = $"R-HOLD-{tableId}",
+            Counter = counter,
+            CustomerName = "Khách đặt sau",
+            CustomerPhone = "0900000000",
+            GuestCount = 2,
+            TargetTime = _now,
+            Status = ReservationStatus.Booked,
+            CreatedByStaff = staff,
+            CreatedAt = _now,
+            UpdatedAt = _now,
+            ReservationTables = [new ReservationTable { Table = table, CreatedAt = _now }]
+        };
+        _context.Reservations.Add(reservation);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private sealed class CallbackRowLockService(Func<Task> callback) : ITableRowLockService
+    {
+        public Task LockAsync(IEnumerable<int> tableIds, CancellationToken ct) => callback();
+    }
 }

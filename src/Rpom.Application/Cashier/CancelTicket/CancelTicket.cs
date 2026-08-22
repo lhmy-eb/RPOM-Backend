@@ -75,6 +75,11 @@ public static class CancelTicket
             Ticket? ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.TicketId, ct);
             if (ticket is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (ticket.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, ticket.Id, discovered.TableId, discoveredTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
+            }
 
             // Authorizing manager must exist, be active/unlocked, and hold a manager-level role.
             var manager = await db.StaffAccounts

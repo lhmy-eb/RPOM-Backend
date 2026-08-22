@@ -20,6 +20,10 @@ public static class TicketErrors
         "Ticket.TableAlreadyOwned",
         "Bàn đã thuộc một phiếu đang mở trong chế độ nhà hàng.");
 
+    public static readonly Error TableOwnershipChanged = Error.Conflict(
+        "Ticket.TableOwnershipChanged",
+        "Danh sách bàn của phiếu vừa thay đổi. Hãy tải lại và thử lại.");
+
     public static readonly Error ShiftNotFound = Error.NotFound(
         "Ticket.ShiftNotFound",
         "Ca làm việc không tồn tại.");

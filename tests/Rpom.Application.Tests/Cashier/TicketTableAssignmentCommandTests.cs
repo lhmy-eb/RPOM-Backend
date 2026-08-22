@@ -135,6 +135,20 @@ public sealed class TicketTableAssignmentCommandTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Add_PrimaryTransferredAfterDiscovery_RejectsStaleLockSet()
+    {
+        var result = await AddHandler(
+                TicketTableMode.Restaurant,
+                AllowHold(),
+                new CallbackRowLockService(SimulatePrimaryTransferAsync))
+            .Handle(new AddTicketTable.Command(_ticketId, _sameAreaTableId), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.TableOwnershipChanged");
+        await AssertNotAssignedAsync(_sameAreaTableId);
+    }
+
+    [Fact]
     public async Task Release_Secondary_SucceedsAndRefreshesStatus()
     {
         await SeedSecondaryAsync(_sameAreaTableId);
@@ -171,13 +185,16 @@ public sealed class TicketTableAssignmentCommandTests : IAsyncLifetime
         result.Error.Code.Should().Be("TicketTable.AssignmentNotFound");
     }
 
-    private AddTicketTable.Handler AddHandler(TicketTableMode mode, IReservationHoldGuard holdGuard) => new(
+    private AddTicketTable.Handler AddHandler(
+        TicketTableMode mode,
+        IReservationHoldGuard holdGuard,
+        ITableRowLockService? rowLock = null) => new(
         _context,
         CurrentStaff(),
         Clock(),
         OperationGuard(),
         ModeService(mode),
-        new PostgresTableRowLockService(_context),
+        rowLock ?? new PostgresTableRowLockService(_context),
         holdGuard,
         VersionService());
 
@@ -349,4 +366,27 @@ public sealed class TicketTableAssignmentCommandTests : IAsyncLifetime
 
     private static IReservationHoldGuard AllowHold() => TicketTableTestDoubles.AllowHold();
     private static IVersionService VersionService() => Substitute.For<IVersionService>();
+
+    private async Task SimulatePrimaryTransferAsync()
+    {
+        Ticket ticket = await _context.Tickets.SingleAsync(x => x.Id == _ticketId);
+        TicketTableAssignment oldPrimary = await _context.TicketTableAssignments.SingleAsync(x =>
+            x.TicketId == _ticketId && x.IsPrimary);
+        _context.TicketTableAssignments.Remove(oldPrimary);
+        _context.TicketTableAssignments.Add(new TicketTableAssignment
+        {
+            TicketId = _ticketId,
+            TableId = _unownedTableId,
+            IsPrimary = true,
+            AssignedAt = _now
+        });
+        ticket.TableId = _unownedTableId;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private sealed class CallbackRowLockService(Func<Task> callback) : ITableRowLockService
+    {
+        public Task LockAsync(IEnumerable<int> tableIds, CancellationToken ct) => callback();
+    }
 }

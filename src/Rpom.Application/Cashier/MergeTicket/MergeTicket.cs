@@ -101,6 +101,25 @@ public static class MergeTicket
             if (source.Status != TicketStatus.Open || dest.Status != TicketStatus.Open)
                 return Result.Failure<Response>(TicketErrors.NotOpen);
 
+            List<int> discoveredSourceTableIds = assignmentInfo
+                .Where(x => x.TicketId == source.Id)
+                .Select(x => x.TableId)
+                .ToList();
+            if (discoveredSourceTableIds.Count == 0) discoveredSourceTableIds.Add(discoveredSource.TableId);
+            List<int> discoveredDestinationTableIds = assignmentInfo
+                .Where(x => x.TicketId == dest.Id)
+                .Select(x => x.TableId)
+                .ToList();
+            if (discoveredDestinationTableIds.Count == 0)
+                discoveredDestinationTableIds.Add(discoveredDestination.TableId);
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, source.Id, discoveredSource.TableId, discoveredSourceTableIds, ct)
+                || !await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, dest.Id, discoveredDestination.TableId, discoveredDestinationTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
+            }
+
             if (source.AreaId != dest.AreaId)
                 return Result.Failure<Response>(TicketErrors.MergeDifferentArea);
 

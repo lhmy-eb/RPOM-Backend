@@ -156,6 +156,11 @@ public static class SplitTicket
             Ticket? source = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.SourceTicketId, ct);
             if (source is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (source.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, source.Id, sourceDiscovery.TableId, sourceTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
+            }
 
             if (mode == TicketTableMode.Restaurant)
             {
@@ -295,6 +300,8 @@ public static class SplitTicket
                 Ticket? existingDest = await db.Tickets
                     .FirstOrDefaultAsync(t => t.Id == request.DestinationTicketId!.Value, ct);
                 if (existingDest is null) return Result.Failure<Response>(TicketErrors.NotFound);
+                if (existingDest.TableId != destinationPhysicalTableId)
+                    return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
                 if (existingDest.Id == source.Id) return Result.Failure<Response>(TicketErrors.SplitSameTicket);
                 if (existingDest.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
                 if (existingDest.AreaId != source.AreaId) return Result.Failure<Response>(TicketErrors.SplitDifferentArea);

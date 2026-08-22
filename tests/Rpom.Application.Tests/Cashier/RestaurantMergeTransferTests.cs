@@ -68,6 +68,7 @@ public sealed class RestaurantMergeTransferTests : IAsyncLifetime
     public async Task RestaurantMerge_MovesEverySourceTableAsDestinationSecondary()
     {
         long destinationId = await SeedTicketAsync("T-DEST", _tableD, addPrimaryAssignment: true);
+        await SeedActiveHoldAfterOwnershipAsync(_tableB);
 
         var result = await Merge(TicketTableMode.Restaurant).Handle(
             new MergeTicket.Command(_sourceTicketId, destinationId), CancellationToken.None);
@@ -160,6 +161,36 @@ public sealed class RestaurantMergeTransferTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RestaurantTransfer_SecondaryAddedAfterDiscovery_RejectsStaleLockSet()
+    {
+        Area area = await _context.Areas.SingleAsync(x => x.Name == "Khu A");
+        var newlyAddedSecondary = NewTable(area, "A05");
+        _context.Tables.Add(newlyAddedSecondary);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        var rowLock = new CallbackRowLockService(async () =>
+        {
+            _context.TicketTableAssignments.Add(Assignment(
+                _sourceTicketId, newlyAddedSecondary.Id, primary: false));
+            Table table = await _context.Tables.SingleAsync(x => x.Id == newlyAddedSecondary.Id);
+            table.Status = TableStatus.Occupied;
+            await _context.SaveChangesAsync();
+            _context.ChangeTracker.Clear();
+        });
+
+        var result = await Transfer(
+                TicketTableMode.Restaurant,
+                TicketTableTestDoubles.AllowHold(),
+                rowLock)
+            .Handle(new TransferTable.Command(_sourceTicketId, _tableD), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.TableOwnershipChanged");
+        (await _context.Tickets.Where(x => x.Id == _sourceTicketId).Select(x => x.TableId).SingleAsync())
+            .Should().Be(_tableA);
+    }
+
+    [Fact]
     public async Task Transfer_ActiveTargetHold_RejectsWithoutChangingPrimary()
     {
         var hold = Substitute.For<IReservationHoldGuard>();
@@ -198,9 +229,12 @@ public sealed class RestaurantMergeTransferTests : IAsyncLifetime
         _context, CurrentStaff(), Clock(), OperationGuard(), Config(), Recompute(), Refresh(), Version(),
         ModeService(mode), new PostgresTableRowLockService(_context));
 
-    private TransferTable.Handler Transfer(TicketTableMode mode, IReservationHoldGuard hold) => new(
+    private TransferTable.Handler Transfer(
+        TicketTableMode mode,
+        IReservationHoldGuard hold,
+        ITableRowLockService? rowLock = null) => new(
         _context, CurrentStaff(), Clock(), OperationGuard(), Recompute(), Config(), Version(),
-        ModeService(mode), new PostgresTableRowLockService(_context), hold);
+        ModeService(mode), rowLock ?? new PostgresTableRowLockService(_context), hold);
 
     private async Task SeedSourceAsync()
     {
@@ -361,4 +395,33 @@ public sealed class RestaurantMergeTransferTests : IAsyncLifetime
     private static ITicketRecomputeService Recompute() => Substitute.For<ITicketRecomputeService>();
     private static IRefreshPaymentTotalsService Refresh() => Substitute.For<IRefreshPaymentTotalsService>();
     private static IVersionService Version() => Substitute.For<IVersionService>();
+
+    private async Task SeedActiveHoldAfterOwnershipAsync(int tableId)
+    {
+        Counter counter = await _context.Counters.SingleAsync();
+        StaffAccount staff = await _context.StaffAccounts.SingleAsync(x => x.Id == _staffId);
+        Table table = await _context.Tables.SingleAsync(x => x.Id == tableId);
+        var reservation = new Rpom.Domain.Reservation.Reservation
+        {
+            Code = $"R-HOLD-{tableId}",
+            Counter = counter,
+            CustomerName = "Khách đặt sau",
+            CustomerPhone = "0900000000",
+            GuestCount = 2,
+            TargetTime = _now,
+            Status = ReservationStatus.Booked,
+            CreatedByStaff = staff,
+            CreatedAt = _now,
+            UpdatedAt = _now,
+            ReservationTables = [new ReservationTable { Table = table, CreatedAt = _now }]
+        };
+        _context.Reservations.Add(reservation);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private sealed class CallbackRowLockService(Func<Task> callback) : ITableRowLockService
+    {
+        public Task LockAsync(IEnumerable<int> tableIds, CancellationToken ct) => callback();
+    }
 }

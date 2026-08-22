@@ -74,6 +74,11 @@ public static class CloseTicket
             Ticket? ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.TicketId, ct);
             if (ticket is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (ticket.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, ticket.Id, discovered.TableId, discoveredTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
+            }
 
             bool drawerOpen = await db.CashDrawerSessions
                 .AnyAsync(d => d.CounterId == ticket.CounterId && d.Status == CashDrawerStatus.Open, ct);

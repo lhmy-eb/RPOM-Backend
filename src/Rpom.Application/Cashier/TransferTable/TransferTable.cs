@@ -107,6 +107,11 @@ public static class TransferTable
             {
                 return Result.Failure<Response>(TicketErrors.NotOpen);
             }
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, ticket.Id, discovered.TableId, assignedTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
+            }
 
             var target = await db.Tables
                 .AsNoTracking()
