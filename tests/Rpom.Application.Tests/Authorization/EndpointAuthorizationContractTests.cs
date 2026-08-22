@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Rpom.Api.Endpoints;
+using Rpom.Api.Endpoints.Cashier.Tickets;
 using Rpom.Api.Endpoints.Erp.Inventory;
 using Rpom.Api.Endpoints.Erp.Items;
 using Rpom.Api.Endpoints.System.Access;
@@ -55,6 +56,15 @@ public sealed class EndpointAuthorizationContractTests
     {
         PolicyFor((IEndpoint)Activator.CreateInstance(endpointType)!)
             .Should().Be(Permissions.StaffAccountManage);
+    }
+
+    [Theory]
+    [InlineData(typeof(AddTicketTableEndpoint))]
+    [InlineData(typeof(ReleaseTicketTableEndpoint))]
+    public void TicketTableOwnershipEndpoints_RequireTransferPermission(Type endpointType)
+    {
+        PolicyFor((IEndpoint)Activator.CreateInstance(endpointType)!)
+            .Should().Be(Permissions.TicketTransfer);
     }
 
     private static string? PolicyFor(IEndpoint endpoint)
