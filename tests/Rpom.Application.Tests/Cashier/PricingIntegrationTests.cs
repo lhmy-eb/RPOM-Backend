@@ -597,7 +597,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
     private Task<Result<CancelTicket.Response>> CancelTicketCall(long ticketId, int managerId, int reasonId, string? note)
     {
-        return new CancelTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        return new CancelTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(), TicketTableTestDoubles.RowLock(_ctx))
             .Handle(new CancelTicket.Command(ticketId, managerId, reasonId, note), CancellationToken.None);
     }
 

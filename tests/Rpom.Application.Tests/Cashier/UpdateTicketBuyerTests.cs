@@ -157,7 +157,8 @@ public sealed class UpdateTicketBuyerTests : IAsyncLifetime
         var versionService = Substitute.For<IVersionService>();
         var printEnqueuer = Substitute.For<IPrintJobEnqueuer>();
 
-        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, guard, versionService, printEnqueuer, config);
+        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, guard, versionService, printEnqueuer, config,
+            TicketTableTestDoubles.RowLock(_ctx));
         var result = await handler.Handle(new CloseTicket.Command(ticket.Id), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -187,7 +188,8 @@ public sealed class UpdateTicketBuyerTests : IAsyncLifetime
         var versionService = Substitute.For<IVersionService>();
         var printEnqueuer = Substitute.For<IPrintJobEnqueuer>();
 
-        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, guard, versionService, printEnqueuer, config);
+        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, guard, versionService, printEnqueuer, config,
+            TicketTableTestDoubles.RowLock(_ctx));
         var result = await handler.Handle(new CloseTicket.Command(ticket.Id), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();

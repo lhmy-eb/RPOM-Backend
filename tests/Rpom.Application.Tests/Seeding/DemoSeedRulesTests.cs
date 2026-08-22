@@ -490,6 +490,15 @@ public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<
         (await _host.Db.Tickets.CountAsync()).Should().BeGreaterThan(0);
         (await _host.Db.TicketInvoices.CountAsync()).Should().BeGreaterThan(0);
         (await _host.Db.CashDrawerSessions.CountAsync()).Should().BeGreaterThan(0);
+
+        var invoiceTableCounts = await _host.Db.TicketInvoices
+            .Select(invoice => new
+            {
+                Total = invoice.Tables.Count,
+                Primary = invoice.Tables.Count(table => table.IsPrimary)
+            })
+            .ToListAsync();
+        invoiceTableCounts.Should().OnlyContain(x => x.Total >= 1 && x.Primary == 1);
     }
 
     [Fact] // seeded history must not leave the floor in a locked or half-open state

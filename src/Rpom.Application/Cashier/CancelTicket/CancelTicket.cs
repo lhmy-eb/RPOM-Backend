@@ -43,18 +43,38 @@ public static class CancelTicket
         ICurrentStaff currentStaff,
         IDateTimeProvider clock,
         ITableOperationGuard guard,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITableRowLockService rowLock) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             int staffId = currentStaff.StaffAccountId;
 
+            var discovered = await db.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == request.TicketId)
+                .Select(t => new { t.TableId, t.Status })
+                .FirstOrDefaultAsync(ct);
+            if (discovered is null) return Result.Failure<Response>(TicketErrors.NotFound);
+            if (discovered.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
+
+            List<int> discoveredTableIds = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(x => x.TicketId == request.TicketId)
+                .Select(x => x.TableId)
+                .ToListAsync(ct);
+            if (discoveredTableIds.Count == 0)
+            {
+                discoveredTableIds.Add(discovered.TableId);
+            }
+
+            Result held = await guard.EnsureHeldAsync(discovered.TableId, staffId, ct);
+            if (held.IsFailure) return Result.Failure<Response>(held.Error);
+            await rowLock.LockAsync(discoveredTableIds, ct);
+
             Ticket? ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.TicketId, ct);
             if (ticket is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (ticket.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
-
-            Result held = await guard.EnsureHeldAsync(ticket.TableId, staffId, ct);
-            if (held.IsFailure) return Result.Failure<Response>(held.Error);
 
             // Authorizing manager must exist, be active/unlocked, and hold a manager-level role.
             var manager = await db.StaffAccounts
@@ -138,15 +158,56 @@ public static class CancelTicket
                 Summary = $"Status: OPEN → CANCELLED, reason: {reason.Name}, approved by: {manager.FullName}"
             });
 
+            var ownedTables = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(x => x.TicketId == ticket.Id)
+                .Select(x => new { x.TableId, x.Table.Code, x.IsPrimary })
+                .OrderByDescending(x => x.IsPrimary)
+                .ThenBy(x => x.TableId)
+                .ToListAsync(ct);
+            if (ownedTables.Count == 0)
+            {
+                var legacyPrimary = await db.Tables.AsNoTracking()
+                    .Where(x => x.Id == ticket.TableId)
+                    .Select(x => new { TableId = x.Id, x.Code, IsPrimary = true })
+                    .SingleAsync(ct);
+                ownedTables.Add(legacyPrimary);
+            }
+
+            foreach (var table in ownedTables)
+            {
+                db.AuditLogs.Add(new AuditLog
+                {
+                    EntityType = nameof(Ticket),
+                    EntityId = ticket.Id,
+                    Action = "CANCEL_TABLE_SNAPSHOT",
+                    ActorStaffAccountId = staffId,
+                    ActorFullName = actorName,
+                    Timestamp = now,
+                    Summary = $"Table {table.Code} (id={table.TableId}, role={(table.IsPrimary ? "PRIMARY" : "SECONDARY")})"
+                });
+            }
+
+            List<TicketTableAssignment> liveAssignments = await db.TicketTableAssignments
+                .Where(x => x.TicketId == ticket.Id)
+                .ToListAsync(ct);
+            db.TicketTableAssignments.RemoveRange(liveAssignments);
+
             // Free the table — drop the operation lock so other terminals can use it.
+            int primaryTableId = ownedTables.Single(x => x.IsPrimary).TableId;
             TableLock? lockRow = await db.TableLocks
-                .FirstOrDefaultAsync(l => l.TableId == ticket.TableId, ct);
+                .FirstOrDefaultAsync(l => l.TableId == primaryTableId, ct);
             if (lockRow is not null)
             {
                 db.TableLocks.Remove(lockRow);
             }
 
             await db.SaveChangesAsync(ct);
+            await TicketTableStatusSynchronizer.RefreshAsync(
+                db,
+                ownedTables.Select(x => x.TableId),
+                now,
+                ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Ticket.Cancel(id={ticket.Id})", ct);
 
             return Result.Success(new Response(ticket.Id, ticket.Status, now));
