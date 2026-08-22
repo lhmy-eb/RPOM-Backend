@@ -15,8 +15,6 @@ using Rpom.Domain.Reservation;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
-using ReservationEntity = Rpom.Domain.Reservation.Reservation;
-
 namespace Rpom.Application.Reservation.SeatReservation;
 
 /// <summary>
@@ -120,6 +118,18 @@ public static class SeatReservation
                 return Result.Failure<Response>(ReservationErrors.PrimaryTableInvalid);
             }
 
+            int[] operationLockIds = mode == TicketTableMode.Restaurant
+                ? new[] { request.PrimaryTableId!.Value }
+                : tableIds;
+            foreach (int tableId in operationLockIds.Order())
+            {
+                Result held = await guard.EnsureHeldAsync(tableId, staffId, ct);
+                if (held.IsFailure)
+                {
+                    return Result.Failure<Response>(held.Error);
+                }
+            }
+
             await rowLock.LockAsync(tableIds, ct);
 
             var reservationSnapshot = await db.Reservations
@@ -181,18 +191,6 @@ public static class SeatReservation
                 }
             }
 
-            int[] operationLockIds = mode == TicketTableMode.Restaurant
-                ? new[] { request.PrimaryTableId!.Value }
-                : tableIds;
-            foreach (int tableId in operationLockIds.Order())
-            {
-                Result held = await guard.EnsureHeldAsync(tableId, staffId, ct);
-                if (held.IsFailure)
-                {
-                    return Result.Failure<Response>(held.Error);
-                }
-            }
-
             int actualCounterId = tables[0].CounterId;
             var drawer = await db.CashDrawerSessions
                 .Where(d => d.CounterId == actualCounterId && d.Status == CashDrawerStatus.Open)
@@ -201,6 +199,20 @@ public static class SeatReservation
             if (drawer is null)
             {
                 return Result.Failure<Response>(TicketErrors.NoOpenCashDrawer);
+            }
+
+            // Table sets can be disjoint, so physical-table locks cannot serialize two
+            // check-ins for the same reservation. Atomically claim BOOKED -> ARRIVED: a
+            // concurrent request waits for the winner and then affects zero rows.
+            int claimed = await db.Reservations
+                .Where(r => r.Id == reservationSnapshot.Id && r.Status == ReservationStatus.Booked)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(r => r.Status, ReservationStatus.Arrived)
+                    .SetProperty(r => r.ArrivedAt, now)
+                    .SetProperty(r => r.UpdatedAt, now), ct);
+            if (claimed == 0)
+            {
+                return Result.Failure<Response>(ReservationErrors.NotBooked);
             }
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
@@ -303,23 +315,21 @@ public static class SeatReservation
                 });
             }
 
-            ReservationEntity reservation = await db.Reservations
-                .FirstAsync(r => r.Id == reservationSnapshot.Id, ct);
-            reservation.Status = ReservationStatus.Arrived;
-            reservation.ArrivedAt = now;
-            reservation.UpdatedAt = now;
             db.AuditLogs.Add(new AuditLog
             {
                 EntityType = "Reservation",
-                EntityId = reservation.Id,
+                EntityId = reservationSnapshot.Id,
                 Action = "SEAT",
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Reservation {reservation.Code} seated on {tableIds.Length} table(s)."
+                Summary = $"Reservation {reservationSnapshot.Code} seated on {tableIds.Length} table(s)."
             });
             await db.SaveChangesAsync(ct);
-            await versionService.BumpAsync(VersionScopes.FloorPlan, $"Reservation.Seat(id={reservation.Id})", ct);
+            await versionService.BumpAsync(
+                VersionScopes.FloorPlan,
+                $"Reservation.Seat(id={reservationSnapshot.Id})",
+                ct);
 
             return Result.Success(new Response(
                 opened.Select(t => new OpenedTicket(t.Id, t.Code, t.TableId)).ToList()));

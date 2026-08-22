@@ -398,6 +398,58 @@ public sealed class SeatReservationTests : IAsyncLifetime
         (await _ctx.Tickets.AsNoTracking().AnyAsync(t => t.ReservationId == rid)).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Seat_ConcurrentDisjointTables_ForSameReservation_OnlyOneCheckInSucceeds()
+    {
+        long rid = await CreateBooking(DateTime.UtcNow, new[] { _tableA, _tableB });
+        await using var firstContext = new ApplicationDbContext(_options);
+        await using var secondContext = new ApplicationDbContext(_options);
+        await using var firstTransaction = await firstContext.Database.BeginTransactionAsync();
+        await using var secondTransaction = await secondContext.Database.BeginTransactionAsync();
+
+        Task<Rpom.Domain.Common.Result<SeatReservation.Response>> firstRequest = Seat(firstContext).Handle(
+            new SeatReservation.Command(rid, null,
+                new[] { new SeatReservation.SeatTable(_tableA, 3) }), CancellationToken.None);
+        Task<Rpom.Domain.Common.Result<SeatReservation.Response>> secondRequest = Seat(secondContext).Handle(
+            new SeatReservation.Command(rid, null,
+                new[] { new SeatReservation.SeatTable(_tableB, 3) }), CancellationToken.None);
+
+        Task<Rpom.Domain.Common.Result<SeatReservation.Response>> winnerTask =
+            await Task.WhenAny(firstRequest, secondRequest).WaitAsync(TimeSpan.FromSeconds(5));
+        Rpom.Domain.Common.Result<SeatReservation.Response> winner = await winnerTask;
+        winner.IsSuccess.Should().BeTrue();
+        if (ReferenceEquals(winnerTask, firstRequest))
+        {
+            await firstTransaction.CommitAsync();
+        }
+        else
+        {
+            await secondTransaction.CommitAsync();
+        }
+
+        Task<Rpom.Domain.Common.Result<SeatReservation.Response>> loserTask =
+            ReferenceEquals(winnerTask, firstRequest) ? secondRequest : firstRequest;
+        Rpom.Domain.Common.Result<SeatReservation.Response> loser =
+            await loserTask.WaitAsync(TimeSpan.FromSeconds(5));
+        if (ReferenceEquals(loserTask, firstRequest))
+        {
+            if (loser.IsSuccess) await firstTransaction.CommitAsync();
+            else await firstTransaction.RollbackAsync();
+        }
+        else
+        {
+            if (loser.IsSuccess) await secondTransaction.CommitAsync();
+            else await secondTransaction.RollbackAsync();
+        }
+
+        loser.IsFailure.Should().BeTrue();
+        loser.Error.Code.Should().Be("Reservation.NotBooked");
+        await using var verification = new ApplicationDbContext(_options);
+        (await verification.Tickets.AsNoTracking().CountAsync(t => t.ReservationId == rid)).Should().Be(1);
+        (await verification.Reservations.AsNoTracking().SingleAsync(r => r.Id == rid)).Status
+            .Should().Be(ReservationStatus.Arrived);
+    }
+
     // ---------- helpers ----------
 
     private SeatReservation.Handler Seat(TicketTableMode mode = TicketTableMode.QuickService) =>
