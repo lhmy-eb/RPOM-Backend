@@ -31,6 +31,7 @@ public sealed class OpenTicketOperatingModeTests : IAsyncLifetime
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
 
     private ApplicationDbContext _context = null!;
+    private DbContextOptions<ApplicationDbContext> _options = null!;
     private DateTime _now;
     private int _staffId;
     private int _counterId;
@@ -39,7 +40,7 @@ public sealed class OpenTicketOperatingModeTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _database.StartAsync();
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+        _options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseNpgsql(
                 _database.GetConnectionString(),
                 npgsqlOptions => npgsqlOptions
@@ -49,7 +50,7 @@ public sealed class OpenTicketOperatingModeTests : IAsyncLifetime
             .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning))
             .Options;
 
-        _context = new ApplicationDbContext(options);
+        _context = new ApplicationDbContext(_options);
         await _context.Database.MigrateAsync();
         _now = DateTime.UtcNow;
         await SeedRestaurantAsync();
@@ -115,17 +116,57 @@ public sealed class OpenTicketOperatingModeTests : IAsyncLifetime
         (await _context.TicketTableAssignments.CountAsync(x => x.TableId == _tableId)).Should().Be(1);
     }
 
-    private async Task<Result<OpenTicket.Response>> OpenAsync(TicketTableMode mode)
+    [Fact]
+    public async Task Restaurant_ConcurrentOpenRequests_SerializeAndOnlyOneOwnsTable()
+    {
+        await using var winner = new ApplicationDbContext(_options);
+        await using var contender = new ApplicationDbContext(_options);
+        await using var winnerTransaction = await winner.Database.BeginTransactionAsync();
+        await using var contenderTransaction = await contender.Database.BeginTransactionAsync();
+        var winnerHasLock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowWinnerToContinue = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pausingLock = new PausingRowLockService(
+            new PostgresTableRowLockService(winner), winnerHasLock, allowWinnerToContinue.Task);
+
+        Task<Result<OpenTicket.Response>> winningRequest = OpenAsync(
+            winner, TicketTableMode.Restaurant, pausingLock);
+        await winnerHasLock.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Task<Result<OpenTicket.Response>> losingRequest = OpenAsync(
+            contender, TicketTableMode.Restaurant, new PostgresTableRowLockService(contender));
+        (await Task.WhenAny(losingRequest, Task.Delay(300))).Should().NotBe(losingRequest);
+
+        allowWinnerToContinue.SetResult();
+        Result<OpenTicket.Response> winnerResult = await winningRequest.WaitAsync(TimeSpan.FromSeconds(5));
+        await winnerTransaction.CommitAsync();
+        Result<OpenTicket.Response> contenderResult = await losingRequest.WaitAsync(TimeSpan.FromSeconds(5));
+        await contenderTransaction.RollbackAsync();
+
+        winnerResult.IsSuccess.Should().BeTrue();
+        contenderResult.IsFailure.Should().BeTrue();
+        contenderResult.Error.Code.Should().Be("Ticket.TableAlreadyOwned");
+        await using var verification = new ApplicationDbContext(_options);
+        (await verification.TicketTableAssignments.AsNoTracking()
+            .CountAsync(x => x.TableId == _tableId)).Should().Be(1);
+    }
+
+    private Task<Result<OpenTicket.Response>> OpenAsync(TicketTableMode mode) =>
+        OpenAsync(_context, mode, new PostgresTableRowLockService(_context));
+
+    private async Task<Result<OpenTicket.Response>> OpenAsync(
+        ApplicationDbContext context,
+        TicketTableMode mode,
+        ITableRowLockService rowLock)
     {
         var handler = new OpenTicket.Handler(
-            _context,
+            context,
             CurrentStaff(),
             Clock(),
             OperationGuard(),
             VersionService(),
             ModeService(mode),
-            new PostgresTableRowLockService(_context),
-            HoldGuard());
+            rowLock,
+            HoldGuard(context));
         return await handler.Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
     }
 
@@ -221,12 +262,12 @@ public sealed class OpenTicketOperatingModeTests : IAsyncLifetime
         _context.ChangeTracker.Clear();
     }
 
-    private IReservationHoldGuard HoldGuard()
+    private IReservationHoldGuard HoldGuard(ApplicationDbContext? context = null)
     {
         var config = Substitute.For<IConfigValueService>();
         config.GetAsync(ConfigCodes.ReservationPreBufferMinutes, Arg.Any<CancellationToken>()).Returns("30");
         config.GetAsync(ConfigCodes.ReservationGracePeriodMinutes, Arg.Any<CancellationToken>()).Returns("30");
-        return new ReservationHoldGuard(_context, Clock(), config);
+        return new ReservationHoldGuard(context ?? _context, Clock(), config);
     }
 
     private static ITicketTableModeService ModeService(TicketTableMode mode)
@@ -259,4 +300,17 @@ public sealed class OpenTicketOperatingModeTests : IAsyncLifetime
     }
 
     private static IVersionService VersionService() => Substitute.For<IVersionService>();
+
+    private sealed class PausingRowLockService(
+        ITableRowLockService inner,
+        TaskCompletionSource winnerHasLock,
+        Task allowWinnerToContinue) : ITableRowLockService
+    {
+        public async Task LockAsync(IEnumerable<int> tableIds, CancellationToken ct)
+        {
+            await inner.LockAsync(tableIds, ct);
+            winnerHasLock.SetResult();
+            await allowWinnerToContinue.WaitAsync(ct);
+        }
+    }
 }
