@@ -171,6 +171,7 @@ public class Ticket : Entity
     public virtual DiscountPolicy? DiscountPolicy { get; set; }
     public virtual EInvoice? EInvoice { get; set; }
     public virtual ICollection<Order> Orders { get; set; } = new List<Order>();
+    public virtual ICollection<TicketTableAssignment> TableAssignments { get; set; } = new List<TicketTableAssignment>();
     public virtual ICollection<TicketPaymentDetail> Payments { get; set; } = new List<TicketPaymentDetail>();
     public virtual ICollection<TicketItemSum> ItemSums { get; set; } = new List<TicketItemSum>();
 }
