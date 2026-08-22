@@ -77,6 +77,22 @@ public static class TicketErrors
         "Ticket.SplitDestinationInvalid",
         "Phải chỉ định đúng một đích: hoặc ticket đích có sẵn, hoặc bàn để mở ticket đích mới.");
 
+    public static readonly Error SplitRestaurantDestinationTicketNotAllowed = Error.BadRequest(
+        "Ticket.SplitRestaurantDestinationTicketNotAllowed",
+        "Chế độ nhà hàng chỉ cho phép tách sang đúng một bàn, không tách vào phiếu có sẵn.");
+
+    public static readonly Error SplitRestaurantTargetInvalid = Error.Conflict(
+        "Ticket.SplitRestaurantTargetInvalid",
+        "Bàn đích phải là một bàn phụ của phiếu nguồn hoặc một bàn trống cùng khu.");
+
+    public static readonly Error SplitMovedGuestCountRequired = Error.BadRequest(
+        "Ticket.SplitMovedGuestCountRequired",
+        "Phải nhập số khách chuyển sang phiếu mới.");
+
+    public static readonly Error SplitMovedGuestCountInvalid = Error.Conflict(
+        "Ticket.SplitMovedGuestCountInvalid",
+        "Số khách chuyển phải lớn hơn 0 và nhỏ hơn số khách của phiếu nguồn.");
+
     public static readonly Error SplitSameTicket = Error.BadRequest(
         "Ticket.SplitSameTicket",
         "Hoá đơn đích phải khác hoá đơn nguồn.");

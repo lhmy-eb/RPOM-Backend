@@ -79,7 +79,7 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
 
         // --- PREVIEW (dry-run) ---
         var preview = await Preview().Handle(
-            new PreviewT.Query(srcId, dstId, null, null, items), CancellationToken.None);
+            new PreviewT.Query(srcId, dstId, null, null, null, items), CancellationToken.None);
         preview.IsSuccess.Should().BeTrue();
         preview.Value.MovedItemCount.Should().Be(1);
 
@@ -99,7 +99,7 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
 
         // --- ACTUAL SPLIT (commits) ---
         var real = await Split().Handle(
-            new SplitT.Command(srcId, dstId, null, null,
+            new SplitT.Command(srcId, dstId, null, null, null,
                 new List<SplitT.SplitItemInput> { new(srcOrderItemId, 1m) }), CancellationToken.None);
         real.IsSuccess.Should().BeTrue();
 
@@ -128,7 +128,7 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
         _ctx.ChangeTracker.Clear();
 
         var preview = await Preview().Handle(
-            new PreviewT.Query(srcId, dstId, null, null,
+            new PreviewT.Query(srcId, dstId, null, null, null,
                 new List<PreviewT.SplitItemInput> { new(srcOrderItemId, 1m) }), CancellationToken.None);
 
         preview.IsFailure.Should().BeTrue();
@@ -145,7 +145,7 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
         _ctx.ChangeTracker.Clear();
 
         var res = await Split().Handle(
-            new SplitT.Command(srcId, dstId, null, null,
+            new SplitT.Command(srcId, dstId, null, null, null,
                 new List<SplitT.SplitItemInput> { new(srcOrderItemId, 1m) }), CancellationToken.None);
 
         res.IsFailure.Should().BeTrue();
@@ -184,7 +184,8 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
     }
 
     private SplitT.Handler Split() => new(
-        _ctx, Staff(), Clock(), Guard(), Config(), TicketRecompute(), RefreshPayments(), Version());
+        _ctx, Staff(), Clock(), Guard(), Config(), TicketRecompute(), RefreshPayments(), Version(),
+        TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold());
 
     private PreviewT.Handler Preview() => new(_ctx, Split());
 

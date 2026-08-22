@@ -42,6 +42,7 @@ public static class SplitTicket
         long? DestinationTicketId,
         int? DestinationTableId,
         short? GuestCount,
+        short? MovedGuestCount,
         IReadOnlyList<SplitItemInput> Items) : ICommand<Response>;
 
     public sealed record Response(
@@ -75,16 +76,22 @@ public static class SplitTicket
         IConfigValueService config,
         ITicketRecomputeService ticketRecompute,
         IRefreshPaymentTotalsService refreshPayments,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITicketTableModeService modeService,
+        ITableRowLockService rowLock,
+        IReservationHoldGuard reservationHoldGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             int staffId = currentStaff.StaffAccountId;
             DateTime now = clock.UtcNow;
+            TicketTableMode mode = await modeService.GetModeAsync(ct);
 
             // Just have one of DestinationTicketId and DestinationTableId, not both
             bool hasDestTicket = request.DestinationTicketId is > 0;
             bool hasDestTable = request.DestinationTableId is > 0;
+            if (mode == TicketTableMode.Restaurant && hasDestTicket)
+                return Result.Failure<Response>(TicketErrors.SplitRestaurantDestinationTicketNotAllowed);
             if (hasDestTicket == hasDestTable)
                 return Result.Failure<Response>(TicketErrors.SplitDestinationInvalid);
 
@@ -98,13 +105,66 @@ public static class SplitTicket
             }
             if (moveById.Count == 0) return Result.Failure<Response>(TicketErrors.SplitNoItems);
 
+            var sourceDiscovery = await db.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == request.SourceTicketId)
+                .Select(t => new { t.TableId, t.Status })
+                .FirstOrDefaultAsync(ct);
+            if (sourceDiscovery is null) return Result.Failure<Response>(TicketErrors.NotFound);
+            if (sourceDiscovery.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
+
+            int destinationPhysicalTableId;
+            if (hasDestTicket)
+            {
+                int? discoveredDestinationTable = await db.Tickets
+                    .AsNoTracking()
+                    .Where(t => t.Id == request.DestinationTicketId!.Value)
+                    .Select(t => (int?)t.TableId)
+                    .FirstOrDefaultAsync(ct);
+                if (!discoveredDestinationTable.HasValue)
+                    return Result.Failure<Response>(TicketErrors.NotFound);
+                destinationPhysicalTableId = discoveredDestinationTable.Value;
+            }
+            else
+            {
+                destinationPhysicalTableId = request.DestinationTableId!.Value;
+            }
+
+            List<int> sourceTableIds = mode == TicketTableMode.Restaurant
+                ? await db.TicketTableAssignments
+                    .AsNoTracking()
+                    .Where(x => x.TicketId == request.SourceTicketId)
+                    .Select(x => x.TableId)
+                    .ToListAsync(ct)
+                : [sourceDiscovery.TableId];
+            int[] affectedTableIds = sourceTableIds
+                .Append(destinationPhysicalTableId)
+                .Distinct()
+                .Order()
+                .ToArray();
+
+            foreach (int tableId in new[] { sourceDiscovery.TableId, destinationPhysicalTableId }
+                         .Distinct()
+                         .Order())
+            {
+                Result held = await guard.EnsureHeldAsync(tableId, staffId, ct);
+                if (held.IsFailure) return Result.Failure<Response>(held.Error);
+            }
+
+            await rowLock.LockAsync(affectedTableIds, ct);
+
             Ticket? source = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.SourceTicketId, ct);
             if (source is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (source.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
 
-            // Current staff hold source table
-            Result heldSource = await guard.EnsureHeldAsync(source.TableId, staffId, ct);
-            if (heldSource.IsFailure) return Result.Failure<Response>(heldSource.Error);
+            if (mode == TicketTableMode.Restaurant)
+            {
+                if (!request.MovedGuestCount.HasValue)
+                    return Result.Failure<Response>(TicketErrors.SplitMovedGuestCountRequired);
+                if (request.MovedGuestCount.Value <= 0
+                    || request.MovedGuestCount.Value >= source.GuestCount)
+                    return Result.Failure<Response>(TicketErrors.SplitMovedGuestCountInvalid);
+            }
 
             // Cash Drawer Ss OPEN
             bool drawerOpen = await db.CashDrawerSessions
@@ -150,7 +210,87 @@ public static class SplitTicket
             // Open destination ticket (existing or new) and validate: OPEN, same area, no PENDING payment, not held by other staff
             Ticket dest;
             bool destCreated = false;
-            if (hasDestTicket)
+            if (mode == TicketTableMode.Restaurant)
+            {
+                int targetTableId = request.DestinationTableId!.Value;
+                var tableInfo = await db.Tables
+                    .AsNoTracking()
+                    .Where(t => t.Id == targetTableId && t.IsActive)
+                    .Select(t => new
+                    {
+                        t.Id, t.AreaId, t.Area.CounterId,
+                        t.Area.ServiceChargePercent, t.Area.ServiceChargeVatPercent
+                    })
+                    .FirstOrDefaultAsync(ct);
+                if (tableInfo is null) return Result.Failure<Response>(TableErrors.NotFound);
+                if (tableInfo.AreaId != source.AreaId)
+                    return Result.Failure<Response>(TicketErrors.SplitDifferentArea);
+
+                List<TicketTableAssignment> targetAssignments = await db.TicketTableAssignments
+                    .Where(x => x.TableId == targetTableId)
+                    .ToListAsync(ct);
+                TicketTableAssignment? sourceTarget = targetAssignments
+                    .FirstOrDefault(x => x.TicketId == source.Id);
+                if (sourceTarget?.IsPrimary == true)
+                    return Result.Failure<Response>(TicketErrors.SplitRestaurantTargetInvalid);
+                if (sourceTarget is null && targetAssignments.Count > 0)
+                    return Result.Failure<Response>(TicketTableErrors.TargetOccupied);
+
+                if (sourceTarget is null)
+                {
+                    Result holdAllowed = await reservationHoldGuard.EnsureOwnershipIncreaseAllowedAsync(
+                        targetTableId,
+                        consumingReservationId: null,
+                        ct);
+                    if (holdAllowed.IsFailure) return Result.Failure<Response>(holdAllowed.Error);
+                }
+
+                var drawer = await db.CashDrawerSessions
+                    .Where(d => d.CounterId == tableInfo.CounterId && d.Status == CashDrawerStatus.Open)
+                    .Select(d => new { d.Id, d.ShiftId })
+                    .FirstOrDefaultAsync(ct);
+                if (drawer is null) return Result.Failure<Response>(TicketErrors.NoOpenCashDrawer);
+
+                short movedGuests = request.MovedGuestCount!.Value;
+                dest = new Ticket
+                {
+                    Code = "TK-PENDING",
+                    TableId = tableInfo.Id,
+                    AreaId = tableInfo.AreaId,
+                    CounterId = tableInfo.CounterId,
+                    CashDrawerSessionId = drawer.Id,
+                    ShiftId = drawer.ShiftId,
+                    GuestCount = movedGuests,
+                    WaiterStaffId = staffId,
+                    Status = TicketStatus.Open,
+                    OpenedAt = now,
+                    ServiceChargePercent = tableInfo.ServiceChargePercent,
+                    ServiceChargeVatPercent = tableInfo.ServiceChargeVatPercent,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                source.GuestCount -= movedGuests;
+                source.UpdatedAt = now;
+                db.Tickets.Add(dest);
+                await db.SaveChangesAsync(ct);
+                dest.Code = $"TK-{now:yyyyMMdd}-{dest.Id}";
+                destCreated = true;
+
+                if (sourceTarget is not null)
+                    db.TicketTableAssignments.Remove(sourceTarget);
+                db.TicketTableAssignments.Add(new TicketTableAssignment
+                {
+                    TicketId = dest.Id,
+                    TableId = tableInfo.Id,
+                    IsPrimary = true,
+                    AssignedAt = now
+                });
+
+                Table destTableRow = await db.Tables.FirstAsync(t => t.Id == tableInfo.Id, ct);
+                destTableRow.Status = TableStatus.Occupied;
+                destTableRow.UpdatedAt = now;
+            }
+            else if (hasDestTicket)
             {
                 Ticket? existingDest = await db.Tickets
                     .FirstOrDefaultAsync(t => t.Id == request.DestinationTicketId!.Value, ct);
@@ -191,6 +331,12 @@ public static class SplitTicket
                     .FirstOrDefaultAsync(ct);
                 if (drawer is null) return Result.Failure<Response>(TicketErrors.NoOpenCashDrawer);
 
+                Result holdAllowed = await reservationHoldGuard.EnsureOwnershipIncreaseAllowedAsync(
+                    tableInfo.Id,
+                    consumingReservationId: null,
+                    ct);
+                if (holdAllowed.IsFailure) return Result.Failure<Response>(holdAllowed.Error);
+
                 // Create new ticket on destination table (OPEN, no payment yet)
                 dest = new Ticket
                 {
@@ -213,6 +359,14 @@ public static class SplitTicket
                 await db.SaveChangesAsync(ct); // cần dest.Id để sinh mã (an toàn: đã qua hết validation)
                 dest.Code = $"TK-{now:yyyyMMdd}-{dest.Id}";
                 destCreated = true;
+
+                db.TicketTableAssignments.Add(new TicketTableAssignment
+                {
+                    TicketId = dest.Id,
+                    TableId = tableInfo.Id,
+                    IsPrimary = true,
+                    AssignedAt = now
+                });
 
                 Table destTableRow = await db.Tables.FirstAsync(t => t.Id == tableInfo.Id, ct);
                 destTableRow.Status = TableStatus.Occupied;

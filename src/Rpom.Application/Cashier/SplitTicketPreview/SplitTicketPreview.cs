@@ -23,6 +23,7 @@ public static class SplitTicketPreview
         long? DestinationTicketId,
         int? DestinationTableId,
         short? GuestCount,
+        short? MovedGuestCount,
         IReadOnlyList<SplitItemInput> Items) : IQuery<Response>;
 
     public sealed record Response(
@@ -56,6 +57,7 @@ public static class SplitTicketPreview
                 request.DestinationTicketId,
                 request.DestinationTableId,
                 request.GuestCount,
+                request.MovedGuestCount,
                 request.Items
                     .Select(i => new SplitTicket.SplitTicket.SplitItemInput(i.OrderItemId, i.Quantity))
                     .ToList());
