@@ -52,30 +52,64 @@ public static class TransferTable
         ITableOperationGuard guard,
         ITicketRecomputeService ticketRecompute,
         IConfigValueService config,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITicketTableModeService modeService,
+        ITableRowLockService rowLock,
+        IReservationHoldGuard reservationHoldGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
+            var discovered = await db.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == request.TicketId)
+                .Select(t => new { t.TableId, t.Status })
+                .FirstOrDefaultAsync(ct);
+            if (discovered is null)
+            {
+                return Result.Failure<Response>(TicketErrors.NotFound);
+            }
+
+            if (discovered.Status != TicketStatus.Open)
+            {
+                return Result.Failure<Response>(TicketErrors.NotOpen);
+            }
+
+            bool targetExists = await db.Tables.AsNoTracking()
+                .AnyAsync(t => t.Id == request.TargetTableId && t.IsActive, ct);
+            if (!targetExists)
+            {
+                return Result.Failure<Response>(TableErrors.NotFound);
+            }
+
+            List<int> assignedTableIds = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(x => x.TicketId == request.TicketId)
+                .Select(x => x.TableId)
+                .ToListAsync(ct);
             int staffId = currentStaff.StaffAccountId;
+            foreach (int tableId in new[] { discovered.TableId, request.TargetTableId }.Distinct().Order())
+            {
+                Result held = await guard.EnsureHeldAsync(tableId, staffId, ct);
+                if (held.IsFailure)
+                {
+                    return Result.Failure<Response>(held.Error);
+                }
+            }
+
+            await rowLock.LockAsync(assignedTableIds.Append(request.TargetTableId), ct);
 
             Ticket? ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.TicketId, ct);
             if (ticket is null)
             {
                 return Result.Failure<Response>(TicketErrors.NotFound);
             }
-
             if (ticket.Status != TicketStatus.Open)
             {
                 return Result.Failure<Response>(TicketErrors.NotOpen);
             }
 
-            Result held = await guard.EnsureHeldAsync(ticket.TableId, staffId, ct);
-            if (held.IsFailure)
-            {
-                return Result.Failure<Response>(held.Error);
-            }
-
             var target = await db.Tables
+                .AsNoTracking()
                 .Where(t => t.Id == request.TargetTableId && t.IsActive)
                 .Select(t => new
                 {
@@ -99,6 +133,38 @@ public static class TransferTable
             if (target.CounterId != ticket.CounterId)
             {
                 return Result.Failure<Response>(TicketErrors.TransferCrossCounter);
+            }
+
+            TicketTableMode mode = await modeService.GetModeAsync(ct);
+            if (mode == TicketTableMode.Restaurant)
+            {
+                bool hasTargetOwner = await db.TicketTableAssignments
+                    .AsNoTracking()
+                    .AnyAsync(x => x.TableId == target.Id, ct);
+                if (hasTargetOwner)
+                {
+                    return Result.Failure<Response>(TicketTableErrors.TargetOccupied);
+                }
+
+                List<int> retainedSecondaryAreas = await db.TicketTableAssignments
+                    .AsNoTracking()
+                    .Where(x => x.TicketId == ticket.Id && !x.IsPrimary)
+                    .Select(x => x.Table.AreaId)
+                    .Distinct()
+                    .ToListAsync(ct);
+                if (retainedSecondaryAreas.Any(areaId => areaId != target.AreaId))
+                {
+                    return Result.Failure<Response>(TicketErrors.TransferWouldCrossArea);
+                }
+            }
+
+            Result holdAllowed = await reservationHoldGuard.EnsureOwnershipIncreaseAllowedAsync(
+                target.Id,
+                consumingReservationId: null,
+                ct);
+            if (holdAllowed.IsFailure)
+            {
+                return Result.Failure<Response>(holdAllowed.Error);
             }
 
             DateTime now = clock.UtcNow;
@@ -138,9 +204,27 @@ public static class TransferTable
                 }
             }
 
-            Table targetRow = await db.Tables.FirstAsync(t => t.Id == target.Id, ct);
-            targetRow.Status = TableStatus.Occupied;
-            targetRow.UpdatedAt = now;
+            TicketTableAssignment? oldPrimary = await db.TicketTableAssignments.FirstOrDefaultAsync(x =>
+                x.TicketId == ticket.Id && x.IsPrimary, ct);
+            if (oldPrimary is null)
+            {
+                return Result.Failure<Response>(TicketTableErrors.AssignmentNotFound);
+            }
+            db.TicketTableAssignments.Remove(oldPrimary);
+            db.TicketTableAssignments.Add(new TicketTableAssignment
+            {
+                TicketId = ticket.Id,
+                TableId = target.Id,
+                IsPrimary = true,
+                AssignedAt = now
+            });
+
+            TableLock? oldPrimaryLock = await db.TableLocks.FirstOrDefaultAsync(x =>
+                x.TableId == oldTableId && x.StaffAccountId == staffId, ct);
+            if (oldPrimaryLock is not null)
+            {
+                db.TableLocks.Remove(oldPrimaryLock);
+            }
 
             ticket.UpdatedAt = now;
 
@@ -158,6 +242,7 @@ public static class TransferTable
             });
 
             await db.SaveChangesAsync(ct);
+            await TicketTableStatusSynchronizer.RefreshAsync(db, [oldTableId, target.Id], now, ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Ticket.Transfer(id={ticket.Id})", ct);
 
             return Result.Success(new Response(

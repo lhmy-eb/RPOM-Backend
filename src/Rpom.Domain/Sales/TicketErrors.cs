@@ -32,6 +32,10 @@ public static class TicketErrors
         "Ticket.TransferCrossCounter",
         "Không thể chuyển phiếu sang bàn thuộc quầy khác.");
 
+    public static readonly Error TransferWouldCrossArea = Error.Conflict(
+        "Ticket.TransferWouldCrossArea",
+        "Bàn chính mới phải cùng khu với các bàn phụ còn lại của phiếu.");
+
 
     public static readonly Error HasActiveItems = Error.Conflict(
         "Ticket.HasActiveItems",
