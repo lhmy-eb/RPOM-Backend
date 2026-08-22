@@ -102,6 +102,53 @@ public sealed class RestaurantSplitTicketTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EmptyCrossAreaTable_RejectsWithoutMutation()
+    {
+        Counter counter = await _context.Counters.SingleAsync();
+        var otherArea = new Area
+        {
+            CounterId = counter.Id, Name = "Khu B", IsActive = true,
+            ServiceChargePercent = 10m, ServiceChargeVatPercent = 8m,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        var otherTable = NewTable(otherArea, "B01");
+        _context.AddRange(otherArea, otherTable);
+        await _context.SaveChangesAsync();
+        int ticketCountBefore = await _context.Tickets.CountAsync();
+        _context.ChangeTracker.Clear();
+
+        var result = await Split(TicketTableMode.Restaurant, TicketTableTestDoubles.AllowHold()).Handle(
+            Command(destinationTableId: otherTable.Id, movedGuests: 2),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.SplitDifferentArea");
+        (await _context.Tickets.CountAsync()).Should().Be(ticketCountBefore);
+        (await _context.TicketTableAssignments.CountAsync(x => x.TicketId == _sourceTicketId))
+            .Should().Be(2);
+    }
+
+    [Fact]
+    public async Task EmptyHeldTable_RejectsWithoutMutation()
+    {
+        var hold = Substitute.For<IReservationHoldGuard>();
+        hold.EnsureOwnershipIncreaseAllowedAsync(
+                _tableC, null, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(Rpom.Domain.Reservation.ReservationErrors.TableHeld));
+
+        var result = await Split(TicketTableMode.Restaurant, hold).Handle(
+            Command(destinationTableId: _tableC, movedGuests: 2),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Reservation.TableHeld");
+        (await _context.Tickets.CountAsync()).Should().Be(1);
+        (await _context.Tickets.Where(x => x.Id == _sourceTicketId).Select(x => x.GuestCount).SingleAsync())
+            .Should().Be(4);
+        (await _context.TicketTableAssignments.AnyAsync(x => x.TableId == _tableC)).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task InvalidMovedGuestCounts_RejectWithoutMutation()
     {
         short?[] invalid = [null, 0, 4, 5];

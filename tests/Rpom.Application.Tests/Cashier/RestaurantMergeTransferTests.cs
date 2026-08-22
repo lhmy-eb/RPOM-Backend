@@ -89,6 +89,21 @@ public sealed class RestaurantMergeTransferTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RestaurantMerge_CrossArea_RejectsWithoutMutation()
+    {
+        long destinationId = await SeedTicketAsync("T-OTHER-AREA", _tableOtherArea, addPrimaryAssignment: true);
+
+        var result = await Merge(TicketTableMode.Restaurant).Handle(
+            new MergeTicket.Command(_sourceTicketId, destinationId), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.MergeDifferentArea");
+        await AssertOriginalOwnershipAsync();
+        (await _context.Tickets.Where(x => x.Id == destinationId).Select(x => x.Status).SingleAsync())
+            .Should().Be(TicketStatus.Open);
+    }
+
+    [Fact]
     public async Task RestaurantTransfer_ReplacesPrimaryAndKeepsSecondariesAndMovesLock()
     {
         var result = await Transfer(TicketTableMode.Restaurant, TicketTableTestDoubles.AllowHold())
@@ -119,6 +134,29 @@ public sealed class RestaurantMergeTransferTests : IAsyncLifetime
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Ticket.TransferWouldCrossArea");
         await AssertOriginalOwnershipAsync();
+    }
+
+    [Fact]
+    public async Task RestaurantTransfer_OneTable_UsesExistingTransferRules()
+    {
+        List<TicketTableAssignment> secondaries = await _context.TicketTableAssignments
+            .Where(x => x.TicketId == _sourceTicketId && !x.IsPrimary)
+            .ToListAsync();
+        _context.TicketTableAssignments.RemoveRange(secondaries);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var result = await Transfer(TicketTableMode.Restaurant, TicketTableTestDoubles.AllowHold())
+            .Handle(new TransferTable.Command(_sourceTicketId, _tableD), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await _context.TicketTableAssignments.AsNoTracking()
+            .Where(x => x.TicketId == _sourceTicketId)
+            .ToListAsync()).Should().ContainSingle(x => x.IsPrimary && x.TableId == _tableD);
+        (await _context.Tickets.Where(x => x.Id == _sourceTicketId).Select(x => x.TableId).SingleAsync())
+            .Should().Be(_tableD);
+        (await StatusAsync(_tableA)).Should().Be(TableStatus.Available);
+        (await StatusAsync(_tableD)).Should().Be(TableStatus.Occupied);
     }
 
     [Fact]
