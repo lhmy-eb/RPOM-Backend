@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Access;
+using Rpom.Application.Configuration;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -15,6 +16,17 @@ namespace Rpom.Application.Tests.Seeding;
 public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<DemoSeedFixture>
 {
     private readonly SeedTestHost _host = fixture;
+
+    [Fact]
+    public async Task RestaurantDemo_DisablesMultipleOpenTicketsPerTable()
+    {
+        string? value = await _host.Db.ConfigValues
+            .Where(x => x.Code == ConfigCodes.TicketAllowMultipleOpenTicketsPerTable)
+            .Select(x => x.Value)
+            .SingleAsync();
+
+        value.Should().Be("false");
+    }
 
     // ── R1: category tree ─────────────────────────────────────────────────────
 

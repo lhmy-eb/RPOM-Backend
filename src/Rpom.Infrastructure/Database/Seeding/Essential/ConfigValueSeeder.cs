@@ -75,7 +75,9 @@ public sealed class ConfigValueSeeder(
 
             // ----- Ticket/table operating mode -----
             (ConfigCodes.TicketAllowMultipleOpenTicketsPerTable, "true", ConfigValueType.Bool,
-                "Cho phép nhiều phiếu đang mở trên một bàn", ConfigGroup.TicketTable),
+                "Bật: QUICK_SERVICE, một bàn có nhiều phiếu và mỗi phiếu chỉ giữ một bàn. " +
+                "Tắt: RESTAURANT, mỗi bàn chỉ thuộc một phiếu và một phiếu có thể giữ nhiều bàn cùng khu.",
+                ConfigGroup.TicketTable),
 
             // ----- Pagination -----
             (ConfigCodes.PaginationMaxPageSize, "500", ConfigValueType.Number,
