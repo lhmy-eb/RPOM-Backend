@@ -1,8 +1,8 @@
 using FluentAssertions;
 using NSubstitute;
-using Rpom.Application.Access;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.User;
+using Rpom.Application.Access;
 using Rpom.Application.Ai.Chat;
 
 namespace Rpom.Application.Tests.Ai;

@@ -40,11 +40,18 @@ public sealed class AiToolCallAuditPersistenceTests : IAsyncLifetime
         DateTime now = DateTime.UtcNow;
         var conversation = new AiConversation
         {
-            Status = AiConversationStatus.Active, StartedAt = now, CreatedAt = now, UpdatedAt = now,
+            Status = AiConversationStatus.Active,
+            StartedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
         };
         var message = new AiMessage
         {
-            Conversation = conversation, Role = AiMessageRole.ToolCall, Content = "[]", SequenceNumber = 1, CreatedAt = now,
+            Conversation = conversation,
+            Role = AiMessageRole.ToolCall,
+            Content = "[]",
+            SequenceNumber = 1,
+            CreatedAt = now,
         };
         string[] modelToolContents =
         [

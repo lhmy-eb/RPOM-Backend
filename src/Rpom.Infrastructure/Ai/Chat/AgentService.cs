@@ -279,8 +279,13 @@ internal sealed class AgentService(
         }
         var created = new AiConversation
         {
-            OwnerStaffId = ownerStaffId, Title = null, Status = AiConversationStatus.Active,
-            StartedAt = now, CreatedAt = now, UpdatedAt = now, MessageCount = 0,
+            OwnerStaffId = ownerStaffId,
+            Title = null,
+            Status = AiConversationStatus.Active,
+            StartedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+            MessageCount = 0,
         };
         db.AiConversations.Add(created);
         return created;

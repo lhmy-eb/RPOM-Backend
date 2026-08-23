@@ -218,11 +218,20 @@ public sealed class TopOrderStaffByItemReportTests : IAsyncLifetime
         var ticket = await _ctx.Tickets.SingleAsync(x => x.Code == ticketCode);
         _ctx.TicketInvoices.Add(new TicketInvoice
         {
-            TicketId = ticket.Id, TicketCode = ticket.Code,
-            CounterId = ticket.CounterId, AreaId = ticket.AreaId, ShiftId = ticket.ShiftId,
-            TableId = ticket.TableId, TableCode = _table.Code, GuestCount = ticket.GuestCount,
-            Subtotal = quantity, TotalAmount = quantity, PaidAmount = quantity,
-            OpenedAt = ticket.OpenedAt, ClosedAt = ticket.ClosedAt!.Value, CreatedAt = _day,
+            TicketId = ticket.Id,
+            TicketCode = ticket.Code,
+            CounterId = ticket.CounterId,
+            AreaId = ticket.AreaId,
+            ShiftId = ticket.ShiftId,
+            TableId = ticket.TableId,
+            TableCode = _table.Code,
+            GuestCount = ticket.GuestCount,
+            Subtotal = quantity,
+            TotalAmount = quantity,
+            PaidAmount = quantity,
+            OpenedAt = ticket.OpenedAt,
+            ClosedAt = ticket.ClosedAt!.Value,
+            CreatedAt = _day,
             Lines = [new TicketInvoiceLine
             {
                 ItemId = item.Id, ItemCode = item.Code, ItemName = item.Name,

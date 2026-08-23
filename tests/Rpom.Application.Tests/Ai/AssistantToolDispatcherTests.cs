@@ -11,8 +11,8 @@ using Rpom.Application.Ai.SalesOperations.GetPaymentOperations;
 using Rpom.Application.Ai.SalesOperations.GetTicketOperations;
 using Rpom.Application.Reports.RevenueReport;
 using Rpom.Application.Reports.TopOrderStaffByItemReport;
-using Rpom.Domain.Common;
 using Rpom.Domain.Ai;
+using Rpom.Domain.Common;
 using Rpom.Infrastructure.Ai.Chat;
 
 namespace Rpom.Application.Tests.Ai;

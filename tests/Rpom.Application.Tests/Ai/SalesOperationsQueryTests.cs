@@ -401,27 +401,51 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         _ctx.TicketPaymentDetails.AddRange(
             new TicketPaymentDetail
             {
-                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 10m, Status = TicketPaymentStatus.Success,
-                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddDays(-1), ProcessedAt = reportDay,
-                TransactionRef = "PAYMENT-LOWER-BOUNDARY", UpdatedAt = reportDay,
+                TicketId = seed.TicketId,
+                PaymentMethodId = seed.QrPaymentMethodId,
+                Amount = 10m,
+                Status = TicketPaymentStatus.Success,
+                ProcessedByStaffId = seed.ProcessingStaffId,
+                CreatedAt = reportDay.AddDays(-1),
+                ProcessedAt = reportDay,
+                TransactionRef = "PAYMENT-LOWER-BOUNDARY",
+                UpdatedAt = reportDay,
             },
             new TicketPaymentDetail
             {
-                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 20m, Status = TicketPaymentStatus.Success,
-                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddDays(1), ProcessedAt = endOfReportDay,
-                TransactionRef = "PAYMENT-UPPER-BOUNDARY", UpdatedAt = reportDay,
+                TicketId = seed.TicketId,
+                PaymentMethodId = seed.QrPaymentMethodId,
+                Amount = 20m,
+                Status = TicketPaymentStatus.Success,
+                ProcessedByStaffId = seed.ProcessingStaffId,
+                CreatedAt = reportDay.AddDays(1),
+                ProcessedAt = endOfReportDay,
+                TransactionRef = "PAYMENT-UPPER-BOUNDARY",
+                UpdatedAt = reportDay,
             },
             new TicketPaymentDetail
             {
-                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 30m, Status = TicketPaymentStatus.Pending,
-                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddHours(6), ProcessedAt = null,
-                TransactionRef = "PAYMENT-CREATED-FALLBACK", UpdatedAt = reportDay,
+                TicketId = seed.TicketId,
+                PaymentMethodId = seed.QrPaymentMethodId,
+                Amount = 30m,
+                Status = TicketPaymentStatus.Pending,
+                ProcessedByStaffId = seed.ProcessingStaffId,
+                CreatedAt = reportDay.AddHours(6),
+                ProcessedAt = null,
+                TransactionRef = "PAYMENT-CREATED-FALLBACK",
+                UpdatedAt = reportDay,
             },
             new TicketPaymentDetail
             {
-                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 40m, Status = TicketPaymentStatus.Success,
-                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddHours(8), ProcessedAt = reportDay.AddDays(1),
-                TransactionRef = "PAYMENT-PROCESSED-OUTSIDE", UpdatedAt = reportDay,
+                TicketId = seed.TicketId,
+                PaymentMethodId = seed.QrPaymentMethodId,
+                Amount = 40m,
+                Status = TicketPaymentStatus.Success,
+                ProcessedByStaffId = seed.ProcessingStaffId,
+                CreatedAt = reportDay.AddHours(8),
+                ProcessedAt = reportDay.AddDays(1),
+                TransactionRef = "PAYMENT-PROCESSED-OUTSIDE",
+                UpdatedAt = reportDay,
             });
         await _ctx.SaveChangesAsync();
 
@@ -510,15 +534,31 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
 
         var firstTicket = new Ticket
         {
-            Code = "CART-1", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
-            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
-            OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+            Code = "CART-1",
+            CounterId = _counter.Id,
+            AreaId = _area.Id,
+            TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id,
+            ShiftId = _shift.Id,
+            Status = TicketStatus.Open,
+            GuestCount = 2,
+            OpenedAt = _day,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         };
         var secondTicket = new Ticket
         {
-            Code = "CART-2", CounterId = secondCounter.Id, AreaId = secondArea.Id, TableId = secondTable.Id,
-            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
-            OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+            Code = "CART-2",
+            CounterId = secondCounter.Id,
+            AreaId = secondArea.Id,
+            TableId = secondTable.Id,
+            CashDrawerSessionId = _drawer.Id,
+            ShiftId = _shift.Id,
+            Status = TicketStatus.Open,
+            GuestCount = 2,
+            OpenedAt = _day,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         };
         _ctx.AddRange(firstTicket, secondTicket);
         await _ctx.SaveChangesAsync();
@@ -530,27 +570,71 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
 
         var latest = new CartItem
         {
-            OrderId = firstOrder.Id, ItemId = firstItem.Id, ItemCode = "COMBO", ItemName = "Combo", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
-            Quantity = 2m, UnitPrice = 20m, ChoicePricePerUnit = 2m, LineSubtotal = 44m, LineTotal = 48m, Notes = "No onion",
-            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddHours(3),
+            OrderId = firstOrder.Id,
+            ItemId = firstItem.Id,
+            ItemCode = "COMBO",
+            ItemName = "Combo",
+            UomId = uom.Id,
+            UomCode = "PORTION",
+            UomName = "Portion",
+            Quantity = 2m,
+            UnitPrice = 20m,
+            ChoicePricePerUnit = 2m,
+            LineSubtotal = 44m,
+            LineTotal = 48m,
+            Notes = "No onion",
+            CreatedAt = _day.AddHours(1),
+            UpdatedAt = _day.AddHours(3),
         };
         var firstOlder = new CartItem
         {
-            OrderId = firstOrder.Id, ItemId = firstItem.Id, ItemCode = "COMBO", ItemName = "Combo", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
-            Quantity = 1m, UnitPrice = 15m, ChoicePricePerUnit = 0m, LineSubtotal = 15m, LineTotal = 16m,
-            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddHours(2),
+            OrderId = firstOrder.Id,
+            ItemId = firstItem.Id,
+            ItemCode = "COMBO",
+            ItemName = "Combo",
+            UomId = uom.Id,
+            UomCode = "PORTION",
+            UomName = "Portion",
+            Quantity = 1m,
+            UnitPrice = 15m,
+            ChoicePricePerUnit = 0m,
+            LineSubtotal = 15m,
+            LineTotal = 16m,
+            CreatedAt = _day.AddHours(1),
+            UpdatedAt = _day.AddHours(2),
         };
         var secondLine = new CartItem
         {
-            OrderId = secondOrder.Id, ItemId = secondItem.Id, ItemCode = "DRINK", ItemName = "Drink", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
-            Quantity = 3m, UnitPrice = 10m, ChoicePricePerUnit = 2m, LineSubtotal = 32m, LineTotal = 35m,
-            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddHours(1),
+            OrderId = secondOrder.Id,
+            ItemId = secondItem.Id,
+            ItemCode = "DRINK",
+            ItemName = "Drink",
+            UomId = uom.Id,
+            UomCode = "PORTION",
+            UomName = "Portion",
+            Quantity = 3m,
+            UnitPrice = 10m,
+            ChoicePricePerUnit = 2m,
+            LineSubtotal = 32m,
+            LineTotal = 35m,
+            CreatedAt = _day.AddHours(1),
+            UpdatedAt = _day.AddHours(1),
         };
         var staleByUpdatedAt = new CartItem
         {
-            OrderId = firstOrder.Id, ItemId = secondItem.Id, ItemCode = "DRINK", ItemName = "Drink", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
-            Quantity = 9m, UnitPrice = 10m, LineSubtotal = 90m, LineTotal = 90m,
-            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddDays(-1),
+            OrderId = firstOrder.Id,
+            ItemId = secondItem.Id,
+            ItemCode = "DRINK",
+            ItemName = "Drink",
+            UomId = uom.Id,
+            UomCode = "PORTION",
+            UomName = "Portion",
+            Quantity = 9m,
+            UnitPrice = 10m,
+            LineSubtotal = 90m,
+            LineTotal = 90m,
+            CreatedAt = _day.AddHours(1),
+            UpdatedAt = _day.AddDays(-1),
         };
         _ctx.AddRange(latest, firstOlder, secondLine, staleByUpdatedAt);
         await _ctx.SaveChangesAsync();
@@ -573,30 +657,56 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         {
             var staff = new StaffAccount
             {
-                Id = index + 3, Username = $"staff-{index}", FullName = $"Staff {index}", PasswordHash = "hash", RoleId = 1,
-                IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+                Id = index + 3,
+                Username = $"staff-{index}",
+                FullName = $"Staff {index}",
+                PasswordHash = "hash",
+                RoleId = 1,
+                IsActive = true,
+                CreatedAt = _day,
+                UpdatedAt = _day,
             };
             var item = new Item
             {
-                Code = $"EXTRA-{index:00}", Name = $"Extra {index}", BaseUomId = uom.Id, VatPercent = 0m,
-                IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+                Code = $"EXTRA-{index:00}",
+                Name = $"Extra {index}",
+                BaseUomId = uom.Id,
+                VatPercent = 0m,
+                IsStockable = false,
+                IsActive = true,
+                CreatedAt = _day,
+                UpdatedAt = _day,
             };
             _ctx.AddRange(staff, item);
             await _ctx.SaveChangesAsync();
 
             var order = new Order
             {
-                TicketId = ticketId, OrderNumber = (short)(index + 2), Status = OrderStatus.Draft, CreatedByStaffId = staff.Id,
-                CreatedAt = _day, UpdatedAt = _day,
+                TicketId = ticketId,
+                OrderNumber = (short)(index + 2),
+                Status = OrderStatus.Draft,
+                CreatedByStaffId = staff.Id,
+                CreatedAt = _day,
+                UpdatedAt = _day,
             };
             _ctx.Orders.Add(order);
             await _ctx.SaveChangesAsync();
 
             _ctx.CartItems.Add(new CartItem
             {
-                OrderId = order.Id, ItemId = item.Id, ItemCode = item.Code, ItemName = item.Name, UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name,
-                Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m,
-                CreatedAt = _day.AddHours(4), UpdatedAt = _day.AddHours(4),
+                OrderId = order.Id,
+                ItemId = item.Id,
+                ItemCode = item.Code,
+                ItemName = item.Name,
+                UomId = uom.Id,
+                UomCode = uom.Code,
+                UomName = uom.Name,
+                Quantity = 1m,
+                UnitPrice = 1m,
+                LineSubtotal = 1m,
+                LineTotal = 1m,
+                CreatedAt = _day.AddHours(4),
+                UpdatedAt = _day.AddHours(4),
             });
             await _ctx.SaveChangesAsync();
         }
@@ -607,9 +717,17 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         Uom uom = await _ctx.Uoms.OrderBy(x => x.Id).FirstAsync();
         var ticket = new Ticket
         {
-            Code = "CART-SNAPSHOT-TIE", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
-            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
-            OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+            Code = "CART-SNAPSHOT-TIE",
+            CounterId = _counter.Id,
+            AreaId = _area.Id,
+            TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id,
+            ShiftId = _shift.Id,
+            Status = TicketStatus.Open,
+            GuestCount = 2,
+            OpenedAt = _day,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         };
         _ctx.Tickets.Add(ticket);
         await _ctx.SaveChangesAsync();
@@ -617,14 +735,26 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         var otherItems = Enumerable.Range(0, 19)
             .Select(index => new Item
             {
-                Code = $"TIE-{index:00}", Name = $"Tie {index}", BaseUomId = uom.Id, VatPercent = 0m,
-                IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+                Code = $"TIE-{index:00}",
+                Name = $"Tie {index}",
+                BaseUomId = uom.Id,
+                VatPercent = 0m,
+                IsStockable = false,
+                IsActive = true,
+                CreatedAt = _day,
+                UpdatedAt = _day,
             })
             .ToList();
         var sharedItem = new Item
         {
-            Code = "TIE-SHARED", Name = "Tie shared", BaseUomId = uom.Id, VatPercent = 0m,
-            IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            Code = "TIE-SHARED",
+            Name = "Tie shared",
+            BaseUomId = uom.Id,
+            VatPercent = 0m,
+            IsStockable = false,
+            IsActive = true,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         };
         _ctx.Items.AddRange(otherItems);
         await _ctx.SaveChangesAsync();
@@ -634,8 +764,12 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         var orders = Enumerable.Range(0, 21)
             .Select(index => new Order
             {
-                TicketId = ticket.Id, OrderNumber = (short)(index + 1), Status = OrderStatus.Draft, CreatedByStaffId = 1,
-                CreatedAt = _day, UpdatedAt = _day,
+                TicketId = ticket.Id,
+                OrderNumber = (short)(index + 1),
+                Status = OrderStatus.Draft,
+                CreatedByStaffId = 1,
+                CreatedAt = _day,
+                UpdatedAt = _day,
             })
             .ToList();
         _ctx.Orders.AddRange(orders);
@@ -656,8 +790,19 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         };
         lines.AddRange(otherItems.Select((item, index) => new CartItem
         {
-            OrderId = orders[index + 2].Id, ItemId = item.Id, ItemCode = item.Code, ItemName = item.Name, UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name,
-            Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, CreatedAt = _day, UpdatedAt = _day,
+            OrderId = orders[index + 2].Id,
+            ItemId = item.Id,
+            ItemCode = item.Code,
+            ItemName = item.Name,
+            UomId = uom.Id,
+            UomCode = uom.Code,
+            UomName = uom.Name,
+            Quantity = 1m,
+            UnitPrice = 1m,
+            LineSubtotal = 1m,
+            LineTotal = 1m,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }));
         _ctx.CartItems.AddRange(lines);
         await _ctx.SaveChangesAsync();
@@ -681,27 +826,54 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
 
         var ticket = new Ticket
         {
-            Code = "ORDER-ITEM-1", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
-            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, WaiterStaffId = waiter.Id, Status = TicketStatus.Open,
-            GuestCount = 2, OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+            Code = "ORDER-ITEM-1",
+            CounterId = _counter.Id,
+            AreaId = _area.Id,
+            TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id,
+            ShiftId = _shift.Id,
+            WaiterStaffId = waiter.Id,
+            Status = TicketStatus.Open,
+            GuestCount = 2,
+            OpenedAt = _day,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         };
         _ctx.Tickets.Add(ticket);
         await _ctx.SaveChangesAsync();
 
         var orders = Enumerable.Range(1, 6).Select(number => new Order
         {
-            TicketId = ticket.Id, OrderNumber = (short)number, Status = OrderStatus.Sent, SentAt = _day.AddHours(number),
-            CreatedByStaffId = orderingStaff.Id, CreatedAt = _day, UpdatedAt = _day,
+            TicketId = ticket.Id,
+            OrderNumber = (short)number,
+            Status = OrderStatus.Sent,
+            SentAt = _day.AddHours(number),
+            CreatedByStaffId = orderingStaff.Id,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }).ToList();
         _ctx.Orders.AddRange(orders);
         await _ctx.SaveChangesAsync();
 
         OrderItem NewLine(Order order, string status, decimal quantity, DateTime sentAt) => new()
         {
-            OrderId = order.Id, TicketId = ticket.Id, ItemId = item.Id, ItemCode = "NOODLE", ItemName = "Noodle",
-            UomId = uom.Id, UomCode = "BOWL", UomName = "Bowl", KitchenStationId = station.Id, Status = status,
-            Quantity = quantity, UnitPrice = 10m, LineSubtotal = quantity * 10m, LineTotal = quantity * 10m,
-            SentAt = sentAt, CreatedAt = sentAt, UpdatedAt = sentAt,
+            OrderId = order.Id,
+            TicketId = ticket.Id,
+            ItemId = item.Id,
+            ItemCode = "NOODLE",
+            ItemName = "Noodle",
+            UomId = uom.Id,
+            UomCode = "BOWL",
+            UomName = "Bowl",
+            KitchenStationId = station.Id,
+            Status = status,
+            Quantity = quantity,
+            UnitPrice = 10m,
+            LineSubtotal = quantity * 10m,
+            LineTotal = quantity * 10m,
+            SentAt = sentAt,
+            CreatedAt = sentAt,
+            UpdatedAt = sentAt,
         };
 
         var pending = NewLine(orders[0], OrderItemStatus.Pending, 1m, _day.AddHours(1));
@@ -742,12 +914,22 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         Uom uom = await _ctx.Uoms.OrderBy(x => x.Id).FirstAsync();
         var staff = Enumerable.Range(0, 21).Select(index => new StaffAccount
         {
-            Id = 40 + index, Username = $"order-staff-{index}", FullName = $"Order staff {index}", PasswordHash = "hash", RoleId = 1,
-            IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            Id = 40 + index,
+            Username = $"order-staff-{index}",
+            FullName = $"Order staff {index}",
+            PasswordHash = "hash",
+            RoleId = 1,
+            IsActive = true,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }).ToList();
         var stations = Enumerable.Range(0, 21).Select(index => new KitchenStation
         {
-            Code = $"ST-{index:00}", Name = $"Station {index}", IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            Code = $"ST-{index:00}",
+            Name = $"Station {index}",
+            IsActive = true,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }).ToList();
         _ctx.AddRange(staff);
         _ctx.AddRange(stations);
@@ -755,31 +937,71 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
 
         var items = Enumerable.Range(0, 21).Select(index => new Item
         {
-            Code = $"ORDER-ITEM-{index:00}", Name = $"Order item {index}", BaseUomId = uom.Id, KitchenStationId = stations[index].Id,
-            VatPercent = 0m, IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            Code = $"ORDER-ITEM-{index:00}",
+            Name = $"Order item {index}",
+            BaseUomId = uom.Id,
+            KitchenStationId = stations[index].Id,
+            VatPercent = 0m,
+            IsStockable = false,
+            IsActive = true,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }).ToList();
         _ctx.Items.AddRange(items);
         await _ctx.SaveChangesAsync();
 
         var orders = Enumerable.Range(0, 21).Select(index => new Order
         {
-            TicketId = ticketId, OrderNumber = (short)(20 + index), Status = OrderStatus.Sent, SentAt = _day.AddHours(7),
-            CreatedByStaffId = staff[index].Id, CreatedAt = _day, UpdatedAt = _day,
+            TicketId = ticketId,
+            OrderNumber = (short)(20 + index),
+            Status = OrderStatus.Sent,
+            SentAt = _day.AddHours(7),
+            CreatedByStaffId = staff[index].Id,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }).ToList();
         _ctx.Orders.AddRange(orders);
         await _ctx.SaveChangesAsync();
 
         var lines = Enumerable.Range(0, 21).Select(index => new OrderItem
         {
-            OrderId = orders[index].Id, TicketId = ticketId, ItemId = items[index].Id, ItemCode = index == 0 ? "AAA" : items[index].Code, ItemName = index == 0 ? "A snapshot" : items[index].Name,
-            UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name, KitchenStationId = stations[index].Id, Status = OrderItemStatus.Pending,
-            Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, SentAt = _day.AddHours(7), CreatedAt = _day, UpdatedAt = _day,
+            OrderId = orders[index].Id,
+            TicketId = ticketId,
+            ItemId = items[index].Id,
+            ItemCode = index == 0 ? "AAA" : items[index].Code,
+            ItemName = index == 0 ? "A snapshot" : items[index].Name,
+            UomId = uom.Id,
+            UomCode = uom.Code,
+            UomName = uom.Name,
+            KitchenStationId = stations[index].Id,
+            Status = OrderItemStatus.Pending,
+            Quantity = 1m,
+            UnitPrice = 1m,
+            LineSubtotal = 1m,
+            LineTotal = 1m,
+            SentAt = _day.AddHours(7),
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }).ToList();
         lines.Add(new OrderItem
         {
-            OrderId = orders[0].Id, TicketId = ticketId, ItemId = items[0].Id, ItemCode = "ZZZ", ItemName = "Z snapshot",
-            UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name, KitchenStationId = stations[0].Id, Status = OrderItemStatus.Pending,
-            Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, SentAt = _day.AddHours(7), CreatedAt = _day, UpdatedAt = _day,
+            OrderId = orders[0].Id,
+            TicketId = ticketId,
+            ItemId = items[0].Id,
+            ItemCode = "ZZZ",
+            ItemName = "Z snapshot",
+            UomId = uom.Id,
+            UomCode = uom.Code,
+            UomName = uom.Name,
+            KitchenStationId = stations[0].Id,
+            Status = OrderItemStatus.Pending,
+            Quantity = 1m,
+            UnitPrice = 1m,
+            LineSubtotal = 1m,
+            LineTotal = 1m,
+            SentAt = _day.AddHours(7),
+            CreatedAt = _day,
+            UpdatedAt = _day,
         });
         _ctx.OrderItems.AddRange(lines);
         await _ctx.SaveChangesAsync();
@@ -790,19 +1012,38 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         OrderItem template = await _ctx.OrderItems.SingleAsync(item => item.Id == seed.DoneOrderItemId);
         var orders = Enumerable.Range(7, 4).Select(number => new Order
         {
-            TicketId = seed.TicketId, OrderNumber = (short)number, Status = OrderStatus.Sent, SentAt = _day,
-            CreatedByStaffId = seed.OrderingStaffId, CreatedAt = _day, UpdatedAt = _day,
+            TicketId = seed.TicketId,
+            OrderNumber = (short)number,
+            Status = OrderStatus.Sent,
+            SentAt = _day,
+            CreatedByStaffId = seed.OrderingStaffId,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         }).ToList();
         _ctx.Orders.AddRange(orders);
         await _ctx.SaveChangesAsync();
 
         OrderItem NewLine(Order order, string status, DateTime sentAt, int? lateMinutes) => new()
         {
-            OrderId = order.Id, TicketId = seed.TicketId, ItemId = template.ItemId, ItemCode = template.ItemCode, ItemName = template.ItemName,
-            UomId = template.UomId, UomCode = template.UomCode, UomName = template.UomName, KitchenStationId = template.KitchenStationId,
-            Status = status, Quantity = 1m, UnitPrice = 10m, LineSubtotal = 10m, LineTotal = 10m,
-            SentAt = sentAt, DoneAt = status == OrderItemStatus.Done ? sentAt.AddMinutes(1) : null, LateMinutes = lateMinutes,
-            CreatedAt = sentAt, UpdatedAt = sentAt,
+            OrderId = order.Id,
+            TicketId = seed.TicketId,
+            ItemId = template.ItemId,
+            ItemCode = template.ItemCode,
+            ItemName = template.ItemName,
+            UomId = template.UomId,
+            UomCode = template.UomCode,
+            UomName = template.UomName,
+            KitchenStationId = template.KitchenStationId,
+            Status = status,
+            Quantity = 1m,
+            UnitPrice = 10m,
+            LineSubtotal = 10m,
+            LineTotal = 10m,
+            SentAt = sentAt,
+            DoneAt = status == OrderItemStatus.Done ? sentAt.AddMinutes(1) : null,
+            LateMinutes = lateMinutes,
+            CreatedAt = sentAt,
+            UpdatedAt = sentAt,
         };
 
         var doneLate = NewLine(orders[0], OrderItemStatus.Done, _day.AddHours(7), 3);
@@ -819,8 +1060,14 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
     {
         var paymentStaff = new StaffAccount
         {
-            Id = 70, Username = "payment-staff", FullName = "Payment staff", PasswordHash = "hash", RoleId = 1,
-            IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            Id = 70,
+            Username = "payment-staff",
+            FullName = "Payment staff",
+            PasswordHash = "hash",
+            RoleId = 1,
+            IsActive = true,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         };
         var qr = new PaymentMethod { Code = "PAY-QR", Name = "Payment QR", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
         var cash = new PaymentMethod { Code = "PAY-CASH", Name = "Payment cash", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
@@ -829,18 +1076,35 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
 
         var ticket = new Ticket
         {
-            Code = "PAYMENT-1", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
-            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
-            OpenedAt = _day, TotalAmount = 320_000m, PaidAmount = 250_000m, RefundAmount = 0m, ChangeAmount = 0m,
-            CreatedAt = _day, UpdatedAt = _day,
+            Code = "PAYMENT-1",
+            CounterId = _counter.Id,
+            AreaId = _area.Id,
+            TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id,
+            ShiftId = _shift.Id,
+            Status = TicketStatus.Open,
+            GuestCount = 2,
+            OpenedAt = _day,
+            TotalAmount = 320_000m,
+            PaidAmount = 250_000m,
+            RefundAmount = 0m,
+            ChangeAmount = 0m,
+            CreatedAt = _day,
+            UpdatedAt = _day,
         };
         _ctx.Tickets.Add(ticket);
         await _ctx.SaveChangesAsync();
 
         var success = new TicketPaymentDetail
         {
-            TicketId = ticket.Id, PaymentMethodId = cash.Id, Amount = 250_000m, Status = TicketPaymentStatus.Success,
-            ProcessedAt = _day.AddHours(1), ProcessedByStaffId = paymentStaff.Id, CreatedAt = _day.AddMinutes(30), UpdatedAt = _day,
+            TicketId = ticket.Id,
+            PaymentMethodId = cash.Id,
+            Amount = 250_000m,
+            Status = TicketPaymentStatus.Success,
+            ProcessedAt = _day.AddHours(1),
+            ProcessedByStaffId = paymentStaff.Id,
+            CreatedAt = _day.AddMinutes(30),
+            UpdatedAt = _day,
         };
         _ctx.TicketPaymentDetails.Add(success);
         await _ctx.SaveChangesAsync();
@@ -848,24 +1112,49 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         _ctx.TicketPaymentDetails.AddRange(
             new TicketPaymentDetail
             {
-                TicketId = ticket.Id, PaymentMethodId = qr.Id, Amount = 80_000m, Status = TicketPaymentStatus.Pending,
-                ProcessedByStaffId = paymentStaff.Id, ExpiresAt = _day.AddMinutes(-1), CreatedAt = _day.AddHours(5), UpdatedAt = _day,
+                TicketId = ticket.Id,
+                PaymentMethodId = qr.Id,
+                Amount = 80_000m,
+                Status = TicketPaymentStatus.Pending,
+                ProcessedByStaffId = paymentStaff.Id,
+                ExpiresAt = _day.AddMinutes(-1),
+                CreatedAt = _day.AddHours(5),
+                UpdatedAt = _day,
             },
             new TicketPaymentDetail
             {
-                TicketId = ticket.Id, PaymentMethodId = qr.Id, Amount = 30_000m, Status = TicketPaymentStatus.Cancelled,
-                ProcessedAt = _day.AddHours(3), ProcessedByStaffId = paymentStaff.Id, CreatedAt = _day.AddHours(2), UpdatedAt = _day,
+                TicketId = ticket.Id,
+                PaymentMethodId = qr.Id,
+                Amount = 30_000m,
+                Status = TicketPaymentStatus.Cancelled,
+                ProcessedAt = _day.AddHours(3),
+                ProcessedByStaffId = paymentStaff.Id,
+                CreatedAt = _day.AddHours(2),
+                UpdatedAt = _day,
             },
             new TicketPaymentDetail
             {
-                TicketId = ticket.Id, PaymentMethodId = cash.Id, Amount = 20_000m, Status = TicketPaymentStatus.Deleted,
-                ProcessedAt = _day.AddHours(4), ProcessedByStaffId = paymentStaff.Id, CreatedAt = _day.AddHours(3), UpdatedAt = _day,
+                TicketId = ticket.Id,
+                PaymentMethodId = cash.Id,
+                Amount = 20_000m,
+                Status = TicketPaymentStatus.Deleted,
+                ProcessedAt = _day.AddHours(4),
+                ProcessedByStaffId = paymentStaff.Id,
+                CreatedAt = _day.AddHours(3),
+                UpdatedAt = _day,
             },
             new TicketPaymentDetail
             {
-                TicketId = ticket.Id, PaymentMethodId = cash.Id, Amount = 0m, Status = TicketPaymentStatus.Success,
-                ProcessedAt = _day.AddHours(2), ProcessedByStaffId = paymentStaff.Id, TransactionRef = "TXN-CHILD",
-                ParentPaymentDetailId = success.Id, CreatedAt = _day.AddHours(2), UpdatedAt = _day,
+                TicketId = ticket.Id,
+                PaymentMethodId = cash.Id,
+                Amount = 0m,
+                Status = TicketPaymentStatus.Success,
+                ProcessedAt = _day.AddHours(2),
+                ProcessedByStaffId = paymentStaff.Id,
+                TransactionRef = "TXN-CHILD",
+                ParentPaymentDetailId = success.Id,
+                CreatedAt = _day.AddHours(2),
+                UpdatedAt = _day,
             });
         await _ctx.SaveChangesAsync();
 
