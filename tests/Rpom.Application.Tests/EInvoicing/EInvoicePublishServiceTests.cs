@@ -6,7 +6,10 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.EInvoicing;
 using Rpom.Application.Configuration;
+using Rpom.Application.Abstraction.Behaviors;
 using Rpom.Application.EInvoicing.PublishEInvoice;
+using Rpom.Application.EInvoicing.PublishEInvoiceNow;
+using Rpom.Domain.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Operations;
@@ -22,17 +25,18 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
     private readonly PostgreSqlContainer _db =
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
     private ApplicationDbContext _ctx = null!;
+    private DbContextOptions<ApplicationDbContext> _options = null!;
     private DateTime _now;
 
     public async Task InitializeAsync()
     {
         await _db.StartAsync();
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+        _options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseNpgsql(_db.GetConnectionString(),
                 o => o.MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default).UseVector())
             .UseSnakeCaseNamingConvention()
             .Options;
-        _ctx = new ApplicationDbContext(options);
+        _ctx = new ApplicationDbContext(_options);
         await _ctx.Database.MigrateAsync();
         _now = DateTime.UtcNow;
     }
@@ -168,6 +172,53 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
     }
 
     // ==================== Seed helpers ====================
+
+    /// <summary>
+    ///     Hồi quy: PublishEInvoiceNow trả Result thất bại khi MInvoice từ chối, và
+    ///     TransactionPipelineBehavior rollback mọi Result thất bại. Nếu lệnh không được miễn trừ
+    ///     (ICommitOnFailure) thì RetryCount, LastError và định danh VAN MInvoice đã cấp sẽ bị xoá
+    ///     — dẫn tới retry vô hạn và nguy cơ phát hành trùng số hoá đơn.
+    ///     Các test khác trong lớp này gọi thẳng service nên không đi qua pipeline và không bắt được lỗi đó.
+    /// </summary>
+    [Fact]
+    public async Task PublishNow_ThroughTransactionPipeline_KeepsFailureStateAndVanIdentifiers()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync("T-PUB-PIPE");
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        gateway.PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EInvoicePublishResult(
+                false, EInvoiceStatus.Failed, "M1-25-XYZ", "SBM9", "guid-9", 42, "296", "Ngày HĐ không hợp lệ"));
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
+        config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var handler = new PublishEInvoiceNow.Handler(
+            _ctx, new EInvoicePublishService(_ctx, gateway, config, clock), clock);
+        var behavior =
+            new TransactionPipelineBehavior<PublishEInvoiceNow.Command, Result<PublishEInvoiceNow.Response>>(_ctx);
+
+        Result<PublishEInvoiceNow.Response> response = await behavior.Handle(
+            new PublishEInvoiceNow.Command(ticketId),
+            () => handler.Handle(new PublishEInvoiceNow.Command(ticketId), CancellationToken.None),
+            CancellationToken.None);
+
+        response.IsFailure.Should().BeTrue();
+
+        await using var verification = new ApplicationDbContext(_options);
+        EInvoice einv = await verification.EInvoices.AsNoTracking().FirstAsync(e => e.TicketId == ticketId);
+        einv.Status.Should().Be(EInvoiceStatus.Failed);
+        einv.RetryCount.Should().Be(1);
+        einv.LastError.Should().Contain("296");
+        einv.Mcqt.Should().Be("M1-25-XYZ");
+        einv.LookupCode.Should().Be("SBM9");
+        einv.InvoiceGuid.Should().Be("guid-9");
+        einv.InvoiceNumber.Should().Be(42);
+    }
 
     private async Task<long> SeedTicketWithInvoiceAsync(
         string ticketCode, string status = EInvoiceStatus.Pending, DateTime? updatedAt = null)

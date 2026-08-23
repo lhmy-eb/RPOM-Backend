@@ -219,6 +219,31 @@ public sealed class TableLockTests : IAsyncLifetime
         (await verification.TableLocks.AnyAsync(row => row.TableId == _tableId)).Should().BeFalse();
     }
 
+    /// <summary>
+    ///     Đối xứng với test trên: lệnh tự khai ICommitOnFailure giữ lại thứ nó đã ghi.
+    ///     Đây là điều PublishEInvoiceNow dựa vào để không mất RetryCount/LastError/định danh VAN.
+    /// </summary>
+    [Fact]
+    public async Task TransactionPipeline_CommitOnFailureCommand_KeepsWritesOnFailedResult()
+    {
+        var behavior = new TransactionPipelineBehavior<CommitOnFailureCommand, Result>(_ctx);
+        var guard = new TableOperationGuard(_ctx, Clock(), Config());
+
+        Result response = await behavior.Handle(
+            new CommitOnFailureCommand(),
+            async () =>
+            {
+                (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None))
+                    .IsSuccess.Should().BeTrue();
+                return Result.Failure(TableErrors.NotFound);
+            },
+            CancellationToken.None);
+
+        response.IsFailure.Should().BeTrue();
+        await using var verification = new ApplicationDbContext(_options);
+        (await verification.TableLocks.AnyAsync(row => row.TableId == _tableId)).Should().BeTrue();
+    }
+
     /// <summary>Left expired by someone else counts as abandoned — take it.</summary>
     [Fact]
     public async Task Guard_TakesOverAnotherStaffsStaleLock()
@@ -312,6 +337,8 @@ public sealed class TableLockTests : IAsyncLifetime
     // ---------- helpers ----------
 
     private sealed record FailingCommand : ICommand;
+
+    private sealed record CommitOnFailureCommand : ICommand, ICommitOnFailure;
 
     private Task<Rpom.Domain.Common.Result<AcquireTableLock.Response>> Acquire(
         int staffId,
