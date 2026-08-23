@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Common;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
@@ -39,7 +40,7 @@ public static class CreateReservation
         {
             RuleFor(x => x.CounterId).GreaterThan(0);
             RuleFor(x => x.CustomerName).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.CustomerPhone).NotEmpty().MaximumLength(20);
+            RuleFor(x => x.CustomerPhone).NotEmpty().MaximumLength(20).PhoneFormat();
             RuleFor(x => x.GuestCount).GreaterThan((short)0);
             RuleFor(x => x.TableIds).NotEmpty();
         }
