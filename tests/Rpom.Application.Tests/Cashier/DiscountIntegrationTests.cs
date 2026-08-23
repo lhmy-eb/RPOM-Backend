@@ -210,7 +210,7 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
     private async Task AcquireLock()
     {
         await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
-                TicketTableTestDoubles.QuickServiceMode())
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
     }
 

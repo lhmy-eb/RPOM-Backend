@@ -36,7 +36,8 @@ public static class AcquireTableLock
         IDateTimeProvider clock,
         IVersionService versionService,
         IConfigValueService config,
-        ITicketTableModeService modeService) : ICommandHandler<Command, Response>
+        ITicketTableModeService modeService,
+        ITableOperationGuard operationGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -70,50 +71,19 @@ public static class AcquireTableLock
             DateTime cutoff = now.AddSeconds(-ttl);
             int staffId = currentStaff.StaffAccountId;
 
-            var staff = await db.StaffAccounts
-                .Where(s => s.Id == staffId)
-                .Select(s => new { s.FullName })
-                .FirstAsync(ct);
-
-            TableLock? lockRow = await db.TableLocks.FirstOrDefaultAsync(
+            TableLock? previousLock = await db.TableLocks.AsNoTracking().FirstOrDefaultAsync(
                 l => l.TableId == canonicalTableId, ct);
-
-            bool newAcquisition;
-            if (lockRow is null)
+            Result held = await operationGuard.EnsureHeldAsync(canonicalTableId, staffId, ct);
+            if (held.IsFailure)
             {
-                lockRow = new TableLock
-                {
-                    TableId = canonicalTableId,
-                    StaffAccountId = staffId,
-                    StaffName = staff.FullName,
-                    AcquiredAt = now,
-                    LastHeartbeatAt = now
-                };
-                db.TableLocks.Add(lockRow);
-                newAcquisition = true;
-            }
-            else if (lockRow.StaffAccountId == staffId)
-            {
-                // Mine — pure heartbeat.
-                lockRow.LastHeartbeatAt = now;
-                lockRow.StaffName = staff.FullName;
-                newAcquisition = false;
-            }
-            else if (lockRow.LastHeartbeatAt < cutoff)
-            {
-                // Held by someone else but stale — take over.
-                lockRow.StaffAccountId = staffId;
-                lockRow.StaffName = staff.FullName;
-                lockRow.AcquiredAt = now;
-                lockRow.LastHeartbeatAt = now;
-                newAcquisition = true;
-            }
-            else
-            {
-                return Result.Failure<Response>(TableLockErrors.HeldByOther(lockRow.StaffName));
+                return Result.Failure<Response>(held.Error);
             }
 
-            await db.SaveChangesAsync(ct);
+            TableLock lockRow = await db.TableLocks.AsNoTracking()
+                .SingleAsync(row => row.TableId == canonicalTableId, ct);
+            bool newAcquisition = previousLock is null
+                                  || (previousLock.StaffAccountId != staffId
+                                      && previousLock.LastHeartbeatAt < cutoff);
             if (newAcquisition)
             {
                 await versionService.BumpAsync(VersionScopes.FloorPlan,

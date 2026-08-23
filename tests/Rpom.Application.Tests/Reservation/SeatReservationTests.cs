@@ -470,7 +470,8 @@ public sealed class SeatReservationTests : IAsyncLifetime
 
     private async Task Lock(int tableId) =>
         await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
-                TicketTableTestDoubles.QuickServiceMode())
+                TicketTableTestDoubles.QuickServiceMode(),
+                new TableOperationGuard(_ctx, Clock(), Config()))
             .Handle(new AcquireTableLock.Command(tableId), CancellationToken.None);
 
     private async Task<long> CreateBooking(DateTime target, int[] tableIds) =>

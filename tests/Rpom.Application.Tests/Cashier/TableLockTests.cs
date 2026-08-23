@@ -9,6 +9,7 @@ using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Cashier.AcquireTableLock;
 using Rpom.Application.Cashier.ReleaseTableLock;
 using Rpom.Domain.Access;
+using Rpom.Domain.Common;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Sales;
@@ -25,6 +26,7 @@ public sealed class TableLockTests : IAsyncLifetime
     private readonly PostgreSqlContainer _db =
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
     private ApplicationDbContext _ctx = null!;
+    private DbContextOptions<ApplicationDbContext> _options = null!;
     private int _staffA;
     private int _staffB;
     private int _tableId;
@@ -33,13 +35,13 @@ public sealed class TableLockTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _db.StartAsync();
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+        _options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseNpgsql(
                 _db.GetConnectionString(),
                 o => o.MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default).UseVector())
             .UseSnakeCaseNamingConvention()
             .Options;
-        _ctx = new ApplicationDbContext(options);
+        _ctx = new ApplicationDbContext(_options);
         await _ctx.Database.MigrateAsync();
         await SeedAsync();
     }
@@ -177,6 +179,23 @@ public sealed class TableLockTests : IAsyncLifetime
         row.StaffAccountId.Should().Be(_staffA);
     }
 
+    [Fact]
+    public async Task Guard_TwoContextsContendingForMissingRow_ReturnsDomainConflict()
+    {
+        await using var contextA = new ApplicationDbContext(_options);
+        await using var contextB = new ApplicationDbContext(_options);
+        var guardA = new TableOperationGuard(contextA, Clock(), Config());
+        var guardB = new TableOperationGuard(contextB, Clock(), Config());
+
+        Result[] results = await Task.WhenAll(
+            guardA.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None),
+            guardB.EnsureHeldAsync(_tableId, _staffB, CancellationToken.None));
+
+        results.Count(result => result.IsSuccess).Should().Be(1);
+        results.Single(result => result.IsFailure).Error.Code.Should().Be("TableLock.HeldByOther");
+        (await _ctx.TableLocks.CountAsync(row => row.TableId == _tableId)).Should().Be(1);
+    }
+
     /// <summary>Left expired by someone else counts as abandoned — take it.</summary>
     [Fact]
     public async Task Guard_TakesOverAnotherStaffsStaleLock()
@@ -277,7 +296,8 @@ public sealed class TableLockTests : IAsyncLifetime
         int? configuredTtlSeconds = null)
         => new AcquireTableLock.Handler(
                 _ctx, Staff(staffId), Clock(),
-                version ?? Substitute.For<IVersionService>(), Config(configuredTtlSeconds), ModeService(mode))
+                version ?? Substitute.For<IVersionService>(), Config(configuredTtlSeconds), ModeService(mode),
+                new TableOperationGuard(_ctx, Clock(), Config(configuredTtlSeconds)))
             .Handle(new AcquireTableLock.Command(tableId ?? _tableId), CancellationToken.None);
 
     private static ITicketTableModeService ModeService(TicketTableMode mode)

@@ -157,7 +157,7 @@ public sealed class SplitTicketPreviewTests : IAsyncLifetime
     private async Task<long> OpenWithItems(int tableId, decimal qty, bool markDone = true)
     {
         await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
-                TicketTableTestDoubles.QuickServiceMode())
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(tableId), CancellationToken.None);
         var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
                 TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())

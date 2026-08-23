@@ -654,7 +654,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
     private async Task AcquireLock()
     {
         var r = await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
-                TicketTableTestDoubles.QuickServiceMode())
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
         r.IsSuccess.Should().BeTrue();
     }
