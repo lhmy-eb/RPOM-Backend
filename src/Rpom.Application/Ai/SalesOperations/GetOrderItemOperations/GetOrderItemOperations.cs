@@ -111,33 +111,60 @@ public static class GetOrderItemOperations
         {
             Result<ValidatedFilters> validation = Validate(query);
             if (validation.IsFailure)
+            {
                 return Result.Failure<Response>(validation.Error);
+            }
 
             DateTime now = DateTime.UtcNow;
             DateTime from = query.Filter.ResolveFrom(now);
             DateTime to = query.Filter.ResolveTo(now);
             if (from > to)
+            {
                 return InvalidArguments("fromDate must be on or before toDate");
+            }
 
             IQueryable<OrderItem> orderItems = db.OrderItems.AsNoTracking()
                 .Where(orderItem => orderItem.SentAt >= from && orderItem.SentAt <= to);
 
             if (query.Filter.CounterId.HasValue)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.Ticket.CounterId == query.Filter.CounterId.Value);
+            }
+
             if (query.Filter.AreaId.HasValue)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.Ticket.AreaId == query.Filter.AreaId.Value);
+            }
+
             if (query.TicketId.HasValue)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.TicketId == query.TicketId.Value);
+            }
+
             if (query.ItemId.HasValue)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.ItemId == query.ItemId.Value);
+            }
+
             if (query.StaffAccountId.HasValue)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.Order.CreatedByStaffId == query.StaffAccountId.Value);
+            }
+
             if (query.KitchenStationId.HasValue)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.KitchenStationId == query.KitchenStationId.Value);
+            }
+
             if (validation.Value.TicketStatus is not null)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.Ticket.Status == validation.Value.TicketStatus);
+            }
+
             if (validation.Value.OrderItemStatus is not null)
+            {
                 orderItems = orderItems.Where(orderItem => orderItem.Status == validation.Value.OrderItemStatus);
+            }
 
             List<Projection> all = await orderItems
                 .Select(orderItem => new Projection(
@@ -220,14 +247,21 @@ public static class GetOrderItemOperations
         private static Result<ValidatedFilters> Validate(Query query)
         {
             if (query.Limit is < 1 or > 200)
+            {
                 return Result.Failure<ValidatedFilters>(new Error(InvalidArgumentsCode, "limit must be between 1 and 200", ErrorType.Validation));
+            }
 
             Result<string?> ticketStatus = NormalizeTicketStatus(query.TicketStatus);
             if (ticketStatus.IsFailure)
+            {
                 return Result.Failure<ValidatedFilters>(ticketStatus.Error);
+            }
+
             Result<string?> orderItemStatus = NormalizeOrderItemStatus(query.OrderItemStatus);
             if (orderItemStatus.IsFailure)
+            {
                 return Result.Failure<ValidatedFilters>(orderItemStatus.Error);
+            }
 
             return Result.Success(new ValidatedFilters(ticketStatus.Value, orderItemStatus.Value));
         }
@@ -235,7 +269,9 @@ public static class GetOrderItemOperations
         private static Result<string?> NormalizeTicketStatus(string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
+            {
                 return Result.Success<string?>(null);
+            }
 
             string status = value.Trim().ToUpperInvariant();
             return status is TicketStatus.Open or TicketStatus.Closed or TicketStatus.Cancelled
@@ -246,7 +282,9 @@ public static class GetOrderItemOperations
         private static Result<string?> NormalizeOrderItemStatus(string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
+            {
                 return Result.Success<string?>(null);
+            }
 
             string status = value.Trim().ToUpperInvariant();
             return status is OrderItemStatus.Pending or OrderItemStatus.Processing or OrderItemStatus.Ready or OrderItemStatus.Done or OrderItemStatus.Cancelled
@@ -338,7 +376,9 @@ public static class GetOrderItemOperations
         private static IReadOnlyList<T> Cap<T>(List<T> values, Func<IEnumerable<T>, T> otherFactory)
         {
             if (values.Count <= 20)
+            {
                 return values;
+            }
 
             List<T> top = values.Take(20).ToList();
             top.Add(otherFactory(values.Skip(20)));

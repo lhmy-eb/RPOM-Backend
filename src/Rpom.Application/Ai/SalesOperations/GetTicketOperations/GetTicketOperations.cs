@@ -97,13 +97,17 @@ public static class GetTicketOperations
         {
             Result<string?> validation = Validate(query);
             if (validation.IsFailure)
+            {
                 return Result.Failure<Response>(validation.Error);
+            }
 
             DateTime now = DateTime.UtcNow;
             DateTime from = query.Filter.ResolveFrom(now);
             DateTime to = query.Filter.ResolveTo(now);
             if (from > to)
+            {
                 return InvalidArguments("fromDate must be on or before toDate");
+            }
 
             string? status = validation.Value;
             IQueryable<Ticket> tickets = db.Tickets.AsNoTracking()
@@ -113,15 +117,29 @@ public static class GetTicketOperations
                     (ticket.Status != TicketStatus.Closed && ticket.Status != TicketStatus.Cancelled && ticket.OpenedAt >= from && ticket.OpenedAt <= to));
 
             if (query.Filter.CounterId.HasValue)
+            {
                 tickets = tickets.Where(ticket => ticket.CounterId == query.Filter.CounterId.Value);
+            }
+
             if (query.Filter.AreaId.HasValue)
+            {
                 tickets = tickets.Where(ticket => ticket.AreaId == query.Filter.AreaId.Value);
+            }
+
             if (query.TicketId.HasValue)
+            {
                 tickets = tickets.Where(ticket => ticket.Id == query.TicketId.Value);
+            }
+
             if (query.TableId.HasValue)
+            {
                 tickets = tickets.Where(ticket => ticket.TableId == query.TableId.Value);
+            }
+
             if (status is not null)
+            {
                 tickets = tickets.Where(ticket => ticket.Status == status);
+            }
 
             List<Projection> all = await tickets
                 .Select(ticket => new Projection(
@@ -214,14 +232,20 @@ public static class GetTicketOperations
         private static Result<string?> Validate(Query query)
         {
             if (query.Limit is < 1 or > 200)
+            {
                 return Result.Failure<string?>(new Error(InvalidArgumentsCode, "limit must be between 1 and 200", ErrorType.Validation));
+            }
 
             if (string.IsNullOrWhiteSpace(query.Status))
+            {
                 return Result.Success<string?>(null);
+            }
 
             string status = query.Status.Trim().ToUpperInvariant();
             if (status is not (TicketStatus.Open or TicketStatus.Closed or TicketStatus.Cancelled))
+            {
                 return Result.Failure<string?>(new Error(InvalidArgumentsCode, "status must be OPEN, CLOSED, or CANCELLED", ErrorType.Validation));
+            }
 
             return Result.Success<string?>(status);
         }

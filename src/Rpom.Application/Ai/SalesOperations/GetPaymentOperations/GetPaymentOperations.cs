@@ -94,29 +94,51 @@ public static class GetPaymentOperations
         {
             Result<ValidatedFilters> validation = Validate(query);
             if (validation.IsFailure)
+            {
                 return Result.Failure<Response>(validation.Error);
+            }
 
             DateTime now = DateTime.UtcNow;
             DateTime from = query.Filter.ResolveFrom(now);
             DateTime to = query.Filter.ResolveTo(now);
             if (from > to)
+            {
                 return InvalidArguments("fromDate must be on or before toDate");
+            }
 
             IQueryable<TicketPaymentDetail> payments = db.TicketPaymentDetails.AsNoTracking()
                 .Where(payment => (payment.ProcessedAt ?? payment.CreatedAt) >= from && (payment.ProcessedAt ?? payment.CreatedAt) <= to);
 
             if (query.Filter.CounterId.HasValue)
+            {
                 payments = payments.Where(payment => payment.Ticket.CounterId == query.Filter.CounterId.Value);
+            }
+
             if (query.Filter.AreaId.HasValue)
+            {
                 payments = payments.Where(payment => payment.Ticket.AreaId == query.Filter.AreaId.Value);
+            }
+
             if (query.TicketId.HasValue)
+            {
                 payments = payments.Where(payment => payment.TicketId == query.TicketId.Value);
+            }
+
             if (query.ProcessingStaffAccountId.HasValue)
+            {
                 payments = payments.Where(payment => payment.ProcessedByStaffId == query.ProcessingStaffAccountId.Value);
+            }
+
             if (query.PaymentMethodId.HasValue)
+            {
                 payments = payments.Where(payment => payment.PaymentMethodId == query.PaymentMethodId.Value);
+            }
+
             if (validation.Value.Status is not null)
+            {
                 payments = payments.Where(payment => payment.Status == validation.Value.Status);
+            }
+
             if (validation.Value.PendingExpiration == PendingExpiration.Expired)
             {
                 // A QR attempt is expired only while it remains pending and its TTL has passed;
@@ -200,24 +222,46 @@ public static class GetPaymentOperations
         private static Result<ValidatedFilters> Validate(Query query)
         {
             if (query.Limit is < 1 or > 200)
+            {
                 return Failure<ValidatedFilters>("limit must be between 1 and 200");
+            }
+
             if (query.Filter.CounterId is <= 0)
+            {
                 return Failure<ValidatedFilters>("counterId must be greater than 0");
+            }
+
             if (query.Filter.AreaId is <= 0)
+            {
                 return Failure<ValidatedFilters>("areaId must be greater than 0");
+            }
+
             if (query.TicketId is <= 0)
+            {
                 return Failure<ValidatedFilters>("ticketId must be greater than 0");
+            }
+
             if (query.ProcessingStaffAccountId is <= 0)
+            {
                 return Failure<ValidatedFilters>("processingStaffAccountId must be greater than 0");
+            }
+
             if (query.PaymentMethodId is <= 0)
+            {
                 return Failure<ValidatedFilters>("paymentMethodId must be greater than 0");
+            }
 
             Result<string?> status = NormalizeStatus(query.Status);
             if (status.IsFailure)
+            {
                 return Result.Failure<ValidatedFilters>(status.Error);
+            }
+
             Result<string?> pendingExpiration = NormalizePendingExpiration(query.PendingExpiration);
             if (pendingExpiration.IsFailure)
+            {
                 return Result.Failure<ValidatedFilters>(pendingExpiration.Error);
+            }
 
             return Result.Success(new ValidatedFilters(status.Value, pendingExpiration.Value));
         }
@@ -225,7 +269,9 @@ public static class GetPaymentOperations
         private static Result<string?> NormalizeStatus(string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
+            {
                 return Result.Success<string?>(null);
+            }
 
             string status = value.Trim().ToUpperInvariant();
             return status is TicketPaymentStatus.Pending or TicketPaymentStatus.Success or TicketPaymentStatus.Cancelled or TicketPaymentStatus.Deleted
@@ -236,7 +282,9 @@ public static class GetPaymentOperations
         private static Result<string?> NormalizePendingExpiration(string? value)
         {
             if (string.IsNullOrWhiteSpace(value))
+            {
                 return Result.Success<string?>(null);
+            }
 
             string pendingExpiration = value.Trim().ToUpperInvariant();
             return pendingExpiration is PendingExpiration.Expired or PendingExpiration.Active

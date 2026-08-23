@@ -25,11 +25,15 @@ internal static class AssistantToolPayload
         int? requestedLimit = null)
     {
         if (totalCount < 0)
+        {
             return InvalidArguments("validation.invalid_total_count", "totalCount must not be negative");
+        }
 
         int limit = requestedLimit ?? DefaultRowLimit;
         if (limit is < 1 or > MaximumRowLimit)
+        {
             return InvalidArguments("validation.invalid_range", "limit must be between 1 and 200");
+        }
 
         JsonElement summaryElement = ToElement(summary);
         JsonElement breakdownsElement = ToElement(breakdowns);
@@ -49,10 +53,14 @@ internal static class AssistantToolPayload
             string json = JsonSerializer.Serialize(new SuccessEnvelope(resultId, data), JsonOptions);
 
             if (Encoding.UTF8.GetByteCount(json) <= MaximumPayloadBytes)
+            {
                 return new AssistantToolPayloadResult(json, data, null);
+            }
 
             if (returnedCount == 0)
+            {
                 return PayloadTooLarge();
+            }
 
             returnedCount--;
         }

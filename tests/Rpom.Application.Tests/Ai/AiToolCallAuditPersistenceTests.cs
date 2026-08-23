@@ -2,7 +2,6 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Pgvector.EntityFrameworkCore;
 using Rpom.Domain.Ai;
 using Rpom.Infrastructure.Database;
 using Testcontainers.PostgreSql;

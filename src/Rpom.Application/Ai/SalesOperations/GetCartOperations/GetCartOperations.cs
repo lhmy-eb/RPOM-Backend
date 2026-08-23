@@ -96,13 +96,17 @@ public static class GetCartOperations
         {
             Result validation = Validate(query);
             if (validation.IsFailure)
+            {
                 return Result.Failure<Response>(validation.Error);
+            }
 
             DateTime now = DateTime.UtcNow;
             DateTime from = query.Filter.ResolveFrom(now);
             DateTime to = query.Filter.ResolveTo(now);
             if (from > to)
+            {
                 return InvalidArguments("fromDate must be on or before toDate");
+            }
 
             IQueryable<CartItem> cartItems = db.CartItems.AsNoTracking()
                 .Where(cartItem =>
@@ -111,17 +115,34 @@ public static class GetCartOperations
                     cartItem.UpdatedAt <= to);
 
             if (query.Filter.CounterId.HasValue)
+            {
                 cartItems = cartItems.Where(cartItem => cartItem.Order.Ticket.CounterId == query.Filter.CounterId.Value);
+            }
+
             if (query.Filter.AreaId.HasValue)
+            {
                 cartItems = cartItems.Where(cartItem => cartItem.Order.Ticket.AreaId == query.Filter.AreaId.Value);
+            }
+
             if (query.TicketId.HasValue)
+            {
                 cartItems = cartItems.Where(cartItem => cartItem.Order.TicketId == query.TicketId.Value);
+            }
+
             if (query.ItemId.HasValue)
+            {
                 cartItems = cartItems.Where(cartItem => cartItem.ItemId == query.ItemId.Value);
+            }
+
             if (query.StaffAccountId.HasValue)
+            {
                 cartItems = cartItems.Where(cartItem => cartItem.Order.CreatedByStaffId == query.StaffAccountId.Value);
+            }
+
             if (query.DraftOrderNumber.HasValue)
+            {
                 cartItems = cartItems.Where(cartItem => cartItem.Order.OrderNumber == query.DraftOrderNumber.Value);
+            }
 
             List<Projection> all = await cartItems
                 .Select(cartItem => new Projection(
@@ -199,7 +220,9 @@ public static class GetCartOperations
         private static Result Validate(Query query)
         {
             if (query.Limit is < 1 or > 200)
+            {
                 return Result.Failure(new Error(InvalidArgumentsCode, "limit must be between 1 and 200", ErrorType.Validation));
+            }
 
             return Result.Success();
         }
@@ -258,7 +281,9 @@ public static class GetCartOperations
                 .ToList();
 
             if (items.Count <= 20)
+            {
                 return items;
+            }
 
             List<ItemBreakdown> top = items.Take(20).ToList();
             IEnumerable<ItemBreakdown> other = items.Skip(20);
@@ -288,7 +313,9 @@ public static class GetCartOperations
                 .ToList();
 
             if (staff.Count <= 20)
+            {
                 return staff;
+            }
 
             List<StaffBreakdown> top = staff.Take(20).ToList();
             IEnumerable<StaffBreakdown> other = staff.Skip(20);

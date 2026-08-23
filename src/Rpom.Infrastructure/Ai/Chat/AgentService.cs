@@ -31,7 +31,9 @@ internal sealed class AgentService(
 
         // Auto-title from the first user message of the session (once, not on every turn).
         if (convo.Title is null)
+        {
             convo.Title = userMessage.Length <= 60 ? userMessage : userMessage[..60] + "…";
+        }
 
         // System prompt carries today's date so the model resolves relative dates itself.
         var messages = new List<Msg>
@@ -51,11 +53,13 @@ internal sealed class AgentService(
                 .Select(m => new { m.Role, m.Content })
                 .ToListAsync(ct);
             foreach (var h in history.TakeLast(20))
+            {
                 messages.Add(new Msg
                 {
                     Role = h.Role == AiMessageRole.User ? "user" : "assistant",
                     Content = h.Content,
                 });
+            }
         }
 
         messages.Add(new Msg { Role = "user", Content = userMessage });
@@ -70,9 +74,12 @@ internal sealed class AgentService(
         {
             ChatCompletion? completion = await client.CompleteAsync(messages, AssistantTools.Defs, ct);
             if (completion is null)
+            {
                 return new AgentTurnResult(convo.Id,
                     "Xin lỗi, trợ lý AI hiện chưa phản hồi được (chưa cấu hình hoặc yêu cầu bị từ chối). Vui lòng thử lại hoặc diễn đạt câu hỏi khác.",
                     visualizations);
+            }
+
             totalTokens += completion.TotalTokens;
 
             var calls = completion.Message.ToolCalls;
@@ -178,7 +185,10 @@ internal sealed class AgentService(
     {
         var list = new List<AiVisualization>();
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("visualizations", out var vizArr)
-            || vizArr.ValueKind != JsonValueKind.Array) return list;
+            || vizArr.ValueKind != JsonValueKind.Array)
+        {
+            return list;
+        }
 
         foreach (var v in vizArr.EnumerateArray())
         {
@@ -221,9 +231,16 @@ internal sealed class AgentService(
     private static IReadOnlyList<Dictionary<string, object?>>? ResolveDataRef(
         string? dataRef, IReadOnlyDictionary<string, JsonElement> toolResults)
     {
-        if (string.IsNullOrWhiteSpace(dataRef)) return null;
+        if (string.IsNullOrWhiteSpace(dataRef))
+        {
+            return null;
+        }
+
         string[] parts = dataRef.Split('.');
-        if (!toolResults.TryGetValue(parts[0], out JsonElement node)) return null;
+        if (!toolResults.TryGetValue(parts[0], out JsonElement node))
+        {
+            return null;
+        }
 
         JsonElement root = node;
         JsonElement truncatedElement = default;
@@ -235,27 +252,40 @@ internal sealed class AgentService(
         // An operational envelope must name a concrete array; never let the legacy fallback
         // silently descend into its only top-level array (usually bounded rows).
         if (isOperationalEnvelope && parts.Length == 1)
+        {
             return null;
+        }
 
         foreach (string seg in parts.Skip(1))
         {
             if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty(seg, out var child))
+            {
                 node = child;
+            }
             else if (!isOperationalEnvelope && seg == "data")
+            {
                 continue; // envelope wrapper the model hallucinated; ignore
+            }
             else
+            {
                 return null;
+            }
         }
 
         if (isOperationalEnvelope)
         {
             if (targetsRows && truncatedElement.ValueKind == JsonValueKind.True)
+            {
                 return null;
+            }
             // Explicit full paths may end only in a top-level array. A breakdown container
             // remains ambiguous even when it currently has a single array property.
             if (node.ValueKind != JsonValueKind.Array
                 || node.EnumerateArray().Any(element => element.ValueKind == JsonValueKind.Array))
+            {
                 return null;
+            }
+
             return RowsFrom(node);
         }
 
@@ -263,9 +293,16 @@ internal sealed class AgentService(
         if (node.ValueKind == JsonValueKind.Object)
         {
             var arrays = node.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array).ToList();
-            if (arrays.Count == 1) node = arrays[0].Value;
+            if (arrays.Count == 1)
+            {
+                node = arrays[0].Value;
+            }
         }
-        if (node.ValueKind != JsonValueKind.Array) return null;
+        if (node.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
         return RowsFrom(node);
     }
 
@@ -275,7 +312,10 @@ internal sealed class AgentService(
         if (id is long existing)
         {
             var convo = await db.AiConversations.FindAsync([existing], ct);
-            if (convo is not null) return convo; // do not overwrite an existing conversation's owner
+            if (convo is not null)
+            {
+                return convo; // do not overwrite an existing conversation's owner
+            }
         }
         var created = new AiConversation
         {

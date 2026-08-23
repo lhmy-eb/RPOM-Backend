@@ -45,11 +45,20 @@ public static class TopOrderStaffByItemReport
                 x.Order.CreatedByStaffId != null);
 
             if (query.Filter.CounterId.HasValue)
+            {
                 lines = lines.Where(x => x.Ticket.CounterId == query.Filter.CounterId.Value);
+            }
+
             if (query.Filter.AreaId.HasValue)
+            {
                 lines = lines.Where(x => x.Ticket.AreaId == query.Filter.AreaId.Value);
+            }
+
             if (query.ItemId.HasValue)
+            {
                 lines = lines.Where(x => x.ItemId == query.ItemId.Value);
+            }
+
             if (!string.IsNullOrWhiteSpace(query.Search))
             {
                 var search = query.Search.Trim().ToLower();

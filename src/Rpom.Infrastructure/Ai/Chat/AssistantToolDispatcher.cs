@@ -72,12 +72,17 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         }
 
         if (!TryParseObject(argsJson, out JsonElement args, out AssistantToolPayloadResult? parseError))
+        {
             return FromPayload(parseError!, AiToolCallStatus.Error, parseError!.Error!.Message, rid);
+        }
 
         if (name == "getSalesByPeriod")
         {
             if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchSimpleAsync(
                 () => sender.Send(new RevenueReport.Query(filter, "day"), ct),
                 value => new
@@ -94,7 +99,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
             if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error)
                 || !TryInt(args, "topN", 10, 1, AssistantToolPayload.MaximumRowLimit, out int topN, out error)
                 || !TryEnum(args, "by", "revenue", ["revenue", "quantity", "qty"], out string? by, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchSimpleAsync(
                 () => sender.Send(new TopSellerReport.Query(filter, topN, by!), ct),
                 value => new { items = value.Select(item => new { rank = item.Rank, itemName = item.ItemName, quantity = item.TotalQuantity, revenue = item.TotalRevenue, pct = item.PercentageOfTotal }) },
@@ -104,7 +112,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         if (name == "analyzeItemPerformance")
         {
             if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchSimpleAsync(
                 () => sender.Send(new ItemReport.Query(filter), ct),
                 value => new { items = value.Select(item => new { itemName = item.ItemName, uom = item.UomCode, quantity = item.TotalQuantity, revenue = item.TotalRevenue, discount = item.TotalDiscount, bills = item.BillCount }) },
@@ -115,14 +126,22 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         {
             if (!TryDateRange(args, "fromA", "toA", out DateTime? fromA, out DateTime? toA, out AssistantToolPayloadResult? error)
                 || !TryDateRange(args, "fromB", "toB", out DateTime? fromB, out DateTime? toB, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
 
             Result<RevenueReport.Response> first = await sender.Send(new RevenueReport.Query(new ReportFilter(fromA, toA, null, null, null, null), "day"), ct);
             if (first.IsFailure)
+            {
                 return QueryFailure(first.Error, rid);
+            }
+
             Result<RevenueReport.Response> second = await sender.Send(new RevenueReport.Query(new ReportFilter(fromB, toB, null, null, null, null), "day"), ct);
             if (second.IsFailure)
+            {
                 return QueryFailure(second.Error, rid);
+            }
+
             decimal changePct = second.Value.TotalRevenue > 0m
                 ? (first.Value.TotalRevenue - second.Value.TotalRevenue) / second.Value.TotalRevenue * 100m
                 : 0m;
@@ -138,7 +157,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         {
             if (!TryString(args, "search", out string? search, out AssistantToolPayloadResult? error)
                 || !TryBool(args, "lowOnly", out bool? lowOnly, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchSimpleAsync(
                 () => sender.Send(new GetStockDashboard.Query(search, lowOnly), ct),
                 value => new { items = value.Select(item => new { itemName = item.ItemName, uom = item.BaseUomCode, currentQty = item.CurrentQty, reserved = item.ReservedQty, threshold = item.LowStockThreshold }) },
@@ -149,7 +171,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         {
             if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error)
                 || !TryNullableInt(args, "itemId", out int? itemId, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchSimpleAsync(
                 () => sender.Send(new IngredientConsumption.Query(filter, itemId), ct),
                 value => new { items = value.Select(item => new { ingredient = item.IngredientName, uom = item.BaseUomCode, consumed = item.TotalConsumedQty, currentStock = item.CurrentStock, percentUsed = item.PercentUsed }) },
@@ -159,7 +184,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         if (name == "getCashVariance")
         {
             if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchSimpleAsync(
                 () => sender.Send(new ShiftReport.Query(filter), ct),
                 value => new { sessions = value.Select(item => new { counter = item.CounterName, shift = item.ShiftName, staff = item.ClosedByStaffName, openingCash = item.OpeningCash, expected = item.ExpectedClosingCash, actual = item.ActualClosingCash, variance = item.Variance, revenue = item.TotalRevenue }) },
@@ -171,7 +199,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
             if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error)
                 || !TryNullableInt(args, "itemId", out int? itemId, out error)
                 || !TryString(args, "search", out string? search, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchTopOrderStaffByItemAsync(
                 () => sender.Send(new TopOrderStaffByItemReport.Query(filter, itemId, search), ct),
                 toolResults,
@@ -186,7 +217,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
                 || !TryEnum(args, "status", null, ["OPEN", "CLOSED", "CANCELLED"], out string? status, out error,
                     "status must be OPEN, CLOSED, or CANCELLED")
                 || !TryInt(args, "limit", AssistantToolPayload.DefaultRowLimit, 1, AssistantToolPayload.MaximumRowLimit, out int limit, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchOperationAsync(
                 () => sender.Send(new GetTicketOperations.Query(filter, ticketId, tableId, status, limit), ct),
                 value => AssistantToolPayload.Create($"r{rid + 1}", value.Summary, value.Breakdowns, value.Rows, value.TotalCount, limit),
@@ -201,7 +235,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
                 || !TryNullableInt(args, "staffAccountId", out int? staffId, out error)
                 || !TryNullableShort(args, "draftOrderNumber", out short? draftOrderNumber, out error)
                 || !TryInt(args, "limit", AssistantToolPayload.DefaultRowLimit, 1, AssistantToolPayload.MaximumRowLimit, out int limit, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchOperationAsync(
                 () => sender.Send(new GetCartOperations.Query(filter, ticketId, itemId, staffId, draftOrderNumber, limit), ct),
                 value => AssistantToolPayload.Create($"r{rid + 1}", value.Summary, value.Breakdowns, value.Rows, value.TotalCount, limit),
@@ -220,7 +257,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
                 || !TryEnum(args, "orderItemStatus", null, ["PENDING", "PROCESSING", "READY", "DONE", "CANCELLED"], out string? orderItemStatus, out error,
                     "orderItemStatus must be PENDING, PROCESSING, READY, DONE, or CANCELLED")
                 || !TryInt(args, "limit", AssistantToolPayload.DefaultRowLimit, 1, AssistantToolPayload.MaximumRowLimit, out int limit, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchOperationAsync(
                 () => sender.Send(new GetOrderItemOperations.Query(filter, ticketId, itemId, staffId, kitchenStationId, ticketStatus, orderItemStatus, limit), ct),
                 value => AssistantToolPayload.Create($"r{rid + 1}", value.Summary, value.Breakdowns, value.Rows, value.TotalCount, limit),
@@ -238,7 +278,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
                 || !TryEnum(args, "pendingExpiration", null, ["EXPIRED", "ACTIVE"], out string? pendingExpiration, out error,
                     "pendingExpiration must be EXPIRED or ACTIVE")
                 || !TryInt(args, "limit", AssistantToolPayload.DefaultRowLimit, 1, AssistantToolPayload.MaximumRowLimit, out int limit, out error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             return await DispatchOperationAsync(
                 () => sender.Send(new GetPaymentOperations.Query(filter, ticketId, staffId, paymentMethodId, status, pendingExpiration, limit), ct),
                 value => AssistantToolPayload.Create($"r{rid + 1}", value.Summary, value.Breakdowns, value.Rows, value.TotalCount, limit),
@@ -248,10 +291,16 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         if (name == "explainConcept")
         {
             if (!TryString(args, "query", out string? query, out AssistantToolPayloadResult? error))
+            {
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
+            }
+
             float[]? vector = string.IsNullOrWhiteSpace(query) ? null : await embedding.EmbedAsync(query, ct);
             if (vector is null)
+            {
                 return new AssistantToolExecution("""{"matches":[],"note":"Tri thức nhà hàng chưa được cấu hình hoặc câu hỏi rỗng."}""", AiToolCallStatus.Success, null, rid);
+            }
+
             IReadOnlyList<(string SourceRef, string ChunkText)> matches = await AgentService.RetrieveKnowledgeAsync(db, vector, 4, ct);
             return NonDataSuccess(new { matches = matches.Select(match => new { source = match.SourceRef, content = match.ChunkText }) }, rid);
         }
@@ -271,7 +320,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
     {
         Result<T> result = await send();
         if (result.IsFailure)
+        {
             return QueryFailure(result.Error, rid);
+        }
+
         return Success(buildPayload(result.Value), toolResults, rid);
     }
 
@@ -283,11 +335,15 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
     {
         Result<T> result = await send();
         if (result.IsFailure)
+        {
             return QueryFailure(result.Error, rid);
+        }
 
         AssistantToolPayloadResult payload = buildPayload(result.Value);
         if (payload.Error is not null)
+        {
             return FromPayload(payload, AiToolCallStatus.Error, payload.Error.Message, rid);
+        }
 
         int nextRid = rid + 1;
         toolResults[$"r{nextRid}"] = JsonDocument.Parse(payload.Json).RootElement.GetProperty("data").Clone();
@@ -301,7 +357,9 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
     {
         Result<IReadOnlyList<TopOrderStaffByItemReport.Response>> result = await send();
         if (result.IsFailure)
+        {
             return QueryFailure(result.Error, rid);
+        }
 
         IReadOnlyList<TopOrderStaffByItemReport.Response> items = result.Value;
         var topItems = items.Take(10).ToList();
@@ -372,7 +430,9 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         AssistantToolPayloadResult payload = AssistantToolPayload.Create(
             $"r{rid + 1}", summary, breakdowns, items, items.Count, AssistantToolPayload.DefaultRowLimit);
         if (payload.Error is not null)
+        {
             return FromPayload(payload, AiToolCallStatus.Error, payload.Error.Message, rid);
+        }
 
         int nextRid = rid + 1;
         toolResults[$"r{nextRid}"] = JsonDocument.Parse(payload.Json).RootElement.GetProperty("data").Clone();
@@ -408,7 +468,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
     {
         string json = JsonSerializer.Serialize(payload, JsonOptions);
         if (Encoding.UTF8.GetByteCount(json) <= AssistantToolPayload.MaximumPayloadBytes)
+        {
             return new AssistantToolExecution(json, AiToolCallStatus.Success, null, rid);
+        }
+
         AssistantToolPayloadResult error = AssistantToolPayload.PayloadTooLarge();
         return FromPayload(error, AiToolCallStatus.Error, error.Error!.Message, rid);
     }
@@ -474,9 +537,15 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         from = null;
         to = null;
         if (!TryDate(args, fromName, out from, out error))
+        {
             return false;
+        }
+
         if (!TryDate(args, toName, out to, out error))
+        {
             return false;
+        }
+
         if (from.HasValue && to.HasValue && from > to)
         {
             error = Invalid("validation.invalid_range", $"{fromName} must be on or before {toName}");
@@ -490,7 +559,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = null;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (element.ValueKind != JsonValueKind.String || !DateTime.TryParseExact(
                 element.GetString(), ["yyyy-MM-dd", "O"], CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime date))
@@ -507,7 +579,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = null;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (element.ValueKind != JsonValueKind.String)
         {
             error = Invalid("validation.invalid_arguments", $"{property} must be a string");
@@ -522,7 +597,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = null;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (element.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
             error = Invalid("validation.invalid_arguments", $"{property} must be a boolean");
@@ -538,7 +616,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = fallback;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (!element.TryGetInt32(out value) || value < minimum || value > maximum)
         {
             error = Invalid("validation.invalid_range", $"{property} must be between {minimum} and {maximum}");
@@ -552,7 +633,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = null;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (!element.TryGetInt32(out int parsed) || parsed <= 0)
         {
             error = Invalid("validation.invalid_arguments", $"{property} must be greater than 0");
@@ -567,7 +651,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = null;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (!element.TryGetInt64(out long parsed) || parsed <= 0)
         {
             error = Invalid("validation.invalid_arguments", $"{property} must be greater than 0");
@@ -582,7 +669,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = null;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (!element.TryGetInt16(out short parsed) || parsed <= 0)
         {
             error = Invalid("validation.invalid_arguments", $"{property} must be greater than 0");
@@ -598,7 +688,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         value = fallback;
         error = null;
         if (!args.TryGetProperty(property, out JsonElement element) || element.ValueKind == JsonValueKind.Null)
+        {
             return true;
+        }
+
         if (element.ValueKind != JsonValueKind.String)
         {
             error = Invalid("validation.invalid_arguments", message ?? $"{property} is invalid");
