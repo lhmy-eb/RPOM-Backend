@@ -206,7 +206,7 @@ public static class GetOrderItemOperations
                 allRows.Count(row => row.Status == OrderItemStatus.Cancelled),
                 allRows.Count(row => row.IsRushed),
                 allRows.Count(row => row.IsLate),
-                allRows.Count(row => row.LateMinutes > 0));
+                allRows.Count(row => row.Status == OrderItemStatus.Done && row.LateMinutes > 0));
 
             var breakdowns = new Breakdowns(
                 BuildStatusBreakdowns(allRows),

@@ -275,6 +275,10 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Breakdowns.ByItem.Should().HaveCount(21);
+        result.Value.Breakdowns.ByItem[1].ItemCode.Should().Be("AAA");
+        result.Value.Breakdowns.ByItem[2].ItemCode.Should().Be("ZZZ");
+        result.Value.Breakdowns.ByItem[19].ItemCode.Should().Be("ORDER-ITEM-17");
+        result.Value.Breakdowns.ByItem.Take(20).Should().NotContain(x => x.ItemCode == "ORDER-ITEM-18");
         result.Value.Breakdowns.ByItem[^1].ItemCode.Should().Be("OTHER");
         result.Value.Breakdowns.ByItem.Sum(x => x.LineCount).Should().Be(result.Value.Summary.TotalLines);
         result.Value.Breakdowns.ByItem.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
@@ -286,6 +290,22 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         result.Value.Breakdowns.ByKitchenStation[^1].KitchenStationCode.Should().Be("OTHER");
         result.Value.Breakdowns.ByKitchenStation.Sum(x => x.LineCount).Should().Be(result.Value.Summary.TotalLines);
         result.Value.Breakdowns.ByKitchenStation.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
+    }
+
+    [Fact]
+    public async Task OrderItem_CountsCompletedLateOnlyForDoneRowsAndIncludesExactSentAtBoundaries()
+    {
+        OrderItemSeed seed = await SeedOrderItemOperationsAsync();
+        LateMetricSeed metrics = await SeedOrderItemLateMetricAndBoundaryLinesAsync(seed);
+
+        var result = await new GetOrderItemOperations.Handler(_ctx).Handle(
+            new GetOrderItemOperations.Query(Filter(), Limit: 25), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Summary.CompletedLateCount.Should().Be(1);
+        result.Value.Rows.Single(x => x.OrderItemId == metrics.DoneLateOrderItemId).LateMinutes.Should().Be(3);
+        result.Value.Rows.Single(x => x.OrderItemId == metrics.NonDonePositiveLateOrderItemId).Status.Should().Be(OrderItemStatus.Processing);
+        result.Value.Rows.Select(x => x.OrderItemId).Should().Contain(new[] { metrics.FromBoundaryOrderItemId, metrics.ToBoundaryOrderItemId });
     }
 
     private ReportFilter Filter(int? counterId = null, int? areaId = null) => new(_day.Date, _day.Date, counterId, areaId, null, null);
@@ -602,15 +622,53 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         _ctx.Orders.AddRange(orders);
         await _ctx.SaveChangesAsync();
 
-        _ctx.OrderItems.AddRange(Enumerable.Range(0, 21).Select(index => new OrderItem
+        var lines = Enumerable.Range(0, 21).Select(index => new OrderItem
         {
-            OrderId = orders[index].Id, TicketId = ticketId, ItemId = items[index].Id, ItemCode = items[index].Code, ItemName = items[index].Name,
+            OrderId = orders[index].Id, TicketId = ticketId, ItemId = items[index].Id, ItemCode = index == 0 ? "AAA" : items[index].Code, ItemName = index == 0 ? "A snapshot" : items[index].Name,
             UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name, KitchenStationId = stations[index].Id, Status = OrderItemStatus.Pending,
             Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, SentAt = _day.AddHours(7), CreatedAt = _day, UpdatedAt = _day,
-        }));
+        }).ToList();
+        lines.Add(new OrderItem
+        {
+            OrderId = orders[0].Id, TicketId = ticketId, ItemId = items[0].Id, ItemCode = "ZZZ", ItemName = "Z snapshot",
+            UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name, KitchenStationId = stations[0].Id, Status = OrderItemStatus.Pending,
+            Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, SentAt = _day.AddHours(7), CreatedAt = _day, UpdatedAt = _day,
+        });
+        _ctx.OrderItems.AddRange(lines);
         await _ctx.SaveChangesAsync();
+    }
+
+    private async Task<LateMetricSeed> SeedOrderItemLateMetricAndBoundaryLinesAsync(OrderItemSeed seed)
+    {
+        OrderItem template = await _ctx.OrderItems.SingleAsync(item => item.Id == seed.DoneOrderItemId);
+        var orders = Enumerable.Range(7, 4).Select(number => new Order
+        {
+            TicketId = seed.TicketId, OrderNumber = (short)number, Status = OrderStatus.Sent, SentAt = _day,
+            CreatedByStaffId = seed.OrderingStaffId, CreatedAt = _day, UpdatedAt = _day,
+        }).ToList();
+        _ctx.Orders.AddRange(orders);
+        await _ctx.SaveChangesAsync();
+
+        OrderItem NewLine(Order order, string status, DateTime sentAt, int? lateMinutes) => new()
+        {
+            OrderId = order.Id, TicketId = seed.TicketId, ItemId = template.ItemId, ItemCode = template.ItemCode, ItemName = template.ItemName,
+            UomId = template.UomId, UomCode = template.UomCode, UomName = template.UomName, KitchenStationId = template.KitchenStationId,
+            Status = status, Quantity = 1m, UnitPrice = 10m, LineSubtotal = 10m, LineTotal = 10m,
+            SentAt = sentAt, DoneAt = status == OrderItemStatus.Done ? sentAt.AddMinutes(1) : null, LateMinutes = lateMinutes,
+            CreatedAt = sentAt, UpdatedAt = sentAt,
+        };
+
+        var doneLate = NewLine(orders[0], OrderItemStatus.Done, _day.AddHours(7), 3);
+        var inconsistentProcessing = NewLine(orders[1], OrderItemStatus.Processing, _day.AddHours(8), 7);
+        var fromBoundary = NewLine(orders[2], OrderItemStatus.Pending, _day.Date, null);
+        var toBoundary = NewLine(orders[3], OrderItemStatus.Pending, _day.Date.AddDays(1).AddTicks(-1), null);
+        _ctx.OrderItems.AddRange(doneLate, inconsistentProcessing, fromBoundary, toBoundary);
+        await _ctx.SaveChangesAsync();
+
+        return new LateMetricSeed(doneLate.Id, inconsistentProcessing.Id, fromBoundary.Id, toBoundary.Id);
     }
 
     private sealed record CartSeed(long FirstTicketId, long LatestCartItemId, int FirstItemId, int SecondCounterId, int SecondAreaId, int SecondStaffId);
     private sealed record OrderItemSeed(long TicketId, int ItemId, int OrderingStaffId, int KitchenStationId, long DoneOrderItemId);
+    private sealed record LateMetricSeed(long DoneLateOrderItemId, long NonDonePositiveLateOrderItemId, long FromBoundaryOrderItemId, long ToBoundaryOrderItemId);
 }
