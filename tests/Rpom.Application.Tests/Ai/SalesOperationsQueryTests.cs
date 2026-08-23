@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Rpom.Application.Ai.SalesOperations.GetCartOperations;
 using Rpom.Application.Ai.SalesOperations.GetOrderItemOperations;
+using Rpom.Application.Ai.SalesOperations.GetPaymentOperations;
 using Rpom.Application.Ai.SalesOperations.GetTicketOperations;
 using Rpom.Application.Reports;
 using Rpom.Domain.Access;
@@ -306,6 +307,102 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         result.Value.Rows.Single(x => x.OrderItemId == metrics.DoneLateOrderItemId).LateMinutes.Should().Be(3);
         result.Value.Rows.Single(x => x.OrderItemId == metrics.NonDonePositiveLateOrderItemId).Status.Should().Be(OrderItemStatus.Processing);
         result.Value.Rows.Select(x => x.OrderItemId).Should().Contain(new[] { metrics.FromBoundaryOrderItemId, metrics.ToBoundaryOrderItemId });
+    }
+
+    [Fact]
+    public async Task Payment_ReportsLifecycleSettlementAndExpiredQrAttemptsBeforeLimitingRows()
+    {
+        PaymentSeed seed = await SeedPaymentOperationsAsync();
+
+        var result = await new GetPaymentOperations.Handler(_ctx).Handle(
+            new GetPaymentOperations.Query(Filter(), Limit: 2), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var response = result.Value;
+        response.Summary.DateBasis.Should().Be("processedAt|createdAt");
+        response.Summary.SuccessAmount.Should().Be(250_000m);
+        response.Summary.PendingAmount.Should().Be(80_000m);
+        response.Summary.CancelledAmount.Should().Be(30_000m);
+        response.Summary.DeletedAmount.Should().Be(20_000m);
+        response.Summary.OutstandingAmount.Should().Be(70_000m);
+        response.Breakdowns.ByStatus.Select(x => x.Status).Should().Equal(
+            TicketPaymentStatus.Pending,
+            TicketPaymentStatus.Success,
+            TicketPaymentStatus.Cancelled,
+            TicketPaymentStatus.Deleted);
+        response.Breakdowns.ByMethod.Sum(x => x.Amount).Should().Be(380_000m);
+        response.Rows.Should().HaveCount(2);
+        response.TotalCount.Should().Be(5);
+        response.ReturnedCount.Should().Be(2);
+        response.IsTruncated.Should().BeTrue();
+
+        var complete = await new GetPaymentOperations.Handler(_ctx).Handle(
+            new GetPaymentOperations.Query(Filter(), Limit: 25), CancellationToken.None);
+        complete.IsSuccess.Should().BeTrue();
+        var expired = complete.Value.Rows.Single(x => x.Status == TicketPaymentStatus.Pending);
+        expired.IsExpired.Should().BeTrue();
+        expired.ProcessingStaffAccountId.Should().Be(seed.ProcessingStaffId);
+        expired.ProcessingStaffName.Should().Be("Payment staff");
+        var child = complete.Value.Rows.Single(x => x.ParentPaymentDetailId == seed.ParentPaymentDetailId);
+        child.TransactionReference.Should().Be("TXN-CHILD");
+        child.TicketOutstandingAmount.Should().Be(70_000m);
+        child.TicketPaidAmount.Should().Be(250_000m);
+        child.TicketRefundAmount.Should().Be(0m);
+        child.TicketChangeAmount.Should().Be(0m);
+        complete.Value.Breakdowns.ByDay.Should().ContainSingle(x => x.PaymentCount == 5 && x.Amount == 380_000m);
+    }
+
+    [Fact]
+    public async Task Payment_AppliesLiveFiltersAndReturnsStableValidationFailures()
+    {
+        PaymentSeed seed = await SeedPaymentOperationsAsync();
+        var handler = new GetPaymentOperations.Handler(_ctx);
+
+        var filtered = await handler.Handle(new GetPaymentOperations.Query(
+            Filter(counterId: _counter.Id, areaId: _area.Id),
+            TicketId: seed.TicketId,
+            ProcessingStaffAccountId: seed.ProcessingStaffId,
+            PaymentMethodId: seed.QrPaymentMethodId,
+            Status: TicketPaymentStatus.Pending,
+            PendingExpiration: "EXPIRED",
+            Limit: 25), CancellationToken.None);
+        var activePending = await handler.Handle(new GetPaymentOperations.Query(
+            Filter(), PendingExpiration: "ACTIVE", Limit: 25), CancellationToken.None);
+        var wrongCounter = await handler.Handle(new GetPaymentOperations.Query(
+            Filter(counterId: seed.OtherCounterId), Limit: 25), CancellationToken.None);
+        var invalidStatus = await handler.Handle(new GetPaymentOperations.Query(Filter(), Status: "UNKNOWN", Limit: 25), CancellationToken.None);
+        var invalidPendingExpiration = await handler.Handle(new GetPaymentOperations.Query(Filter(), PendingExpiration: "LATER", Limit: 25), CancellationToken.None);
+        var zeroLimit = await handler.Handle(new GetPaymentOperations.Query(Filter(), Limit: 0), CancellationToken.None);
+        var invalidLimit = await handler.Handle(new GetPaymentOperations.Query(Filter(), Limit: 201), CancellationToken.None);
+        var reversedDates = await handler.Handle(new GetPaymentOperations.Query(
+            new ReportFilter(_day.AddDays(1), _day, null, null, null, null), Limit: 25), CancellationToken.None);
+
+        filtered.IsSuccess.Should().BeTrue();
+        filtered.Value.Rows.Should().ContainSingle(x => x.Status == TicketPaymentStatus.Pending && x.IsExpired);
+        activePending.IsSuccess.Should().BeTrue();
+        activePending.Value.Rows.Should().BeEmpty();
+        wrongCounter.IsSuccess.Should().BeTrue();
+        wrongCounter.Value.Rows.Should().BeEmpty();
+        new[] { invalidStatus, invalidPendingExpiration, zeroLimit, invalidLimit, reversedDates }.Should().OnlyContain(result =>
+            result.IsFailure &&
+            result.Error.Code == "SalesOperations.InvalidArguments" &&
+            result.Error.Type == Rpom.Domain.Common.ErrorType.Validation);
+    }
+
+    [Fact]
+    public void OperationalRows_CannotExposeBuyerOrSecretFields()
+    {
+        string[] forbidden = ["Buyer", "Tax", "Cccd", "Phone", "Email", "Password", "Secret", "ApiKey", "GuestQrToken"];
+        Type[] rowTypes =
+        [
+            typeof(GetTicketOperations.Row),
+            typeof(GetCartOperations.Row),
+            typeof(GetOrderItemOperations.Row),
+            typeof(GetPaymentOperations.Row),
+        ];
+
+        rowTypes.SelectMany(type => type.GetProperties().Select(property => property.Name))
+            .Should().NotContain(name => forbidden.Any(fragment => name.Contains(fragment, StringComparison.OrdinalIgnoreCase)));
     }
 
     private ReportFilter Filter(int? counterId = null, int? areaId = null) => new(_day.Date, _day.Date, counterId, areaId, null, null);
@@ -668,7 +765,69 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         return new LateMetricSeed(doneLate.Id, inconsistentProcessing.Id, fromBoundary.Id, toBoundary.Id);
     }
 
+    private async Task<PaymentSeed> SeedPaymentOperationsAsync()
+    {
+        var paymentStaff = new StaffAccount
+        {
+            Id = 70, Username = "payment-staff", FullName = "Payment staff", PasswordHash = "hash", RoleId = 1,
+            IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+        };
+        var qr = new PaymentMethod { Code = "PAY-QR", Name = "Payment QR", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var cash = new PaymentMethod { Code = "PAY-CASH", Name = "Payment cash", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        _ctx.AddRange(paymentStaff, qr, cash);
+        await _ctx.SaveChangesAsync();
+
+        var ticket = new Ticket
+        {
+            Code = "PAYMENT-1", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
+            OpenedAt = _day, TotalAmount = 320_000m, PaidAmount = 250_000m, RefundAmount = 0m, ChangeAmount = 0m,
+            CreatedAt = _day, UpdatedAt = _day,
+        };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+
+        var success = new TicketPaymentDetail
+        {
+            TicketId = ticket.Id, PaymentMethodId = cash.Id, Amount = 250_000m, Status = TicketPaymentStatus.Success,
+            ProcessedAt = _day.AddHours(1), ProcessedByStaffId = paymentStaff.Id, CreatedAt = _day.AddMinutes(30), UpdatedAt = _day,
+        };
+        _ctx.TicketPaymentDetails.Add(success);
+        await _ctx.SaveChangesAsync();
+
+        _ctx.TicketPaymentDetails.AddRange(
+            new TicketPaymentDetail
+            {
+                TicketId = ticket.Id, PaymentMethodId = qr.Id, Amount = 80_000m, Status = TicketPaymentStatus.Pending,
+                ProcessedByStaffId = paymentStaff.Id, ExpiresAt = _day.AddMinutes(-1), CreatedAt = _day.AddHours(5), UpdatedAt = _day,
+            },
+            new TicketPaymentDetail
+            {
+                TicketId = ticket.Id, PaymentMethodId = qr.Id, Amount = 30_000m, Status = TicketPaymentStatus.Cancelled,
+                ProcessedAt = _day.AddHours(3), ProcessedByStaffId = paymentStaff.Id, CreatedAt = _day.AddHours(2), UpdatedAt = _day,
+            },
+            new TicketPaymentDetail
+            {
+                TicketId = ticket.Id, PaymentMethodId = cash.Id, Amount = 20_000m, Status = TicketPaymentStatus.Deleted,
+                ProcessedAt = _day.AddHours(4), ProcessedByStaffId = paymentStaff.Id, CreatedAt = _day.AddHours(3), UpdatedAt = _day,
+            },
+            new TicketPaymentDetail
+            {
+                TicketId = ticket.Id, PaymentMethodId = cash.Id, Amount = 0m, Status = TicketPaymentStatus.Success,
+                ProcessedAt = _day.AddHours(2), ProcessedByStaffId = paymentStaff.Id, TransactionRef = "TXN-CHILD",
+                ParentPaymentDetailId = success.Id, CreatedAt = _day.AddHours(2), UpdatedAt = _day,
+            });
+        await _ctx.SaveChangesAsync();
+
+        var otherCounter = new Counter { Id = 71, Name = "Payment other", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        _ctx.Counters.Add(otherCounter);
+        await _ctx.SaveChangesAsync();
+
+        return new PaymentSeed(ticket.Id, paymentStaff.Id, qr.Id, success.Id, otherCounter.Id);
+    }
+
     private sealed record CartSeed(long FirstTicketId, long LatestCartItemId, int FirstItemId, int SecondCounterId, int SecondAreaId, int SecondStaffId);
     private sealed record OrderItemSeed(long TicketId, int ItemId, int OrderingStaffId, int KitchenStationId, long DoneOrderItemId);
     private sealed record LateMetricSeed(long DoneLateOrderItemId, long NonDonePositiveLateOrderItemId, long FromBoundaryOrderItemId, long ToBoundaryOrderItemId);
+    private sealed record PaymentSeed(long TicketId, int ProcessingStaffId, int QrPaymentMethodId, long ParentPaymentDetailId, int OtherCounterId);
 }
