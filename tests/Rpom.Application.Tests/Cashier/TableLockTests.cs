@@ -2,7 +2,9 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Behaviors;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -196,6 +198,27 @@ public sealed class TableLockTests : IAsyncLifetime
         (await _ctx.TableLocks.CountAsync(row => row.TableId == _tableId)).Should().Be(1);
     }
 
+    [Fact]
+    public async Task TransactionPipeline_FailedResult_RollsBackAtomicGuardAcquisition()
+    {
+        var behavior = new TransactionPipelineBehavior<FailingCommand, Result>(_ctx);
+        var guard = new TableOperationGuard(_ctx, Clock(), Config());
+
+        Result response = await behavior.Handle(
+            new FailingCommand(),
+            async () =>
+            {
+                (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None))
+                    .IsSuccess.Should().BeTrue();
+                return Result.Failure(TableErrors.NotFound);
+            },
+            CancellationToken.None);
+
+        response.IsFailure.Should().BeTrue();
+        await using var verification = new ApplicationDbContext(_options);
+        (await verification.TableLocks.AnyAsync(row => row.TableId == _tableId)).Should().BeFalse();
+    }
+
     /// <summary>Left expired by someone else counts as abandoned — take it.</summary>
     [Fact]
     public async Task Guard_TakesOverAnotherStaffsStaleLock()
@@ -287,6 +310,8 @@ public sealed class TableLockTests : IAsyncLifetime
     }
 
     // ---------- helpers ----------
+
+    private sealed record FailingCommand : ICommand;
 
     private Task<Rpom.Domain.Common.Result<AcquireTableLock.Response>> Acquire(
         int staffId,

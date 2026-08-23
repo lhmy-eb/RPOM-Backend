@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Behaviors;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Pricing;
@@ -193,6 +194,33 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
             _tableA, [_tableA, _tableC], TicketTableMode.Restaurant, holdGuard: hold);
 
         result.Error.Code.Should().Be("Reservation.TableHeld");
+        await AssertOriginalAssignmentsAsync();
+    }
+
+    [Fact]
+    public async Task Pipeline_RollsBackOperationLocks_WhenPostGuardHoldValidationFails()
+    {
+        var hold = Substitute.For<IReservationHoldGuard>();
+        hold.EnsureOwnershipIncreaseAllowedAsync(
+                _tableC, null, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(Rpom.Domain.Reservation.ReservationErrors.TableHeld));
+        var command = new SetT.Command(_ticketId, _tableA, [_tableA, _tableC]);
+        var pipeline = new TransactionPipelineBehavior<SetT.Command, Result<SetT.Response>>(_context);
+
+        Result<SetT.Response> result = await pipeline.Handle(
+            command,
+            () => Handle(
+                _tableA,
+                [_tableA, _tableC],
+                TicketTableMode.Restaurant,
+                holdGuard: hold,
+                operationGuard: RealOperationGuard()),
+            CancellationToken.None);
+
+        result.Error.Code.Should().Be("Reservation.TableHeld");
+        _context.ChangeTracker.Clear();
+        (await _context.TableLocks.AnyAsync(row =>
+            row.TableId == _tableA || row.TableId == _tableC)).Should().BeFalse();
         await AssertOriginalAssignmentsAsync();
     }
 

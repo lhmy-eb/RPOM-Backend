@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Domain.Common;
 
 namespace Rpom.Application.Abstraction.Behaviors;
 
@@ -40,6 +41,11 @@ internal sealed class TransactionPipelineBehavior<TRequest, TResponse>(
             try
             {
                 TResponse response = await next();
+                if (response is Result { IsFailure: true })
+                {
+                    await tx.RollbackAsync(cancellationToken);
+                    return response;
+                }
                 await tx.CommitAsync(cancellationToken);
                 return response;
             }
