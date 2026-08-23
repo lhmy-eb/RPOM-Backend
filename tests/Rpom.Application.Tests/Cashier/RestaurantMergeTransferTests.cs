@@ -105,105 +105,16 @@ public sealed class RestaurantMergeTransferTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RestaurantTransfer_ReplacesPrimaryAndKeepsSecondariesAndMovesLock()
+    public async Task RestaurantTransfer_RejectsAndRequiresTableManagement()
     {
         var result = await Transfer(TicketTableMode.Restaurant, TicketTableTestDoubles.AllowHold())
             .Handle(new TransferTable.Command(_sourceTicketId, _tableD), CancellationToken.None);
 
-        result.IsSuccess.Should().BeTrue();
-        var assignments = await _context.TicketTableAssignments.AsNoTracking()
-            .Where(x => x.TicketId == _sourceTicketId)
-            .OrderBy(x => x.TableId)
-            .ToListAsync();
-        assignments.Should().HaveCount(3);
-        assignments.Should().ContainSingle(x => x.IsPrimary && x.TableId == _tableD);
-        assignments.Where(x => !x.IsPrimary).Select(x => x.TableId)
-            .Should().BeEquivalentTo([_tableB, _tableC]);
-        (await StatusAsync(_tableA)).Should().Be(TableStatus.Available);
-        (await StatusAsync(_tableD)).Should().Be(TableStatus.Occupied);
-        (await _context.TableLocks.AnyAsync(x => x.TableId == _tableA)).Should().BeFalse();
-        (await _context.TableLocks.AnyAsync(x => x.TableId == _tableD && x.StaffAccountId == _staffId))
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("TicketTable.UseTableManagement");
+        await AssertOriginalOwnershipAsync();
+        (await _context.TableLocks.AnyAsync(x => x.TableId == _tableA && x.StaffAccountId == _staffId))
             .Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task RestaurantTransfer_DifferentAreaWithSecondaries_RejectsAtomically()
-    {
-        var result = await Transfer(TicketTableMode.Restaurant, TicketTableTestDoubles.AllowHold())
-            .Handle(new TransferTable.Command(_sourceTicketId, _tableOtherArea), CancellationToken.None);
-
-        result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be("Ticket.TransferWouldCrossArea");
-        await AssertOriginalOwnershipAsync();
-    }
-
-    [Fact]
-    public async Task RestaurantTransfer_OneTable_UsesExistingTransferRules()
-    {
-        List<TicketTableAssignment> secondaries = await _context.TicketTableAssignments
-            .Where(x => x.TicketId == _sourceTicketId && !x.IsPrimary)
-            .ToListAsync();
-        _context.TicketTableAssignments.RemoveRange(secondaries);
-        await _context.SaveChangesAsync();
-        _context.ChangeTracker.Clear();
-
-        var result = await Transfer(TicketTableMode.Restaurant, TicketTableTestDoubles.AllowHold())
-            .Handle(new TransferTable.Command(_sourceTicketId, _tableD), CancellationToken.None);
-
-        result.IsSuccess.Should().BeTrue();
-        (await _context.TicketTableAssignments.AsNoTracking()
-            .Where(x => x.TicketId == _sourceTicketId)
-            .ToListAsync()).Should().ContainSingle(x => x.IsPrimary && x.TableId == _tableD);
-        (await _context.Tickets.Where(x => x.Id == _sourceTicketId).Select(x => x.TableId).SingleAsync())
-            .Should().Be(_tableD);
-        (await StatusAsync(_tableA)).Should().Be(TableStatus.Available);
-        (await StatusAsync(_tableD)).Should().Be(TableStatus.Occupied);
-    }
-
-    [Fact]
-    public async Task RestaurantTransfer_SecondaryAddedAfterDiscovery_RejectsStaleLockSet()
-    {
-        Area area = await _context.Areas.SingleAsync(x => x.Name == "Khu A");
-        var newlyAddedSecondary = NewTable(area, "A05");
-        _context.Tables.Add(newlyAddedSecondary);
-        await _context.SaveChangesAsync();
-        _context.ChangeTracker.Clear();
-        var rowLock = new CallbackRowLockService(async () =>
-        {
-            _context.TicketTableAssignments.Add(Assignment(
-                _sourceTicketId, newlyAddedSecondary.Id, primary: false));
-            Table table = await _context.Tables.SingleAsync(x => x.Id == newlyAddedSecondary.Id);
-            table.Status = TableStatus.Occupied;
-            await _context.SaveChangesAsync();
-            _context.ChangeTracker.Clear();
-        });
-
-        var result = await Transfer(
-                TicketTableMode.Restaurant,
-                TicketTableTestDoubles.AllowHold(),
-                rowLock)
-            .Handle(new TransferTable.Command(_sourceTicketId, _tableD), CancellationToken.None);
-
-        result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be("Ticket.TableOwnershipChanged");
-        (await _context.Tickets.Where(x => x.Id == _sourceTicketId).Select(x => x.TableId).SingleAsync())
-            .Should().Be(_tableA);
-    }
-
-    [Fact]
-    public async Task Transfer_ActiveTargetHold_RejectsWithoutChangingPrimary()
-    {
-        var hold = Substitute.For<IReservationHoldGuard>();
-        hold.EnsureOwnershipIncreaseAllowedAsync(
-                _tableD, null, Arg.Any<CancellationToken>())
-            .Returns(Result.Failure(ReservationErrors.TableHeld));
-
-        var result = await Transfer(TicketTableMode.Restaurant, hold)
-            .Handle(new TransferTable.Command(_sourceTicketId, _tableD), CancellationToken.None);
-
-        result.IsFailure.Should().BeTrue();
-        result.Error.Code.Should().Be("Reservation.TableHeld");
-        await AssertOriginalOwnershipAsync();
     }
 
     [Fact]

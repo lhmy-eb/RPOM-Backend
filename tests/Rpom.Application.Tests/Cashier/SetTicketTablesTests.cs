@@ -4,11 +4,14 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Domain.Access;
 using Rpom.Domain.Common;
+using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
@@ -32,8 +35,11 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
     private int _tableB;
     private int _tableC;
     private int _otherAreaTable;
+    private int _otherAreaTable2;
     private int _crossCounterTable;
     private int _inactiveTable;
+    private int _itemId;
+    private int _uomId;
     private long _ticketId;
 
     public async Task InitializeAsync()
@@ -133,13 +139,14 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DifferentAreaReplacement_IsTemporarilyRejectedWithoutMutation()
+    public async Task DifferentAreaSingleTableReplacement_IsAllowed()
     {
         Result<SetT.Response> result = await Handle(
             _otherAreaTable, [_otherAreaTable], TicketTableMode.Restaurant);
 
-        result.Error.Code.Should().Be("TicketTable.DifferentArea");
-        await AssertOriginalAssignmentsAsync();
+        result.IsSuccess.Should().BeTrue();
+        (await TicketAsync()).AreaId.Should().Be(await AreaIdAsync(_otherAreaTable));
+        (await AssignmentsAsync()).Should().Equal((_otherAreaTable, true));
     }
 
     [Fact]
@@ -252,13 +259,96 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
         result.Error.Code.Should().Be("Ticket.TableOwnershipChanged");
     }
 
+    [Fact]
+    public async Task CrossAreaReplacement_ReleasesOldSetAndRunsTransferEffectsOnce()
+    {
+        await SeedDraftCartAsync();
+        var recompute = Substitute.For<ITicketRecomputeService>();
+
+        Result<SetT.Response> result = await Handle(
+            _otherAreaTable,
+            [_otherAreaTable, _otherAreaTable2],
+            TicketTableMode.Restaurant,
+            recompute: recompute);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.ClearedCartItemCount.Should().Be(1);
+        Ticket ticket = await TicketAsync();
+        ticket.AreaId.Should().Be(await AreaIdAsync(_otherAreaTable));
+        ticket.ServiceChargePercent.Should().Be(10m);
+        (await AssignmentsAsync()).Should().Equal(
+            (_otherAreaTable, true),
+            (_otherAreaTable2, false));
+        (await _context.CartItems.CountAsync()).Should().Be(0);
+        (await _context.AuditLogs.CountAsync(row =>
+            row.EntityType == nameof(Ticket) && row.EntityId == _ticketId && row.Action == "SET_TICKET_TABLES"))
+            .Should().Be(1);
+        await recompute.Received(1).RecomputeAsync(_ticketId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PrimaryChange_WhenGuardAddedOldLock_LeavesOnlyNewPrimaryLock()
+    {
+        Ticket before = await TicketAsync();
+        var recompute = Substitute.For<ITicketRecomputeService>();
+        Result<SetT.Response> result = await Handle(
+            _tableB,
+            [_tableB, _tableC],
+            TicketTableMode.Restaurant,
+            operationGuard: RealOperationGuard(),
+            recompute: recompute);
+
+        result.IsSuccess.Should().BeTrue();
+        (await CurrentStaffLockTableIdsAsync()).Should().Equal(_tableB);
+        Ticket after = await TicketAsync();
+        after.AreaId.Should().Be(before.AreaId);
+        after.ServiceChargePercent.Should().Be(before.ServiceChargePercent);
+        after.TotalAmount.Should().Be(before.TotalAmount);
+        await recompute.DidNotReceiveWithAnyArgs().RecomputeAsync(default, default);
+    }
+
+    [Fact]
+    public async Task AddedSecondaryTemporaryLock_IsRemovedWhenPrimaryStaysTheSame()
+    {
+        Result<SetT.Response> result = await Handle(
+            _tableA,
+            [_tableA, _tableB, _tableC],
+            TicketTableMode.Restaurant,
+            operationGuard: RealOperationGuard());
+
+        result.IsSuccess.Should().BeTrue();
+        (await CurrentStaffLockTableIdsAsync()).Should().Equal(_tableA);
+    }
+
+    [Fact]
+    public async Task RetainedSecondaryLiveOtherStaffLock_RejectsWithoutMutation()
+    {
+        await SeedOtherStaffLockAsync(_tableB);
+
+        Result<SetT.Response> result = await Handle(
+            _tableA,
+            [_tableA, _tableB],
+            TicketTableMode.Restaurant,
+            operationGuard: RealOperationGuard());
+
+        result.Error.Code.Should().Be("TableLock.HeldByOther");
+        await AssertOriginalAssignmentsAsync();
+        (await _context.AuditLogs.CountAsync(row =>
+            row.EntityType == nameof(Ticket) && row.EntityId == _ticketId && row.Action == "SET_TICKET_TABLES"))
+            .Should().Be(0);
+        (await _context.TableLocks.AnyAsync(row =>
+            row.TableId == _tableB && row.StaffAccountId != _staffId)).Should().BeTrue();
+    }
+
     private Task<Result<SetT.Response>> Handle(
         int primaryTableId,
         IReadOnlyList<int> tableIds,
         TicketTableMode mode,
         IReservationHoldGuard? holdGuard = null,
         ITableOperationGuard? operationGuard = null,
-        ITableRowLockService? rowLock = null)
+        ITableRowLockService? rowLock = null,
+        ITicketRecomputeService? recompute = null,
+        IConfigValueService? config = null)
     {
         var currentStaff = Substitute.For<ICurrentStaff>();
         currentStaff.StaffAccountId.Returns(_staffId);
@@ -284,7 +374,9 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
                 modeService,
                 rowLock ?? new PostgresTableRowLockService(_context),
                 holdGuard ?? TicketTableTestDoubles.AllowHold(),
-                Substitute.For<IVersionService>())
+                Substitute.For<IVersionService>(),
+                recompute ?? Substitute.For<ITicketRecomputeService>(),
+                config ?? Config())
             .Handle(new SetT.Command(_ticketId, primaryTableId, tableIds), CancellationToken.None);
     }
 
@@ -329,6 +421,8 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
         {
             Counter = counter,
             Name = "Khu B",
+            ServiceChargePercent = 10m,
+            ServiceChargeVatPercent = 8m,
             IsActive = true,
             CreatedAt = _now,
             UpdatedAt = _now
@@ -352,9 +446,29 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
         var tableB = NewTable(area, "A02", TableStatus.Occupied);
         var tableC = NewTable(area, "A03", TableStatus.Available);
         var otherAreaTable = NewTable(otherArea, "B01", TableStatus.Available);
+        var otherAreaTable2 = NewTable(otherArea, "B02", TableStatus.Available);
         var crossCounterTable = NewTable(crossCounterArea, "C01", TableStatus.Available);
         var inactiveTable = NewTable(area, "A99", TableStatus.Available);
         inactiveTable.IsActive = false;
+        var uom = new Uom
+        {
+            Code = "phan",
+            Name = "Phần",
+            IsActive = true,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        };
+        var item = new Item
+        {
+            Code = "PHO",
+            Name = "Phở",
+            BaseUom = uom,
+            VatPercent = 8m,
+            IsStockable = false,
+            IsActive = true,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        };
         var shift = new Shift
         {
             Code = "S1",
@@ -367,7 +481,8 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
         };
         _context.AddRange(
             role, staff, counter, otherCounter, area, otherArea, crossCounterArea,
-            tableA, tableB, tableC, otherAreaTable, crossCounterTable, inactiveTable, shift);
+            tableA, tableB, tableC, otherAreaTable, otherAreaTable2, crossCounterTable,
+            inactiveTable, shift, uom, item);
         await _context.SaveChangesAsync();
 
         var drawer = new CashDrawerSession
@@ -424,8 +539,11 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
         _tableB = tableB.Id;
         _tableC = tableC.Id;
         _otherAreaTable = otherAreaTable.Id;
+        _otherAreaTable2 = otherAreaTable2.Id;
         _crossCounterTable = crossCounterTable.Id;
         _inactiveTable = inactiveTable.Id;
+        _itemId = item.Id;
+        _uomId = uom.Id;
         _ticketId = ticket.Id;
         _context.ChangeTracker.Clear();
     }
@@ -455,6 +573,22 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
             .Where(row => row.Id == tableId)
             .Select(row => row.Status)
             .SingleAsync();
+
+    private async Task<Ticket> TicketAsync() =>
+        await _context.Tickets.AsNoTracking().SingleAsync(row => row.Id == _ticketId);
+
+    private async Task<int> AreaIdAsync(int tableId) =>
+        await _context.Tables.AsNoTracking()
+            .Where(row => row.Id == tableId)
+            .Select(row => row.AreaId)
+            .SingleAsync();
+
+    private async Task<int[]> CurrentStaffLockTableIdsAsync() =>
+        await _context.TableLocks.AsNoTracking()
+            .Where(row => row.StaffAccountId == _staffId)
+            .OrderBy(row => row.TableId)
+            .Select(row => row.TableId)
+            .ToArrayAsync();
 
     private async Task AssertOriginalAssignmentsAsync() =>
         (await AssignmentsAsync()).Should().Equal(
@@ -505,6 +639,92 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
         });
         await _context.SaveChangesAsync();
         _context.ChangeTracker.Clear();
+    }
+
+    private async Task SeedDraftCartAsync()
+    {
+        var order = new Order
+        {
+            TicketId = _ticketId,
+            OrderNumber = 1,
+            Status = OrderStatus.Draft,
+            CreatedByStaffId = _staffId,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        };
+        _context.Orders.Add(order);
+        await _context.SaveChangesAsync();
+        _context.CartItems.Add(new CartItem
+        {
+            OrderId = order.Id,
+            ItemId = _itemId,
+            ItemCode = "PHO",
+            ItemName = "Phở",
+            UomId = _uomId,
+            UomCode = "phan",
+            UomName = "Phần",
+            Quantity = 1,
+            UnitPrice = 50_000m,
+            VatPercent = 8m,
+            ServiceChargePercent = 5m,
+            ServiceChargeVatPercent = 8m,
+            LineSubtotal = 50_000m,
+            LineTotal = 56_700m,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private async Task SeedOtherStaffLockAsync(int tableId)
+    {
+        Role role = await _context.Roles.SingleAsync();
+        var staff = new StaffAccount
+        {
+            Username = "other-staff",
+            PasswordHash = "hash",
+            FullName = "Nhân viên khác",
+            RoleId = role.Id,
+            IsActive = true,
+            IsLocked = false,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        };
+        _context.StaffAccounts.Add(staff);
+        await _context.SaveChangesAsync();
+        _context.TableLocks.Add(new TableLock
+        {
+            TableId = tableId,
+            StaffAccountId = staff.Id,
+            StaffName = staff.FullName,
+            AcquiredAt = _now,
+            LastHeartbeatAt = _now
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
+    private TableOperationGuard RealOperationGuard() => new(_context, Clock(), Config());
+
+    private IDateTimeProvider Clock()
+    {
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+        return clock;
+    }
+
+    private static IConfigValueService Config()
+    {
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+            call.ArgAt<string>(0) switch
+            {
+                Rpom.Application.Configuration.ConfigCodes.TableLockTtlSeconds => "60",
+                Rpom.Application.Configuration.ConfigCodes.TransferUseTargetAreaServiceCharge => "true",
+                _ => null
+            });
+        return config;
     }
 
     private sealed class CallbackRowLockService(Func<Task> callback) : ITableRowLockService

@@ -1,11 +1,14 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -59,7 +62,9 @@ public static class SetTicketTables
         ITicketTableModeService modeService,
         ITableRowLockService rowLock,
         IReservationHoldGuard reservationHoldGuard,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITicketRecomputeService ticketRecompute,
+        IConfigValueService config) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -166,7 +171,9 @@ public static class SetTicketTables
                     table.Code,
                     table.AreaId,
                     table.Area.Name,
-                    table.Area.CounterId))
+                    table.Area.CounterId,
+                    table.Area.ServiceChargePercent,
+                    table.Area.ServiceChargeVatPercent))
                 .ToListAsync(ct);
             if (requestedTables.Count != requestedTableIds.Length)
             {
@@ -180,11 +187,6 @@ public static class SetTicketTables
             {
                 return Result.Failure<Response>(TicketTableErrors.CrossCounter);
             }
-            if (requestedTables[0].AreaId != discoveredTicket.AreaId)
-            {
-                return Result.Failure<Response>(TicketTableErrors.DifferentArea);
-            }
-
             bool unrelatedOwner = await db.TicketTableAssignments
                 .AsNoTracking()
                 .AnyAsync(assignment => requestedTableIds.Contains(assignment.TableId)
@@ -207,7 +209,84 @@ public static class SetTicketTables
                 }
             }
 
+            DateTime now = clock.UtcNow;
+            int ttl = await config.GetIntAsync(
+                ConfigCodes.TableLockTtlSeconds,
+                ITableOperationGuard.DefaultTtlSeconds,
+                ct);
+            DateTime cutoff = now.AddSeconds(-ttl);
+            StaffAccount staff = await db.StaffAccounts.FirstAsync(row => row.Id == staffId, ct);
+
+            TableLock? finalPrimaryLock = await db.TableLocks.FindAsync(
+                [request.PrimaryTableId], ct);
+            if (IsLiveOtherStaffLock(finalPrimaryLock, staffId, cutoff))
+            {
+                return Result.Failure<Response>(TableLockErrors.HeldByOther(finalPrimaryLock!.StaffName));
+            }
+
+            if (request.PrimaryTableId != persistedTicket.TableId)
+            {
+                TableLock? oldPrimaryLock = await db.TableLocks.FindAsync(
+                    [persistedTicket.TableId], ct);
+                if (IsLiveOtherStaffLock(oldPrimaryLock, staffId, cutoff))
+                {
+                    return Result.Failure<Response>(TableLockErrors.HeldByOther(oldPrimaryLock!.StaffName));
+                }
+                if (oldPrimaryLock is not null)
+                {
+                    db.TableLocks.Remove(oldPrimaryLock);
+                }
+            }
+
+            if (finalPrimaryLock is null)
+            {
+                finalPrimaryLock = new TableLock
+                {
+                    TableId = request.PrimaryTableId,
+                    StaffAccountId = staffId,
+                    StaffName = staff.FullName,
+                    AcquiredAt = now,
+                    LastHeartbeatAt = now
+                };
+                db.TableLocks.Add(finalPrimaryLock);
+            }
+            else
+            {
+                if (finalPrimaryLock.StaffAccountId != staffId)
+                {
+                    finalPrimaryLock.StaffAccountId = staffId;
+                    finalPrimaryLock.StaffName = staff.FullName;
+                    finalPrimaryLock.AcquiredAt = now;
+                }
+                finalPrimaryLock.LastHeartbeatAt = now;
+            }
+
+            foreach (int secondaryTableId in requestedTableIds
+                         .Where(tableId => tableId != request.PrimaryTableId)
+                         .Order())
+            {
+                TableLock? secondaryLock = await db.TableLocks.FindAsync([secondaryTableId], ct);
+                if (IsLiveOtherStaffLock(secondaryLock, staffId, cutoff))
+                {
+                    return Result.Failure<Response>(TableLockErrors.HeldByOther(secondaryLock!.StaffName));
+                }
+                if (secondaryLock is not null)
+                {
+                    db.TableLocks.Remove(secondaryLock);
+                }
+            }
+
             Ticket ticket = await db.Tickets.SingleAsync(row => row.Id == request.TicketId, ct);
+            int oldAreaId = ticket.AreaId;
+            TicketAreaTransferResult transferEffects = await TicketAreaTransferEffects.ApplyAsync(
+                db,
+                ticket,
+                requestedTables[0].AreaId,
+                requestedTables[0].ServiceChargePercent,
+                requestedTables[0].ServiceChargeVatPercent,
+                config,
+                ticketRecompute,
+                ct);
             List<TicketTableAssignment> assignments = await db.TicketTableAssignments
                 .Where(row => row.TicketId == request.TicketId)
                 .ToListAsync(ct);
@@ -224,7 +303,6 @@ public static class SetTicketTables
                 }
             }
 
-            DateTime now = clock.UtcNow;
             foreach (int tableId in addedIds)
             {
                 db.TicketTableAssignments.Add(new TicketTableAssignment
@@ -237,8 +315,24 @@ public static class SetTicketTables
             }
 
             ticket.TableId = request.PrimaryTableId;
+            ticket.AreaId = requestedTables[0].AreaId;
             ticket.UpdatedAt = now;
-            StaffAccount staff = await db.StaffAccounts.FirstAsync(row => row.Id == staffId, ct);
+            string[] oldTableLabels = await db.Tables
+                .AsNoTracking()
+                .Where(table => discoveredTableIds.Contains(table.Id))
+                .OrderByDescending(table => table.Id == discoveredTicket.TableId)
+                .ThenBy(table => table.Code)
+                .Select(table => table.Code + (table.Id == discoveredTicket.TableId ? "*" : ""))
+                .ToArrayAsync(ct);
+            string[] newTableLabels = requestedTables
+                .OrderByDescending(table => table.Id == request.PrimaryTableId)
+                .ThenBy(table => table.Code, StringComparer.Ordinal)
+                .ThenBy(table => table.Id)
+                .Select(table => table.Code + (table.Id == request.PrimaryTableId ? "*" : ""))
+                .ToArray();
+            string serviceChargeMode = oldAreaId == ticket.AreaId
+                ? "unchanged"
+                : transferEffects.UsedTargetServiceCharge ? "target-area" : "kept";
             db.AuditLogs.Add(new AuditLog
             {
                 EntityType = nameof(Ticket),
@@ -247,7 +341,9 @@ public static class SetTicketTables
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Set ticket tables to [{string.Join(',', requestedTableIds)}]; primary={request.PrimaryTableId}"
+                Summary = $"Tables: [{string.Join(", ", oldTableLabels)}] -> "
+                          + $"[{string.Join(", ", newTableLabels)}]; area={oldAreaId}->{ticket.AreaId}; "
+                          + $"clearedCart={transferEffects.ClearedCartItemCount}; SC={serviceChargeMode}"
             });
 
             await db.SaveChangesAsync(ct);
@@ -275,8 +371,16 @@ public static class SetTicketTables
                 tableResults,
                 ticket.ServiceChargePercent,
                 ticket.TotalAmount,
-                0));
+                transferEffects.ClearedCartItemCount));
         }
+
+        private static bool IsLiveOtherStaffLock(
+            TableLock? tableLock,
+            int staffId,
+            DateTime cutoff) =>
+            tableLock is not null
+            && tableLock.StaffAccountId != staffId
+            && tableLock.LastHeartbeatAt >= cutoff;
     }
 
     private sealed record RequestedTable(
@@ -284,5 +388,7 @@ public static class SetTicketTables
         string Code,
         int AreaId,
         string AreaName,
-        int CounterId);
+        int CounterId,
+        decimal ServiceChargePercent,
+        decimal ServiceChargeVatPercent);
 }

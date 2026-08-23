@@ -20,6 +20,10 @@ public static class TicketTableErrors
         "TicketTable.RestaurantModeRequired",
         "Thao tác nhiều bàn chỉ khả dụng trong chế độ nhà hàng.");
 
+    public static readonly Error UseTableManagement = Error.Conflict(
+        "TicketTable.UseTableManagement",
+        "Hãy dùng chức năng Quản lý bàn để thay đổi bàn của phiếu nhà hàng.");
+
     public static readonly Error DifferentArea = Error.Conflict(
         "TicketTable.DifferentArea",
         "Mọi bàn của một phiếu phải thuộc cùng khu vực.");
