@@ -24,6 +24,8 @@ Add a concise output-language rule that requires the assistant to:
 - apply the rule to headings, bullet points, tables, notes, and analysis of JSON pasted by the user;
 - continue allowing familiar business abbreviations such as QR, VAT, and KPI.
 
+Place this rule immediately after the assistant identity so it has higher prominence than date resolution, tool routing, and report-analysis instructions. Require a silent final review that rewrites any remaining technical identifier, including identifiers used in parentheses or annotations.
+
 The rule will not enumerate specific internal identifiers. Avoiding those examples reduces unnecessary repetition and keeps the instruction applicable to future tools and fields.
 
 ## Data Flow
@@ -32,14 +34,9 @@ The agent continues to receive technical tool definitions and JSON payloads inte
 
 ## Testing
 
-Extend `AssistantToolsCatalogTests` with a regression test over the generated system prompt. The test must verify that the prompt explicitly:
+Treat this prompt-only edit as an approved configuration/prose exception to TDD. Do not add an exact-string unit test: such a test would only lock the prompt wording and would not observe the model's user-visible behavior.
 
-- requires natural Vietnamese business language;
-- prohibits copying tool names, data-field names, and technical identifiers into user-visible answers;
-- covers report data pasted by the user;
-- does not require any production behavior outside the prompt.
-
-The implementation follows prompt-only scope; therefore the automated test validates the prompt contract rather than making a nondeterministic live-model assertion.
+Verify the change by building the backend and sending representative pasted report JSON through the configured Azure chatbot. The returned narrative must explain the figures in natural Vietnamese without reproducing the supplied internal field names. Run the existing backend suite to detect unrelated regressions.
 
 ## Acceptance Criteria
 
