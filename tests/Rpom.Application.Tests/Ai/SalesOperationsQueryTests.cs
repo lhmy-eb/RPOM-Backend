@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Rpom.Application.Ai.SalesOperations.GetCartOperations;
+using Rpom.Application.Ai.SalesOperations.GetOrderItemOperations;
 using Rpom.Application.Ai.SalesOperations.GetTicketOperations;
 using Rpom.Application.Reports;
 using Rpom.Domain.Access;
@@ -189,6 +190,102 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         result.Value.Breakdowns.ByItem[19].ItemCode.Should().Be("AAA");
         result.Value.Breakdowns.ByItem.Take(20).Should().NotContain(x => x.ItemCode == "ZZZ");
         result.Value.Breakdowns.ByItem[^1].ItemCode.Should().Be("OTHER");
+    }
+
+    [Fact]
+    public async Task OrderItem_SeparatesRushStickyLateAndCompletionVarianceAcrossTheFullLifecycle()
+    {
+        OrderItemSeed seed = await SeedOrderItemOperationsAsync();
+
+        var result = await new GetOrderItemOperations.Handler(_ctx).Handle(
+            new GetOrderItemOperations.Query(Filter(), Limit: 3), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var response = result.Value;
+        response.Summary.DateBasis.Should().Be("orderItem.sentAt");
+        response.Summary.TotalLines.Should().Be(6);
+        response.Summary.TotalQuantity.Should().Be(4m);
+        response.Summary.RushedCount.Should().Be(1);
+        response.Summary.EverMarkedLateCount.Should().Be(1);
+        response.Summary.CompletedLateCount.Should().Be(0);
+        response.Breakdowns.ByStatus.Select(x => x.Status).Should().Equal(
+            OrderItemStatus.Pending,
+            OrderItemStatus.Processing,
+            OrderItemStatus.Ready,
+            OrderItemStatus.Done,
+            OrderItemStatus.Cancelled);
+        response.Breakdowns.ByItem.Sum(x => x.Quantity).Should().Be(4m);
+        response.Breakdowns.ByOrderingStaff.Sum(x => x.Quantity).Should().Be(4m);
+        response.Breakdowns.ByKitchenStation.Sum(x => x.Quantity).Should().Be(4m);
+        response.Rows.Should().HaveCount(3);
+        response.TotalCount.Should().Be(6);
+        response.IsTruncated.Should().BeTrue();
+
+        var complete = await new GetOrderItemOperations.Handler(_ctx).Handle(
+            new GetOrderItemOperations.Query(Filter(), Limit: 25), CancellationToken.None);
+        complete.IsSuccess.Should().BeTrue();
+        complete.Value.Rows.Single(x => x.IsLate).LateMinutes.Should().BeNegative();
+        complete.Value.Rows.Single(x => x.Status == OrderItemStatus.Cancelled).LateMinutes.Should().BeNull();
+        complete.Value.Rows.Single(x => x.Quantity < 0).OriginalOrderItemId.Should().Be(seed.DoneOrderItemId);
+        complete.Value.Rows.Single(x => x.Status == OrderItemStatus.Cancelled).CancellationReasonCode.Should().Be("OUT_OF_STOCK");
+        complete.Value.Rows.Single(x => x.Status == OrderItemStatus.Done && x.Quantity > 0).OrderItemDetailSummary
+            .Should().Be("MAIN_COMPONENT: Rice x1; MODIFIER: Egg x2 (+3)");
+        complete.Value.Rows.Select(x => x.OrderingStaffAccountId).Should().OnlyContain(x => x == seed.OrderingStaffId);
+    }
+
+    [Fact]
+    public async Task OrderItem_AppliesOperationalFiltersAndReturnsStableValidationFailures()
+    {
+        OrderItemSeed seed = await SeedOrderItemOperationsAsync();
+        var handler = new GetOrderItemOperations.Handler(_ctx);
+
+        var filtered = await handler.Handle(new GetOrderItemOperations.Query(
+            Filter(counterId: _counter.Id, areaId: _area.Id),
+            TicketId: seed.TicketId,
+            ItemId: seed.ItemId,
+            StaffAccountId: seed.OrderingStaffId,
+            KitchenStationId: seed.KitchenStationId,
+            TicketStatus: TicketStatus.Open,
+            OrderItemStatus: OrderItemStatus.Done,
+            Limit: 25), CancellationToken.None);
+        var invalidStatus = await handler.Handle(new GetOrderItemOperations.Query(
+            Filter(), TicketStatus: "UNKNOWN", Limit: 25), CancellationToken.None);
+        var invalidItemStatus = await handler.Handle(new GetOrderItemOperations.Query(
+            Filter(), OrderItemStatus: "UNKNOWN", Limit: 25), CancellationToken.None);
+        var invalidLimit = await handler.Handle(new GetOrderItemOperations.Query(Filter(), Limit: 201), CancellationToken.None);
+
+        filtered.IsSuccess.Should().BeTrue();
+        filtered.Value.Rows.Should().ContainSingle(x => x.OrderItemId == seed.DoneOrderItemId);
+        invalidStatus.IsFailure.Should().BeTrue();
+        invalidItemStatus.IsFailure.Should().BeTrue();
+        invalidLimit.IsFailure.Should().BeTrue();
+        new[] { invalidStatus, invalidItemStatus, invalidLimit }.Should().OnlyContain(result =>
+            result.Error.Code == "SalesOperations.InvalidArguments" &&
+            result.Error.Type == Rpom.Domain.Common.ErrorType.Validation);
+    }
+
+    [Fact]
+    public async Task OrderItem_CollapsesHighCardinalityBreakdownsWithoutLosingSignedTotalsOrCounts()
+    {
+        OrderItemSeed seed = await SeedOrderItemOperationsAsync();
+        await SeedHighCardinalityOrderItemLinesAsync(seed.TicketId);
+
+        var result = await new GetOrderItemOperations.Handler(_ctx).Handle(
+            new GetOrderItemOperations.Query(Filter(), Limit: 200), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Breakdowns.ByItem.Should().HaveCount(21);
+        result.Value.Breakdowns.ByItem[^1].ItemCode.Should().Be("OTHER");
+        result.Value.Breakdowns.ByItem.Sum(x => x.LineCount).Should().Be(result.Value.Summary.TotalLines);
+        result.Value.Breakdowns.ByItem.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
+        result.Value.Breakdowns.ByOrderingStaff.Should().HaveCount(21);
+        result.Value.Breakdowns.ByOrderingStaff[^1].StaffName.Should().Be("Other");
+        result.Value.Breakdowns.ByOrderingStaff.Sum(x => x.LineCount).Should().Be(result.Value.Summary.TotalLines);
+        result.Value.Breakdowns.ByOrderingStaff.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
+        result.Value.Breakdowns.ByKitchenStation.Should().HaveCount(21);
+        result.Value.Breakdowns.ByKitchenStation[^1].KitchenStationCode.Should().Be("OTHER");
+        result.Value.Breakdowns.ByKitchenStation.Sum(x => x.LineCount).Should().Be(result.Value.Summary.TotalLines);
+        result.Value.Breakdowns.ByKitchenStation.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
     }
 
     private ReportFilter Filter(int? counterId = null, int? areaId = null) => new(_day.Date, _day.Date, counterId, areaId, null, null);
@@ -401,5 +498,119 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         return ticket.Id;
     }
 
+    private async Task<OrderItemSeed> SeedOrderItemOperationsAsync()
+    {
+        var orderingStaff = new StaffAccount { Id = 30, Username = "ordering", FullName = "Ordering staff", PasswordHash = "hash", RoleId = 1, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var waiter = new StaffAccount { Id = 31, Username = "waiter", FullName = "Ticket waiter", PasswordHash = "hash", RoleId = 1, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var uom = new Uom { Code = "BOWL", Name = "Bowl", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var station = new KitchenStation { Code = "HOT", Name = "Hot kitchen", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var reason = new CancellationReason { Code = "OUT_OF_STOCK", Name = "Out of stock", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        _ctx.AddRange(orderingStaff, waiter, uom, station, reason);
+        await _ctx.SaveChangesAsync();
+
+        var item = new Item { Code = "NOODLE", Name = "Noodle", BaseUomId = uom.Id, KitchenStationId = station.Id, VatPercent = 0m, IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        _ctx.Items.Add(item);
+        await _ctx.SaveChangesAsync();
+
+        var ticket = new Ticket
+        {
+            Code = "ORDER-ITEM-1", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, WaiterStaffId = waiter.Id, Status = TicketStatus.Open,
+            GuestCount = 2, OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+        };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+
+        var orders = Enumerable.Range(1, 6).Select(number => new Order
+        {
+            TicketId = ticket.Id, OrderNumber = (short)number, Status = OrderStatus.Sent, SentAt = _day.AddHours(number),
+            CreatedByStaffId = orderingStaff.Id, CreatedAt = _day, UpdatedAt = _day,
+        }).ToList();
+        _ctx.Orders.AddRange(orders);
+        await _ctx.SaveChangesAsync();
+
+        OrderItem NewLine(Order order, string status, decimal quantity, DateTime sentAt) => new()
+        {
+            OrderId = order.Id, TicketId = ticket.Id, ItemId = item.Id, ItemCode = "NOODLE", ItemName = "Noodle",
+            UomId = uom.Id, UomCode = "BOWL", UomName = "Bowl", KitchenStationId = station.Id, Status = status,
+            Quantity = quantity, UnitPrice = 10m, LineSubtotal = quantity * 10m, LineTotal = quantity * 10m,
+            SentAt = sentAt, CreatedAt = sentAt, UpdatedAt = sentAt,
+        };
+
+        var pending = NewLine(orders[0], OrderItemStatus.Pending, 1m, _day.AddHours(1));
+        pending.IsRushed = true;
+        var processing = NewLine(orders[1], OrderItemStatus.Processing, 1m, _day.AddHours(2));
+        processing.StartCookAt = _day.AddHours(2).AddMinutes(2);
+        var ready = NewLine(orders[2], OrderItemStatus.Ready, 1m, _day.AddHours(3));
+        ready.StartCookAt = _day.AddHours(3).AddMinutes(1);
+        ready.ReadyAt = _day.AddHours(3).AddMinutes(4);
+        var done = NewLine(orders[3], OrderItemStatus.Done, 2m, _day.AddHours(4));
+        done.IsLate = true;
+        done.StartCookAt = _day.AddHours(4).AddMinutes(1);
+        done.ReadyAt = _day.AddHours(4).AddMinutes(3);
+        done.DoneAt = _day.AddHours(4).AddMinutes(8);
+        done.LateMinutes = -2;
+        var cancelled = NewLine(orders[4], OrderItemStatus.Cancelled, 1m, _day.AddHours(5));
+        cancelled.CancelledAt = _day.AddHours(5).AddMinutes(1);
+        cancelled.CancellationReasonId = reason.Id;
+        cancelled.CancellationNote = "No ingredients";
+        _ctx.OrderItems.AddRange(pending, processing, ready, done, cancelled);
+        await _ctx.SaveChangesAsync();
+
+        var refund = NewLine(orders[5], OrderItemStatus.Done, -2m, _day.AddHours(6));
+        refund.OriginalOrderItemId = done.Id;
+        refund.DoneAt = _day.AddHours(6).AddMinutes(1);
+        refund.LateMinutes = -4;
+        _ctx.OrderItems.Add(refund);
+        _ctx.OrderItemDetails.AddRange(
+            new OrderItemDetail { OrderItemId = done.Id, ItemId = item.Id, ItemName = "Rice", ComponentType = ComponentType.MainComponent, Quantity = 1m, ExtraPrice = 0m, CreatedAt = _day, UpdatedAt = _day },
+            new OrderItemDetail { OrderItemId = done.Id, ItemId = item.Id, ItemName = "Egg", ComponentType = ComponentType.Modifier, Quantity = 2m, ExtraPrice = 3m, CreatedAt = _day, UpdatedAt = _day });
+        await _ctx.SaveChangesAsync();
+
+        return new OrderItemSeed(ticket.Id, item.Id, orderingStaff.Id, station.Id, done.Id);
+    }
+
+    private async Task SeedHighCardinalityOrderItemLinesAsync(long ticketId)
+    {
+        Uom uom = await _ctx.Uoms.OrderBy(x => x.Id).FirstAsync();
+        var staff = Enumerable.Range(0, 21).Select(index => new StaffAccount
+        {
+            Id = 40 + index, Username = $"order-staff-{index}", FullName = $"Order staff {index}", PasswordHash = "hash", RoleId = 1,
+            IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+        }).ToList();
+        var stations = Enumerable.Range(0, 21).Select(index => new KitchenStation
+        {
+            Code = $"ST-{index:00}", Name = $"Station {index}", IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+        }).ToList();
+        _ctx.AddRange(staff);
+        _ctx.AddRange(stations);
+        await _ctx.SaveChangesAsync();
+
+        var items = Enumerable.Range(0, 21).Select(index => new Item
+        {
+            Code = $"ORDER-ITEM-{index:00}", Name = $"Order item {index}", BaseUomId = uom.Id, KitchenStationId = stations[index].Id,
+            VatPercent = 0m, IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+        }).ToList();
+        _ctx.Items.AddRange(items);
+        await _ctx.SaveChangesAsync();
+
+        var orders = Enumerable.Range(0, 21).Select(index => new Order
+        {
+            TicketId = ticketId, OrderNumber = (short)(20 + index), Status = OrderStatus.Sent, SentAt = _day.AddHours(7),
+            CreatedByStaffId = staff[index].Id, CreatedAt = _day, UpdatedAt = _day,
+        }).ToList();
+        _ctx.Orders.AddRange(orders);
+        await _ctx.SaveChangesAsync();
+
+        _ctx.OrderItems.AddRange(Enumerable.Range(0, 21).Select(index => new OrderItem
+        {
+            OrderId = orders[index].Id, TicketId = ticketId, ItemId = items[index].Id, ItemCode = items[index].Code, ItemName = items[index].Name,
+            UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name, KitchenStationId = stations[index].Id, Status = OrderItemStatus.Pending,
+            Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, SentAt = _day.AddHours(7), CreatedAt = _day, UpdatedAt = _day,
+        }));
+        await _ctx.SaveChangesAsync();
+    }
+
     private sealed record CartSeed(long FirstTicketId, long LatestCartItemId, int FirstItemId, int SecondCounterId, int SecondAreaId, int SecondStaffId);
+    private sealed record OrderItemSeed(long TicketId, int ItemId, int OrderingStaffId, int KitchenStationId, long DoneOrderItemId);
 }
