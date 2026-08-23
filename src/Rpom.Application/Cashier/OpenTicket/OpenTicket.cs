@@ -20,7 +20,7 @@ namespace Rpom.Application.Cashier.OpenTicket;
 ///     shiftId + cashDrawerSessionId are derived from the OPEN cash drawer at that counter (the
 ///     drawer carries the shift chosen when it was opened). Snapshots the area's service-charge
 ///     percents, marks the table OCCUPIED, and bumps FLOOR_PLAN. Requires the caller to hold the
-///     table operation lock. Multiple OPEN tickets per table are allowed (split bills).
+///     table operation lock. Whether another OPEN ticket may own the same table is mode-dependent.
 /// </summary>
 public static class OpenTicket
 {
@@ -43,11 +43,22 @@ public static class OpenTicket
         ICurrentStaff currentStaff,
         IDateTimeProvider clock,
         ITableOperationGuard guard,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITicketTableModeService modeService,
+        ITableRowLockService rowLock,
+        IReservationHoldGuard reservationHoldGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             int staffId = currentStaff.StaffAccountId;
+
+            bool tableExists = await db.Tables
+                .AsNoTracking()
+                .AnyAsync(t => t.Id == request.TableId && t.IsActive, ct);
+            if (!tableExists)
+            {
+                return Result.Failure<Response>(TableErrors.NotFound);
+            }
 
             Result held = await guard.EnsureHeldAsync(request.TableId, staffId, ct);
             if (held.IsFailure)
@@ -55,7 +66,10 @@ public static class OpenTicket
                 return Result.Failure<Response>(held.Error);
             }
 
+            await rowLock.LockAsync([request.TableId], ct);
+
             var table = await db.Tables
+                .AsNoTracking()
                 .Where(t => t.Id == request.TableId && t.IsActive)
                 .Select(t => new
                 {
@@ -69,6 +83,24 @@ public static class OpenTicket
             if (table is null)
             {
                 return Result.Failure<Response>(TableErrors.NotFound);
+            }
+
+            int currentOwnerCount = await db.TicketTableAssignments
+                .AsNoTracking()
+                .CountAsync(x => x.TableId == request.TableId, ct);
+            Result holdAllowed = await reservationHoldGuard.EnsureOwnershipIncreaseAllowedAsync(
+                request.TableId,
+                consumingReservationId: null,
+                ct);
+            if (holdAllowed.IsFailure)
+            {
+                return Result.Failure<Response>(holdAllowed.Error);
+            }
+
+            TicketTableMode mode = await modeService.GetModeAsync(ct);
+            if (mode == TicketTableMode.Restaurant && currentOwnerCount > 0)
+            {
+                return Result.Failure<Response>(TicketErrors.TableAlreadyOwned);
             }
 
             var drawer = await db.CashDrawerSessions
@@ -103,6 +135,14 @@ public static class OpenTicket
             await db.SaveChangesAsync(ct);
 
             ticket.Code = $"TK-{now:yyyyMMdd}-{ticket.Id}";
+
+            db.TicketTableAssignments.Add(new TicketTableAssignment
+            {
+                TicketId = ticket.Id,
+                TableId = table.Id,
+                IsPrimary = true,
+                AssignedAt = now
+            });
 
             Table tableRow = await db.Tables.FirstAsync(t => t.Id == request.TableId, ct);
             tableRow.Status = TableStatus.Occupied;

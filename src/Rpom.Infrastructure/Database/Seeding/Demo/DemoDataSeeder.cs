@@ -1,5 +1,9 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Configuration;
+using Rpom.Domain.Configuration;
 
 namespace Rpom.Infrastructure.Database.Seeding.Demo;
 
@@ -17,6 +21,18 @@ public sealed class DemoDataSeeder(
         logger.LogInformation("Seeding demo data (Seed:Demo=true)…");
 
         await using AsyncServiceScope scope = serviceScopeFactory.CreateAsyncScope();
+
+        // The bundled demo represents a full-service restaurant. Essential seeding keeps the
+        // defensive QUICK_SERVICE default for normal installations; demo seeding intentionally
+        // selects RESTAURANT every time so a reset always returns to the documented demo profile.
+        ApplicationDbContext db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        ConfigValue ticketTableMode = await db.ConfigValues.SingleAsync(
+            row => row.Code == ConfigCodes.TicketAllowMultipleOpenTicketsPerTable,
+            ct);
+        ticketTableMode.Value = "false";
+        ticketTableMode.UpdatedAt = scope.ServiceProvider.GetRequiredService<IDateTimeProvider>().UtcNow;
+        ticketTableMode.UpdatedByStaffAccountId = null;
+        await db.SaveChangesAsync(ct);
 
         // 1. Restaurant layout (Counters, Areas, Tables, Shifts, UoMs, CancellationReasons)
         var restaurantSeeder = scope.ServiceProvider.GetRequiredService<DemoRestaurantSeeder>();

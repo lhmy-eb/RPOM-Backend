@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Access;
+using Rpom.Application.Configuration;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -15,6 +16,17 @@ namespace Rpom.Application.Tests.Seeding;
 public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<DemoSeedFixture>
 {
     private readonly SeedTestHost _host = fixture;
+
+    [Fact]
+    public async Task RestaurantDemo_DisablesMultipleOpenTicketsPerTable()
+    {
+        string? value = await _host.Db.ConfigValues
+            .Where(x => x.Code == ConfigCodes.TicketAllowMultipleOpenTicketsPerTable)
+            .Select(x => x.Value)
+            .SingleAsync();
+
+        value.Should().Be("false");
+    }
 
     // ── R1: category tree ─────────────────────────────────────────────────────
 
@@ -490,6 +502,15 @@ public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<
         (await _host.Db.Tickets.CountAsync()).Should().BeGreaterThan(0);
         (await _host.Db.TicketInvoices.CountAsync()).Should().BeGreaterThan(0);
         (await _host.Db.CashDrawerSessions.CountAsync()).Should().BeGreaterThan(0);
+
+        var invoiceTableCounts = await _host.Db.TicketInvoices
+            .Select(invoice => new
+            {
+                Total = invoice.Tables.Count,
+                Primary = invoice.Tables.Count(table => table.IsPrimary)
+            })
+            .ToListAsync();
+        invoiceTableCounts.Should().OnlyContain(x => x.Total >= 1 && x.Primary == 1);
     }
 
     [Fact] // seeded history must not leave the floor in a locked or half-open state

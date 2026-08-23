@@ -597,7 +597,7 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
     private Task<Result<CancelTicket.Response>> CancelTicketCall(long ticketId, int managerId, int reasonId, string? note)
     {
-        return new CancelTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        return new CancelTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(), TicketTableTestDoubles.RowLock(_ctx))
             .Handle(new CancelTicket.Command(ticketId, managerId, reasonId, note), CancellationToken.None);
     }
 
@@ -653,14 +653,16 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
 
     private async Task AcquireLock()
     {
-        var r = await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
+        var r = await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
         r.IsSuccess.Should().BeTrue();
     }
 
     private async Task<long> OpenTicket()
     {
-        var r = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var r = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
         r.IsSuccess.Should().BeTrue();
         return r.Value.TicketId;

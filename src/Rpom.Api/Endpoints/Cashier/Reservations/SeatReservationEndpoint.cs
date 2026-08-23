@@ -17,16 +17,17 @@ internal sealed class SeatReservationEndpoint : IEndpoint
                     var tables = request.Tables
                         .Select(t => new SeatReservation.SeatTable(t.TableId, t.GuestCount)).ToList();
                     Result<SeatReservation.Response> result =
-                        await sender.Send(new SeatReservation.Command(reservationId, tables), ct);
+                        await sender.Send(
+                            new SeatReservation.Command(reservationId, request.PrimaryTableId, tables), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.ReservationSeat)
             .WithTags("Reservations")
             .WithName("SeatReservation")
             .ProducesProblem(StatusCodes.Status409Conflict)
-            .WithSummary("Seat a reservation: open one ticket per selected table (UC-R3).");
+            .WithSummary("Seat a reservation using the configured ticket-table operating mode (UC-R3).");
     }
 
-    internal sealed record Request(IReadOnlyList<SeatTableRequest> Tables);
+    internal sealed record Request(int? PrimaryTableId, IReadOnlyList<SeatTableRequest> Tables);
     internal sealed record SeatTableRequest(int TableId, short GuestCount);
 }

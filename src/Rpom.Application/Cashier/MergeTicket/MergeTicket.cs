@@ -47,7 +47,9 @@ public static class MergeTicket
         IConfigValueService config,
         ITicketRecomputeService ticketRecompute,
         IRefreshPaymentTotalsService refreshPayments,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITicketTableModeService modeService,
+        ITableRowLockService rowLock) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -57,6 +59,40 @@ public static class MergeTicket
             int staffId = currentStaff.StaffAccountId;
             DateTime now = clock.UtcNow;
 
+            var discoveredTickets = await db.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == request.SourceTicketId || t.Id == request.DestinationTicketId)
+                .Select(t => new { t.Id, t.TableId, t.Status })
+                .ToListAsync(ct);
+            var discoveredSource = discoveredTickets.FirstOrDefault(t => t.Id == request.SourceTicketId);
+            var discoveredDestination = discoveredTickets.FirstOrDefault(t => t.Id == request.DestinationTicketId);
+            if (discoveredSource is null || discoveredDestination is null)
+                return Result.Failure<Response>(TicketErrors.NotFound);
+
+            if (discoveredSource.Status != TicketStatus.Open || discoveredDestination.Status != TicketStatus.Open)
+                return Result.Failure<Response>(TicketErrors.NotOpen);
+
+            var assignmentInfo = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(x => x.TicketId == request.SourceTicketId || x.TicketId == request.DestinationTicketId)
+                .Select(x => new { x.TicketId, x.TableId, x.Table.AreaId })
+                .ToListAsync(ct);
+            TicketTableMode mode = await modeService.GetModeAsync(ct);
+            if (mode == TicketTableMode.Restaurant
+                && assignmentInfo.Select(x => x.AreaId).Distinct().Count() != 1)
+            {
+                return Result.Failure<Response>(TicketErrors.MergeDifferentArea);
+            }
+
+            foreach (int primaryTableId in new[] { discoveredSource.TableId, discoveredDestination.TableId }
+                         .Distinct()
+                         .Order())
+            {
+                Result held = await guard.EnsureHeldAsync(primaryTableId, staffId, ct);
+                if (held.IsFailure) return Result.Failure<Response>(held.Error);
+            }
+            await rowLock.LockAsync(assignmentInfo.Select(x => x.TableId), ct);
+
             Ticket? source = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.SourceTicketId, ct);
             if (source is null) return Result.Failure<Response>(TicketErrors.NotFound);
             Ticket? dest = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.DestinationTicketId, ct);
@@ -64,6 +100,25 @@ public static class MergeTicket
 
             if (source.Status != TicketStatus.Open || dest.Status != TicketStatus.Open)
                 return Result.Failure<Response>(TicketErrors.NotOpen);
+
+            List<int> discoveredSourceTableIds = assignmentInfo
+                .Where(x => x.TicketId == source.Id)
+                .Select(x => x.TableId)
+                .ToList();
+            if (discoveredSourceTableIds.Count == 0) discoveredSourceTableIds.Add(discoveredSource.TableId);
+            List<int> discoveredDestinationTableIds = assignmentInfo
+                .Where(x => x.TicketId == dest.Id)
+                .Select(x => x.TableId)
+                .ToList();
+            if (discoveredDestinationTableIds.Count == 0)
+                discoveredDestinationTableIds.Add(discoveredDestination.TableId);
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, source.Id, discoveredSource.TableId, discoveredSourceTableIds, ct)
+                || !await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, dest.Id, discoveredDestination.TableId, discoveredDestinationTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
+            }
 
             if (source.AreaId != dest.AreaId)
                 return Result.Failure<Response>(TicketErrors.MergeDifferentArea);
@@ -78,10 +133,6 @@ public static class MergeTicket
                 .AnyAsync(p => (p.TicketId == source.Id || p.TicketId == dest.Id)
                                && p.Status == TicketPaymentStatus.Pending, ct);
             if (anyPending) return Result.Failure<Response>(PaymentErrors.PendingPaymentExists);
-
-            // lock source table before merge
-            Result heldSource = await guard.EnsureHeldAsync(source.TableId, staffId, ct);
-            if (heldSource.IsFailure) return Result.Failure<Response>(heldSource.Error);
 
             // DESTINATIOn table (ticket): If currently locked by ANOTHER staff member (active lock), prevent merging
             // (Available / old lock expired / locked by current staff -> allow)
@@ -274,13 +325,32 @@ public static class MergeTicket
             source.CancellationNote = $"Merged into ticket {dest.Code}";
             source.UpdatedAt = now;
 
-            bool otherOpenOnSourceTable = await db.Tickets
-                .AnyAsync(t => t.TableId == source.TableId && t.Id != source.Id && t.Status == TicketStatus.Open, ct);
-            Table sourceTable = await db.Tables.FirstAsync(t => t.Id == source.TableId, ct);
-            if (!otherOpenOnSourceTable)
+            List<TicketTableAssignment> sourceAssignments = await db.TicketTableAssignments
+                .Where(x => x.TicketId == source.Id)
+                .ToListAsync(ct);
+            List<int> sourceAssignmentTableIds = sourceAssignments.Select(x => x.TableId).ToList();
+            HashSet<int> destinationTableIds = (await db.TicketTableAssignments
+                    .AsNoTracking()
+                    .Where(x => x.TicketId == dest.Id)
+                    .Select(x => x.TableId)
+                    .ToListAsync(ct))
+                .ToHashSet();
+            db.TicketTableAssignments.RemoveRange(sourceAssignments);
+            if (mode == TicketTableMode.Restaurant)
             {
-                sourceTable.Status = TableStatus.Available;
-                sourceTable.UpdatedAt = now;
+                foreach (TicketTableAssignment assignment in sourceAssignments)
+                {
+                    if (destinationTableIds.Add(assignment.TableId))
+                    {
+                        db.TicketTableAssignments.Add(new TicketTableAssignment
+                        {
+                            TicketId = dest.Id,
+                            TableId = assignment.TableId,
+                            IsPrimary = false,
+                            AssignedAt = now
+                        });
+                    }
+                }
             }
 
             // Nhả khoá thao tác của bàn nguồn (ticket nguồn đã CANCELLED, không thao tác tiếp).
@@ -315,6 +385,7 @@ public static class MergeTicket
             try
             {
                 await db.SaveChangesAsync(ct);
+                await TicketTableStatusSynchronizer.RefreshAsync(db, sourceAssignmentTableIds, now, ct);
             }
             catch (DbUpdateConcurrencyException)
             {

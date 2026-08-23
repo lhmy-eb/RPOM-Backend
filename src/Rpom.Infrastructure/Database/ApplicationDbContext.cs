@@ -76,6 +76,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<CashDrawerSession> CashDrawerSessions => Set<CashDrawerSession>();
     public DbSet<CashDrawerCashCount> CashDrawerCashCounts => Set<CashDrawerCashCount>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
+    public DbSet<TicketTableAssignment> TicketTableAssignments => Set<TicketTableAssignment>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<CartItem> CartItems => Set<CartItem>();
     public DbSet<CartItemDetail> CartItemDetails => Set<CartItemDetail>();
@@ -86,6 +87,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<TicketItemSum> TicketItemSums => Set<TicketItemSum>();
     public DbSet<TicketInvoice> TicketInvoices => Set<TicketInvoice>();
     public DbSet<TicketInvoiceLine> TicketInvoiceLines => Set<TicketInvoiceLine>();
+    public DbSet<TicketInvoiceTable> TicketInvoiceTables => Set<TicketInvoiceTable>();
     public DbSet<EInvoice> EInvoices => Set<EInvoice>();
 
     // --- Area J: Documents (cash vouchers) ---

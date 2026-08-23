@@ -231,6 +231,12 @@ public sealed class PresentationReportHistorySeeder(
             ClosedAt = closedAt,
             CreatedAt = closedAt
         };
+        invoice.Tables.Add(new TicketInvoiceTable
+        {
+            TableId = table.Id,
+            TableCode = table.Code,
+            IsPrimary = true
+        });
 
         int displayOrder = 0;
         foreach ((Item item, decimal quantity) in lines)

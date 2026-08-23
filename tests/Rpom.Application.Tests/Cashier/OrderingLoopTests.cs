@@ -62,7 +62,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
         await AcquireLock();
 
         // Open ticket
-        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
         open.IsSuccess.Should().BeTrue();
         open.Value.Code.Should().StartWith("TK-");
@@ -107,7 +108,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     /// </summary>
     public async Task Open_WithoutLock_AcquiresIt()
     {
-        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
         open.IsSuccess.Should().BeTrue();
         (await _ctx.TableLocks.AnyAsync(l => l.TableId == _tableId)).Should().BeTrue();
@@ -122,7 +124,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
         await AcquireLock();
 
-        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
         open.IsFailure.Should().BeTrue();
         open.Error.Code.Should().Be("Ticket.NoOpenCashDrawer");
@@ -132,7 +135,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     public async Task Send_EmptyCart_Fails()
     {
         await AcquireLock();
-        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
 
         var send = await new SendOrder.Handler(_ctx, Staff(), Clock(), Guard(), TicketRecompute(), StockGate(), Version(), new PrintJobEnqueuer(_ctx, Clock()))
@@ -145,7 +149,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     public async Task PartialSend_KeepsRemainingInNewDraftBatch()
     {
         await AcquireLock();
-        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
 
         // Two lines in one draft order.
@@ -181,7 +186,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     public async Task PartialSend_UnknownCartItem_Fails()
     {
         await AcquireLock();
-        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
         await Add().Handle(new AddCartItem.Command(ticketId, _singleItemId, 1m, null, []), CancellationToken.None);
 
@@ -195,7 +201,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     public async Task Add_RemoveLeavesEmptyCart()
     {
         await AcquireLock();
-        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
 
         var add = await Add().Handle(
@@ -211,7 +218,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
     public async Task Update_QtyZero_RemovesCartItem()
     {
         await AcquireLock();
-        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
 
         var add = await Add().Handle(
@@ -233,7 +241,8 @@ public sealed class OrderingLoopTests : IAsyncLifetime
 
     private async Task AcquireLock()
     {
-        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
+        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
     }
 

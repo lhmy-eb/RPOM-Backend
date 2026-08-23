@@ -2,14 +2,20 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
+using Rpom.Application.Abstraction.Behaviors;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Cashier.AcquireTableLock;
 using Rpom.Application.Cashier.ReleaseTableLock;
 using Rpom.Domain.Access;
+using Rpom.Domain.Common;
 using Rpom.Domain.Restaurant;
+using Rpom.Domain.Operations;
+using Rpom.Domain.Sales;
+using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
@@ -22,20 +28,22 @@ public sealed class TableLockTests : IAsyncLifetime
     private readonly PostgreSqlContainer _db =
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
     private ApplicationDbContext _ctx = null!;
+    private DbContextOptions<ApplicationDbContext> _options = null!;
     private int _staffA;
     private int _staffB;
     private int _tableId;
+    private int _secondaryTableId;
 
     public async Task InitializeAsync()
     {
         await _db.StartAsync();
-        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+        _options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseNpgsql(
                 _db.GetConnectionString(),
                 o => o.MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default).UseVector())
             .UseSnakeCaseNamingConvention()
             .Options;
-        _ctx = new ApplicationDbContext(options);
+        _ctx = new ApplicationDbContext(_options);
         await _ctx.Database.MigrateAsync();
         await SeedAsync();
     }
@@ -55,6 +63,16 @@ public sealed class TableLockTests : IAsyncLifetime
         r.IsSuccess.Should().BeTrue();
         r.Value.StaffAccountId.Should().Be(_staffA);
         await version.Received(1).BumpAsync(VersionScopes.FloorPlan, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Acquire_ReturnsEffectiveConfiguredTtl()
+    {
+        var result = await Acquire(_staffA, configuredTtlSeconds: 15);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TtlSeconds.Should().Be(15);
+        (result.Value.ExpiresAt - result.Value.AcquiredAt).TotalSeconds.Should().Be(15);
     }
 
     [Fact]
@@ -96,7 +114,8 @@ public sealed class TableLockTests : IAsyncLifetime
     public async Task Release_Mine_RemovesLock()
     {
         await Acquire(_staffA);
-        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffA), Substitute.For<IVersionService>());
+        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffA), Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.QuickService));
         var r = await rel.Handle(new ReleaseTableLock.Command(_tableId), CancellationToken.None);
 
         r.IsSuccess.Should().BeTrue();
@@ -107,7 +126,8 @@ public sealed class TableLockTests : IAsyncLifetime
     public async Task Release_NotMine_NoOp()
     {
         await Acquire(_staffA);
-        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffB), Substitute.For<IVersionService>());
+        var rel = new ReleaseTableLock.Handler(_ctx, Staff(_staffB), Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.QuickService));
         var r = await rel.Handle(new ReleaseTableLock.Command(_tableId), CancellationToken.None);
 
         r.IsSuccess.Should().BeTrue();
@@ -159,6 +179,69 @@ public sealed class TableLockTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
         var row = await _ctx.TableLocks.FirstAsync(l => l.TableId == _tableId);
         row.StaffAccountId.Should().Be(_staffA);
+    }
+
+    [Fact]
+    public async Task Guard_TwoContextsContendingForMissingRow_ReturnsDomainConflict()
+    {
+        await using var contextA = new ApplicationDbContext(_options);
+        await using var contextB = new ApplicationDbContext(_options);
+        var guardA = new TableOperationGuard(contextA, Clock(), Config());
+        var guardB = new TableOperationGuard(contextB, Clock(), Config());
+
+        Result[] results = await Task.WhenAll(
+            guardA.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None),
+            guardB.EnsureHeldAsync(_tableId, _staffB, CancellationToken.None));
+
+        results.Count(result => result.IsSuccess).Should().Be(1);
+        results.Single(result => result.IsFailure).Error.Code.Should().Be("TableLock.HeldByOther");
+        (await _ctx.TableLocks.CountAsync(row => row.TableId == _tableId)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task TransactionPipeline_FailedResult_RollsBackAtomicGuardAcquisition()
+    {
+        var behavior = new TransactionPipelineBehavior<FailingCommand, Result>(_ctx);
+        var guard = new TableOperationGuard(_ctx, Clock(), Config());
+
+        Result response = await behavior.Handle(
+            new FailingCommand(),
+            async () =>
+            {
+                (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None))
+                    .IsSuccess.Should().BeTrue();
+                return Result.Failure(TableErrors.NotFound);
+            },
+            CancellationToken.None);
+
+        response.IsFailure.Should().BeTrue();
+        await using var verification = new ApplicationDbContext(_options);
+        (await verification.TableLocks.AnyAsync(row => row.TableId == _tableId)).Should().BeFalse();
+    }
+
+    /// <summary>
+    ///     Đối xứng với test trên: lệnh tự khai ICommitOnFailure giữ lại thứ nó đã ghi.
+    ///     Đây là điều PublishEInvoiceNow dựa vào để không mất RetryCount/LastError/định danh VAN.
+    /// </summary>
+    [Fact]
+    public async Task TransactionPipeline_CommitOnFailureCommand_KeepsWritesOnFailedResult()
+    {
+        var behavior = new TransactionPipelineBehavior<CommitOnFailureCommand, Result>(_ctx);
+        var guard = new TableOperationGuard(_ctx, Clock(), Config());
+
+        Result response = await behavior.Handle(
+            new CommitOnFailureCommand(),
+            async () =>
+            {
+                (await guard.EnsureHeldAsync(_tableId, _staffA, CancellationToken.None))
+                    .IsSuccess.Should().BeTrue();
+                return Result.Failure(TableErrors.NotFound);
+            },
+            CancellationToken.None);
+
+        response.IsFailure.Should().BeTrue();
+        await using var verification = new ApplicationDbContext(_options);
+        (await verification.TableLocks.AnyAsync(row => row.TableId == _tableId)).Should().BeTrue();
     }
 
     /// <summary>Left expired by someone else counts as abandoned — take it.</summary>
@@ -213,14 +296,68 @@ public sealed class TableLockTests : IAsyncLifetime
         result.Error.Code.Should().Be("TableLock.HeldByOther");
     }
 
+    [Fact]
+    public async Task Restaurant_AcquireThroughSecondary_CreatesOnlyCanonicalPrimaryLock()
+    {
+        var result = await Acquire(
+            _staffA, tableId: _secondaryTableId, mode: TicketTableMode.Restaurant);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TableId.Should().Be(_tableId);
+        (await _ctx.TableLocks.Select(x => x.TableId).ToListAsync()).Should().Equal(_tableId);
+    }
+
+    [Fact]
+    public async Task Restaurant_ReleaseThroughSecondary_RemovesCanonicalPrimaryLock()
+    {
+        await Acquire(_staffA, tableId: _secondaryTableId, mode: TicketTableMode.Restaurant);
+        var handler = new ReleaseTableLock.Handler(
+            _ctx,
+            Staff(_staffA),
+            Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.Restaurant));
+
+        var result = await handler.Handle(
+            new ReleaseTableLock.Command(_secondaryTableId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await _ctx.TableLocks.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task QuickService_AcquireLocksRequestedPhysicalTable()
+    {
+        var result = await Acquire(
+            _staffA, tableId: _secondaryTableId, mode: TicketTableMode.QuickService);
+
+        result.Value.TableId.Should().Be(_secondaryTableId);
+        (await _ctx.TableLocks.Select(x => x.TableId).ToListAsync()).Should().Equal(_secondaryTableId);
+    }
+
     // ---------- helpers ----------
 
+    private sealed record FailingCommand : ICommand;
+
+    private sealed record CommitOnFailureCommand : ICommand, ICommitOnFailure;
+
     private Task<Rpom.Domain.Common.Result<AcquireTableLock.Response>> Acquire(
-        int staffId, IVersionService? version = null)
+        int staffId,
+        IVersionService? version = null,
+        int? tableId = null,
+        TicketTableMode mode = TicketTableMode.QuickService,
+        int? configuredTtlSeconds = null)
         => new AcquireTableLock.Handler(
                 _ctx, Staff(staffId), Clock(),
-                version ?? Substitute.For<IVersionService>(), Config())
-            .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
+                version ?? Substitute.For<IVersionService>(), Config(configuredTtlSeconds), ModeService(mode),
+                new TableOperationGuard(_ctx, Clock(), Config(configuredTtlSeconds)))
+            .Handle(new AcquireTableLock.Command(tableId ?? _tableId), CancellationToken.None);
+
+    private static ITicketTableModeService ModeService(TicketTableMode mode)
+    {
+        var service = Substitute.For<ITicketTableModeService>();
+        service.GetModeAsync(Arg.Any<CancellationToken>()).Returns(mode);
+        return service;
+    }
 
     private ICurrentStaff Staff(int staffId)
     {
@@ -237,10 +374,12 @@ public sealed class TableLockTests : IAsyncLifetime
     }
 
     // Returns null for every code → GetIntAsync falls back to DefaultTtlSeconds (60).
-    private static Rpom.Application.Abstraction.Configuration.IConfigValueService Config()
+    private static Rpom.Application.Abstraction.Configuration.IConfigValueService Config(
+        int? configuredTtlSeconds = null)
     {
         var c = Substitute.For<Rpom.Application.Abstraction.Configuration.IConfigValueService>();
-        c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
+            configuredTtlSeconds?.ToString());
         return c;
     }
 
@@ -253,8 +392,20 @@ public sealed class TableLockTests : IAsyncLifetime
         var counter = new Counter { Name = "C", DisplayOrder = 1, IsActive = true, CreatedAt = now, UpdatedAt = now };
         var area = new Area { Counter = counter, Name = "A", DisplayOrder = 1, IsActive = true, ServiceChargePercent = 0m, ServiceChargeVatPercent = 0m, CreatedAt = now, UpdatedAt = now };
         var table = new Table { Area = area, Code = "T01", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = now, UpdatedAt = now };
-        _ctx.AddRange(role, a, b, counter, area, table);
+        var secondary = new Table { Area = area, Code = "T02", SeatCount = 4, Status = TableStatus.Occupied, IsActive = true, CreatedAt = now, UpdatedAt = now };
+        var shift = new Shift { Code = "S", Name = "Shift", BeginTime = new TimeOnly(0, 0), EndTime = new TimeOnly(23, 59), IsActive = true, CreatedAt = now, UpdatedAt = now };
+        _ctx.AddRange(role, a, b, counter, area, table, secondary, shift);
         await _ctx.SaveChangesAsync();
-        _staffA = a.Id; _staffB = b.Id; _tableId = table.Id;
+        var drawer = new CashDrawerSession { CounterId = counter.Id, ShiftId = shift.Id, OpenedByStaffAccountId = a.Id, Status = CashDrawerStatus.Open, OpeningCash = 0m, OpenedAt = now, CreatedAt = now, UpdatedAt = now };
+        _ctx.CashDrawerSessions.Add(drawer);
+        await _ctx.SaveChangesAsync();
+        var ticket = new Ticket { Code = "TK-LOCK", TableId = table.Id, AreaId = area.Id, CounterId = counter.Id, CashDrawerSessionId = drawer.Id, ShiftId = shift.Id, GuestCount = 2, WaiterStaffId = a.Id, Status = TicketStatus.Open, OpenedAt = now, CreatedAt = now, UpdatedAt = now };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+        _ctx.TicketTableAssignments.AddRange(
+            new TicketTableAssignment { TicketId = ticket.Id, TableId = table.Id, IsPrimary = true, AssignedAt = now },
+            new TicketTableAssignment { TicketId = ticket.Id, TableId = secondary.Id, IsPrimary = false, AssignedAt = now });
+        await _ctx.SaveChangesAsync();
+        _staffA = a.Id; _staffB = b.Id; _tableId = table.Id; _secondaryTableId = secondary.Id;
     }
 }

@@ -21,6 +21,7 @@ internal sealed class SplitTicketPreviewEndpoint : IEndpoint
                         request.DestinationTicketId,
                         request.DestinationTableId,
                         request.GuestCount,
+                        request.MovedGuestCount,
                         items), ct);
                     return result.MatchOk();
                 })
@@ -39,6 +40,7 @@ internal sealed class SplitTicketPreviewEndpoint : IEndpoint
         long? DestinationTicketId,
         int? DestinationTableId,
         short? GuestCount,
+        short? MovedGuestCount,
         IReadOnlyList<SplitItemRequest>? Items);
 
     internal sealed record SplitItemRequest(long OrderItemId, decimal Quantity);

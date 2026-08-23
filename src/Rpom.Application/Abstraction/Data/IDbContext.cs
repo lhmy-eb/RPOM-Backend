@@ -80,6 +80,7 @@ public interface IDbContext
     DbSet<CashDrawerSession> CashDrawerSessions { get; }
     DbSet<CashDrawerCashCount> CashDrawerCashCounts { get; }
     DbSet<Ticket> Tickets { get; }
+    DbSet<TicketTableAssignment> TicketTableAssignments { get; }
     DbSet<Order> Orders { get; }
     DbSet<CartItem> CartItems { get; }
     DbSet<CartItemDetail> CartItemDetails { get; }
@@ -90,6 +91,7 @@ public interface IDbContext
     DbSet<TicketItemSum> TicketItemSums { get; }
     DbSet<TicketInvoice> TicketInvoices { get; }
     DbSet<TicketInvoiceLine> TicketInvoiceLines { get; }
+    DbSet<TicketInvoiceTable> TicketInvoiceTables { get; }
     DbSet<Domain.Sales.EInvoice> EInvoices { get; }
 
     // --- Area J: Documents (cash vouchers) ---

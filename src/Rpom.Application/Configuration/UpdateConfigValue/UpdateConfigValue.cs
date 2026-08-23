@@ -28,7 +28,8 @@ public static class UpdateConfigValue
     internal sealed class Handler(
         IDbContext dbContext,
         ICurrentStaff currentStaff,
-        IDateTimeProvider clock) : ICommandHandler<Command, Response>
+        IDateTimeProvider clock,
+        TicketTableModeTransitionGuard modeTransitionGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -42,6 +43,16 @@ public static class UpdateConfigValue
             if (!ConfigValueType.IsValidValue(row.ValueType, request.Value))
             {
                 return Result.Failure<Response>(ConfigErrors.InvalidValueForType);
+            }
+
+            Result transition = await modeTransitionGuard.ValidateAsync(
+                row.Code,
+                row.Value,
+                request.Value,
+                ct);
+            if (transition.IsFailure)
+            {
+                return Result.Failure<Response>(transition.Error);
             }
 
             string? oldValue = row.Value;

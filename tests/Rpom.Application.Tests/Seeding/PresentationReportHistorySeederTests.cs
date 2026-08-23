@@ -34,6 +34,16 @@ public sealed class PresentationReportHistorySeederTests : IAsyncLifetime
         invoices.Select(x => x.ClosedAt.Date).Distinct().Should().HaveCount(31);
         invoices.Should().OnlyContain(x => x.TicketCode.StartsWith("RPT-202607-"));
 
+        var invoiceTableCounts = await _host.Db.TicketInvoices
+            .Where(x => x.ClosedAt >= from && x.ClosedAt < to)
+            .Select(invoice => new
+            {
+                Total = invoice.Tables.Count,
+                Primary = invoice.Tables.Count(table => table.IsPrimary)
+            })
+            .ToListAsync();
+        invoiceTableCounts.Should().OnlyContain(x => x.Total >= 1 && x.Primary == 1);
+
         int[] atcIds = [5, 10, 12, 42, 60, 62, 76, 89, 91];
         (await _host.Db.TicketInvoiceLines
                 .Where(x => x.TicketInvoice.ClosedAt >= from && x.TicketInvoice.ClosedAt < to)
@@ -71,6 +81,7 @@ public sealed class PresentationReportHistorySeederTests : IAsyncLifetime
             Tickets = await _host.Db.Tickets.CountAsync(),
             Invoices = await _host.Db.TicketInvoices.CountAsync(),
             Lines = await _host.Db.TicketInvoiceLines.CountAsync(),
+            InvoiceTables = await _host.Db.TicketInvoiceTables.CountAsync(),
             Movements = await _host.Db.StockMovements.CountAsync()
         };
 
@@ -82,6 +93,7 @@ public sealed class PresentationReportHistorySeederTests : IAsyncLifetime
             Tickets = await _host.Db.Tickets.CountAsync(),
             Invoices = await _host.Db.TicketInvoices.CountAsync(),
             Lines = await _host.Db.TicketInvoiceLines.CountAsync(),
+            InvoiceTables = await _host.Db.TicketInvoiceTables.CountAsync(),
             Movements = await _host.Db.StockMovements.CountAsync()
         };
         after.Should().BeEquivalentTo(before);

@@ -42,18 +42,43 @@ public static class CloseTicket
         ITableOperationGuard guard,
         IVersionService versionService,
         IPrintJobEnqueuer printEnqueuer,
-        IConfigValueService config) : ICommandHandler<Command, Response>
+        IConfigValueService config,
+        ITableRowLockService rowLock) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             int staffId = currentStaff.StaffAccountId;
 
+            var discovered = await db.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == request.TicketId)
+                .Select(t => new { t.TableId, t.Status })
+                .FirstOrDefaultAsync(ct);
+            if (discovered is null) return Result.Failure<Response>(TicketErrors.NotFound);
+            if (discovered.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
+
+            List<int> discoveredTableIds = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(x => x.TicketId == request.TicketId)
+                .Select(x => x.TableId)
+                .ToListAsync(ct);
+            if (discoveredTableIds.Count == 0)
+            {
+                discoveredTableIds.Add(discovered.TableId);
+            }
+
+            Result held = await guard.EnsureHeldAsync(discovered.TableId, staffId, ct);
+            if (held.IsFailure) return Result.Failure<Response>(held.Error);
+            await rowLock.LockAsync(discoveredTableIds, ct);
+
             Ticket? ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.TicketId, ct);
             if (ticket is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (ticket.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
-
-            Result held = await guard.EnsureHeldAsync(ticket.TableId, staffId, ct);
-            if (held.IsFailure) return Result.Failure<Response>(held.Error);
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, ticket.Id, discovered.TableId, discoveredTableIds, ct))
+            {
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
+            }
 
             bool drawerOpen = await db.CashDrawerSessions
                 .AnyAsync(d => d.CounterId == ticket.CounterId && d.Status == CashDrawerStatus.Open, ct);
@@ -117,18 +142,24 @@ public static class CloseTicket
             ticket.ClosedAt = now;
             ticket.UpdatedAt = now;
 
-            bool otherOpenTicket = await db.Tickets
-                .AnyAsync(t => t.TableId == ticket.TableId && t.Id != ticket.Id && t.Status == TicketStatus.Open, ct);
-
-            Table tableRow = await db.Tables.FirstAsync(t => t.Id == ticket.TableId, ct);
-            if (!otherOpenTicket)
-            {
-                tableRow.Status = TableStatus.Available;
-                tableRow.UpdatedAt = now;
-            }
-            string tableStatus = tableRow.Status;
-
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
+
+            var ownedTables = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(x => x.TicketId == ticket.Id)
+                .Select(x => new { x.TableId, x.Table.Code, x.IsPrimary })
+                .OrderByDescending(x => x.IsPrimary)
+                .ThenBy(x => x.TableId)
+                .ToListAsync(ct);
+            if (ownedTables.Count == 0)
+            {
+                var legacyPrimary = await db.Tables.AsNoTracking()
+                    .Where(x => x.Id == ticket.TableId)
+                    .Select(x => new { TableId = x.Id, x.Code, IsPrimary = true })
+                    .SingleAsync(ct);
+                ownedTables.Add(legacyPrimary);
+            }
+            var primaryTable = ownedTables.Single(x => x.IsPrimary);
 
             // Create immutable invoice snapshot
             var itemSums = await db.TicketItemSums
@@ -143,8 +174,8 @@ public static class CloseTicket
                 CounterId = ticket.CounterId,
                 AreaId = ticket.AreaId,
                 ShiftId = ticket.ShiftId,
-                TableId = ticket.TableId,
-                TableCode = tableRow.Code,
+                TableId = primaryTable.TableId,
+                TableCode = primaryTable.Code,
                 GuestCount = ticket.GuestCount,
                 WaiterStaffId = ticket.WaiterStaffId,
                 WaiterName = ticket.WaiterStaff?.FullName,
@@ -186,9 +217,25 @@ public static class CloseTicket
                     TotalAmount = ts.TotalAmount,
                     DisplayOrder = ts.DisplayOrder,
                     CreatedAt = now
+                }).ToList(),
+                Tables = ownedTables.Select(table => new TicketInvoiceTable
+                {
+                    TableId = table.TableId,
+                    TableCode = table.Code,
+                    IsPrimary = table.IsPrimary
                 }).ToList()
             };
             db.TicketInvoices.Add(invoice);
+
+            List<TicketTableAssignment> liveAssignments = await db.TicketTableAssignments
+                .Where(x => x.TicketId == ticket.Id)
+                .ToListAsync(ct);
+            db.TicketTableAssignments.RemoveRange(liveAssignments);
+            TableLock? primaryLock = await db.TableLocks.FirstOrDefaultAsync(x => x.TableId == primaryTable.TableId, ct);
+            if (primaryLock is not null)
+            {
+                db.TableLocks.Remove(primaryLock);
+            }
 
             // Auto-create e-invoice request (máy tính tiền model) when enabled.
             bool einvoiceEnabled = await config.GetBoolAsync(ConfigCodes.EInvoiceEnabled, false, ct);
@@ -228,10 +275,19 @@ public static class CloseTicket
                 Timestamp = now,
                 Summary = $"Ticket closed: {ticket.Code}"
                           + (cancelledOrderIds.Count > 0 ? $" | auto-cancelled orders: {string.Join(", ", cancelledOrderIds)}" : "")
-                          + $" | table {ticket.TableId} → {tableStatus}",
+                          + $" | released {ownedTables.Count} table(s)",
             });
 
             await db.SaveChangesAsync(ct);
+            await TicketTableStatusSynchronizer.RefreshAsync(
+                db,
+                ownedTables.Select(x => x.TableId),
+                now,
+                ct);
+            string tableStatus = await db.Tables.AsNoTracking()
+                .Where(x => x.Id == primaryTable.TableId)
+                .Select(x => x.Status)
+                .SingleAsync(ct);
 
             // Auto-print final bill if configured.
             bool autoClose = await db.ConfigValues
