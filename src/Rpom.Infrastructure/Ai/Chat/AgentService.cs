@@ -18,7 +18,12 @@ internal sealed class AgentService(
 {
     private const int MaxRounds = 6;
 
-    public async Task<AgentTurnResult> RunAsync(int ownerStaffId, long? conversationId, string userMessage, CancellationToken ct)
+    public async Task<AgentTurnResult> RunAsync(
+        int ownerStaffId,
+        IReadOnlySet<string> effectivePermissions,
+        long? conversationId,
+        string userMessage,
+        CancellationToken ct)
     {
         DateTime now = clock.UtcNow;
         AiConversation convo = await LoadOrCreateConversationAsync(ownerStaffId, conversationId, now, ct);
@@ -61,10 +66,6 @@ internal sealed class AgentService(
         string narrative = "";
         int rid = 0;
         int totalTokens = 0; // accumulated across all round trips of this turn
-        // Task 10 supplies the request's effective permission set. Until then, deny data tools
-        // rather than granting report access solely because the caller has ai:ask.
-        IReadOnlySet<string> effectivePermissions = new HashSet<string>(StringComparer.Ordinal);
-
         for (int round = 0; round < MaxRounds; round++)
         {
             ChatCompletion? completion = await client.CompleteAsync(messages, AssistantTools.Defs, ct);
