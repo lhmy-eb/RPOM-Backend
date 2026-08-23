@@ -31,11 +31,11 @@ public static class UpdateEInvoiceBuyer
         {
             RuleFor(x => x.TicketId).GreaterThan(0);
             RuleFor(x => x.CustomerName).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.TaxCode).MaximumLength(20);
+            RuleFor(x => x.TaxCode).MaximumLength(20).TaxCodeFormat();
             RuleFor(x => x.Address).MaximumLength(500);
             RuleFor(x => x.Email).MaximumLength(200).EmailFormat();
             RuleFor(x => x.PhoneNumber).MaximumLength(20).PhoneFormat();
-            RuleFor(x => x.Cccd).MaximumLength(20);
+            RuleFor(x => x.Cccd).MaximumLength(20).CccdFormat();
         }
     }
 

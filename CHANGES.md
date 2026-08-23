@@ -52,7 +52,14 @@ on each use case via `.NotEmpty()`):
 - Email: `^[^@\s]+@[^@\s]+\.[^@\s]+$`.
 
 Errors surface as FluentValidation messages (Vietnamese) through the existing validation pipeline →
-RFC 7807. Covered by `ContactValidationTests` (20 cases). Purely additive; no schema/migration.
+RFC 7807. Covered by `ContactValidationTests`. Purely additive; no schema/migration.
+
+**Follow-up — tax code (MST) + CCCD/CMND format.** Added `ContactValidation.TaxCodeFormat()` /
+`CccdFormat()` and wired them into the two buyer commands that carry those fields
+(`UpdateTicketBuyer`, `UpdateEInvoiceBuyer`), alongside the existing length caps:
+- MST: `^\d{10}(-\d{3})?$` — 10 digits, optional `-`+3-digit branch (e.g. `0312345678-001`).
+- CCCD/CMND: `^(\d{9}|\d{12})$` — 12-digit CCCD or legacy 9-digit CMND.
+Same skip-when-empty semantics. `ContactValidationTests` now covers all four fields (39 cases).
 
 ---
 
