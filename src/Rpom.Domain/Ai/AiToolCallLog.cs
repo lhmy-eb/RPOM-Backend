@@ -5,7 +5,8 @@ namespace Rpom.Domain.Ai;
 /// <summary>
 ///     Audit trace of tool invocations within an ASSISTANT message. Sub-detail of AiMessage.
 ///     Indexable for metrics (usage, latency) + permission audit (REJECTED_PERMISSION).
-///     Every tool enforces calling user's permissions via StaffAccountPermission.
+///     Data tools enforce the calling user's mapped StaffAccountPermission; explainConcept and
+///     presentReport require only the chat endpoint's ai:ask permission.
 /// </summary>
 public class AiToolCallLog : Entity
 {
@@ -14,13 +15,21 @@ public class AiToolCallLog : Entity
     /// <summary>Parent ASSISTANT message that issued this tool call.</summary>
     public long MessageId { get; set; }
 
-    /// <summary>getSalesByPeriod | getStockLevel | predictStockoutTime | ... (10 v1 tools per Spec §5).</summary>
+    /// <summary>
+    ///     getSalesByPeriod | getTopSellers | compareSalesPeriods | analyzeItemPerformance |
+    ///     getStockLevel | getIngredientConsumption | getCashVariance | explainConcept | presentReport |
+    ///     getTopOrderStaffByItem | getTicketOperations | getCartOperations | getOrderItemOperations |
+    ///     getPaymentOperations.
+    /// </summary>
     public string ToolName { get; set; } = null!;
 
     /// <summary>Tool input parameters as JSON.</summary>
     public string InputJson { get; set; } = null!;
 
-    /// <summary>Tool output as JSON. NULL if tool errored.</summary>
+    /// <summary>
+    ///     Model-visible tool output for successes and structured errors. PostgreSQL jsonb may normalize
+    ///     formatting, so a reloaded value is JSON-semantically equal to the content sent to the model.
+    /// </summary>
     public string? OutputJson { get; set; }
 
     /// <summary>SUCCESS | ERROR | TIMEOUT | REJECTED_PERMISSION (see <see cref="AiToolCallStatus" />).</summary>
