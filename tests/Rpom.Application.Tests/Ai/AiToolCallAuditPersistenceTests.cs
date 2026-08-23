@@ -1,8 +1,10 @@
+using System.Text;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Rpom.Domain.Ai;
+using Rpom.Infrastructure.Ai.Chat;
 using Rpom.Infrastructure.Database;
 using Testcontainers.PostgreSql;
 
@@ -85,5 +87,67 @@ public sealed class AiToolCallAuditPersistenceTests : IAsyncLifetime
             JsonNode.DeepEquals(JsonNode.Parse(modelToolContents[index]), JsonNode.Parse(persisted[index].OutputJson!))
                 .Should().BeTrue();
         }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("not json")]
+    public async Task InputJson_NormalizesBlankAndMalformedToolArgumentsBeforeJsonbPersistence(string rawArguments)
+    {
+        DateTime now = DateTime.UtcNow;
+        var conversation = new AiConversation
+        {
+            Status = AiConversationStatus.Active,
+            StartedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        var message = new AiMessage
+        {
+            Conversation = conversation,
+            Role = AiMessageRole.ToolCall,
+            Content = "[]",
+            SequenceNumber = 1,
+            CreatedAt = now,
+        };
+        _ctx.AiToolCallLogs.Add(new AiToolCallLog
+        {
+            Message = message,
+            ToolName = "getSalesByPeriod",
+            InputJson = AgentService.NormalizeToolCallAuditInput(rawArguments),
+            OutputJson = "{\"error\":\"invalid_arguments\",\"type\":\"VALIDATION\"}",
+            Status = AiToolCallStatus.Error,
+            ErrorMessage = "structured tool error",
+            LatencyMs = 1,
+            CreatedAt = now,
+        });
+
+        await _ctx.SaveChangesAsync();
+        _ctx.ChangeTracker.Clear();
+
+        AiToolCallLog persisted = await _ctx.AiToolCallLogs.SingleAsync();
+        JsonNode? json = JsonNode.Parse(persisted.InputJson);
+        json.Should().NotBeNull();
+        if (string.IsNullOrWhiteSpace(rawArguments))
+        {
+            json!.AsObject().Should().BeEmpty();
+        }
+        else
+        {
+            json!.AsObject()["rawArguments"]!.GetValue<string>().Should().Be(rawArguments);
+        }
+    }
+
+    [Fact]
+    public void InputJson_BoundsHugeMultibyteMalformedArguments()
+    {
+        string rawArguments = "[" + new string('界', 20_000);
+
+        string normalized = AgentService.NormalizeToolCallAuditInput(rawArguments);
+
+        JsonNode.Parse(normalized).Should().NotBeNull();
+        Encoding.UTF8.GetByteCount(normalized).Should().BeLessThan(13_000);
+        JsonNode.Parse(normalized)!.AsObject()["rawArguments"]!.GetValue<string>().Length.Should().BeLessThan(rawArguments.Length);
     }
 }

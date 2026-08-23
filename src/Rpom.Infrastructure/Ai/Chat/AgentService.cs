@@ -134,7 +134,7 @@ internal sealed class AgentService(
                     {
                         Message = toolMsg,
                         ToolName = call.Function.Name,
-                        InputJson = call.Function.Arguments,
+                        InputJson = NormalizeToolCallAuditInput(call.Function.Arguments),
                         OutputJson = execution.OutputJson,
                         Status = execution.Status,
                         ErrorMessage = AssistantToolDispatcher.BoundErrorMessage(execution.ErrorMessage),
@@ -280,8 +280,7 @@ internal sealed class AgentService(
             }
             // Explicit full paths may end only in a top-level array. A breakdown container
             // remains ambiguous even when it currently has a single array property.
-            if (node.ValueKind != JsonValueKind.Array
-                || node.EnumerateArray().Any(element => element.ValueKind == JsonValueKind.Array))
+            if (node.ValueKind != JsonValueKind.Array || !IsFlatObjectArray(node))
             {
                 return null;
             }
@@ -306,15 +305,52 @@ internal sealed class AgentService(
         return RowsFrom(node);
     }
 
+    private static bool IsFlatObjectArray(JsonElement array) => array.EnumerateArray().All(row =>
+        row.ValueKind == JsonValueKind.Object
+        && row.EnumerateObject().All(property => property.Value.ValueKind is JsonValueKind.String
+            or JsonValueKind.Number
+            or JsonValueKind.True
+            or JsonValueKind.False
+            or JsonValueKind.Null));
+
+    /// <summary>
+    /// Produces JSON accepted by the <c>jsonb</c> audit column without changing the arguments sent
+    /// to the dispatcher. Valid model JSON is retained; invalid values are captured in a bounded
+    /// diagnostic wrapper so an audit-write failure can never abort the chat turn.
+    /// </summary>
+    internal static string NormalizeToolCallAuditInput(string? rawArguments)
+    {
+        if (string.IsNullOrWhiteSpace(rawArguments))
+        {
+            return "{}";
+        }
+
+        try
+        {
+            using JsonDocument _ = JsonDocument.Parse(rawArguments);
+            return rawArguments;
+        }
+        catch (JsonException)
+        {
+            const int maxRawCharacters = 2_048;
+            string boundedRaw = rawArguments.Length <= maxRawCharacters
+                ? rawArguments
+                : rawArguments[..maxRawCharacters];
+            return JsonSerializer.Serialize(new { rawArguments = boundedRaw });
+        }
+    }
+
     private async Task<AiConversation> LoadOrCreateConversationAsync(
         int ownerStaffId, long? id, DateTime now, CancellationToken ct)
     {
         if (id is long existing)
         {
-            var convo = await db.AiConversations.FindAsync([existing], ct);
+            var convo = await db.AiConversations.SingleOrDefaultAsync(
+                conversation => conversation.Id == existing && conversation.OwnerStaffId == ownerStaffId,
+                ct);
             if (convo is not null)
             {
-                return convo; // do not overwrite an existing conversation's owner
+                return convo;
             }
         }
         var created = new AiConversation

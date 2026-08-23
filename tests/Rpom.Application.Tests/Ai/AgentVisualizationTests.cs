@@ -33,6 +33,24 @@ public class AgentVisualizationTests
         AgentService.BuildVisualizations(Args("r1.breakdowns.byStatus"), cache)[0].Data.Should().BeNull();
     }
 
+    [Fact]
+    public void ResolveDataRef_RejectsNestedObjectsInOperationalRows_ButAcceptsFlatBreakdownAndRows()
+    {
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{"topStaffByItem":[{"itemName":"Coffee","staffName":"Alice","quantity":3}]},"rows":[{"itemName":"Coffee","topStaff":[{"staffName":"Alice","quantity":3}]}],"totalCount":1,"isTruncated":false}""").RootElement,
+        };
+
+        AgentService.BuildVisualizations(Args("r1.rows"), cache)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1.breakdowns.topStaffByItem"), cache)[0].Data.Should().ContainSingle();
+
+        var flatRows = new Dictionary<string, JsonElement>
+        {
+            ["r2"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{},"rows":[{"itemName":"Coffee","quantity":3,"active":true,"note":null}],"totalCount":1,"isTruncated":false}""").RootElement,
+        };
+        AgentService.BuildVisualizations(Args("r2.rows"), flatRows)[0].Data.Should().ContainSingle();
+    }
+
     private static JsonElement Args(string dataRef) => JsonDocument.Parse(
         $$"""{"visualizations":[{"kind":"chart","title":"test","dataRef":"{{dataRef}}"}]}""").RootElement;
 

@@ -10,6 +10,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Ai.LockSuggestions.RunLockSuggestionPipeline;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Ai;
+using Rpom.Infrastructure.Ai.Chat;
 
 namespace Rpom.Infrastructure.Ai;
 
@@ -86,12 +87,18 @@ internal sealed class LockSuggestionAdvisor(
             horizonUntil = orPlan.HorizonUntil,
             scarceMaterials = orPlan.ScarceMaterials.Select(m => new
             {
-                materialId = m.MaterialId, usableQty = m.UsableQty, requiredQty = m.RequiredQty, shortfallQty = m.ShortfallQty,
+                materialId = m.MaterialId,
+                usableQty = m.UsableQty,
+                requiredQty = m.RequiredQty,
+                shortfallQty = m.ShortfallQty,
             }),
             lockCandidates = orPlan.LockCandidates.Select(c => new
             {
-                itemId = c.ItemId, materialId = c.MaterialId, valueDensity = c.ValueDensity,
-                projectedConsumption = c.ProjectedConsumption, revenueShare = c.RevenueShare,
+                itemId = c.ItemId,
+                materialId = c.MaterialId,
+                valueDensity = c.ValueDensity,
+                projectedConsumption = c.ProjectedConsumption,
+                revenueShare = c.RevenueShare,
             }),
             projectedGain = orPlan.ProjectedGain,
         }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
@@ -247,7 +254,7 @@ internal sealed class LockSuggestionAdvisor(
                     {
                         Message = toolMsg,
                         ToolName = call.Function.Name,
-                        InputJson = call.Function.Arguments,
+                        InputJson = AgentService.NormalizeToolCallAuditInput(call.Function.Arguments),
                         OutputJson = status == AiToolCallStatus.Success ? output : null,
                         Status = status,
                         ErrorMessage = error,

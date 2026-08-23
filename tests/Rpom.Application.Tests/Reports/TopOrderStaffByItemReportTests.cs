@@ -151,6 +151,22 @@ public sealed class TopOrderStaffByItemReportTests : IAsyncLifetime
             new { ItemId = coffee.Id, ItemCode = "CF01", TotalQuantity = 2m });
     }
 
+    [Fact]
+    public async Task OrdersEqualQuantitySnapshotsByStableOrdinalItemFields()
+    {
+        var staff = await SeedStaffAsync((11, "alice", "Alice"));
+        var coffee = await SeedItemAsync("CF01", "Coffee");
+        await SeedLineAsync("later-code", TicketStatus.Closed, _day, staff[11].Id, coffee, 2m,
+            itemCode: "CF02", itemName: "Coffee");
+        await SeedLineAsync("earlier-code", TicketStatus.Closed, _day, staff[11].Id, coffee, 2m,
+            itemCode: "CF01", itemName: "Coffee");
+
+        var result = await new TopOrderStaffByItemReport.Handler(_ctx)
+            .Handle(new TopOrderStaffByItemReport.Query(Filter()), CancellationToken.None);
+
+        result.Value.Select(x => x.ItemCode).Should().Equal("CF01", "CF02");
+    }
+
     private ReportFilter Filter(int? counterId = null, int? areaId = null) =>
         new(_day.Date, _day.Date, counterId, areaId, null, null);
 

@@ -101,6 +101,9 @@ public static class TopOrderStaffByItemReport
                 })
                 .OrderByDescending(x => x.TotalQuantity)
                 .ThenBy(x => x.ItemId)
+                .ThenBy(x => x.ItemCode, StringComparer.Ordinal)
+                .ThenBy(x => x.ItemName, StringComparer.Ordinal)
+                .ThenBy(x => x.UomCode, StringComparer.Ordinal)
                 .ToList();
 
             return Result.Success<IReadOnlyList<Response>>(reports);
