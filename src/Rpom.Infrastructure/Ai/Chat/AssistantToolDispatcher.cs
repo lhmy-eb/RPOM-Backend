@@ -172,9 +172,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
                 || !TryNullableInt(args, "itemId", out int? itemId, out error)
                 || !TryString(args, "search", out string? search, out error))
                 return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            return await DispatchSimpleAsync(
+            return await DispatchTopOrderStaffByItemAsync(
                 () => sender.Send(new TopOrderStaffByItemReport.Query(filter, itemId, search), ct),
-                value => new { items = value }, toolResults, rid);
+                toolResults,
+                rid);
         }
 
         if (name == "getTicketOperations")
@@ -292,6 +293,95 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         toolResults[$"r{nextRid}"] = JsonDocument.Parse(payload.Json).RootElement.GetProperty("data").Clone();
         return new AssistantToolExecution(payload.Json, AiToolCallStatus.Success, null, nextRid);
     }
+
+    private async Task<AssistantToolExecution> DispatchTopOrderStaffByItemAsync(
+        Func<Task<Result<IReadOnlyList<TopOrderStaffByItemReport.Response>>>> send,
+        Dictionary<string, JsonElement> toolResults,
+        int rid)
+    {
+        Result<IReadOnlyList<TopOrderStaffByItemReport.Response>> result = await send();
+        if (result.IsFailure)
+            return QueryFailure(result.Error, rid);
+
+        IReadOnlyList<TopOrderStaffByItemReport.Response> items = result.Value;
+        var topItems = items.Take(10).ToList();
+        var flat = new List<object>();
+        foreach (TopOrderStaffByItemReport.Response item in topItems)
+        {
+            foreach (TopOrderStaffByItemReport.StaffRank staff in item.TopStaff)
+            {
+                flat.Add(new
+                {
+                    item.ItemId,
+                    item.ItemCode,
+                    item.ItemName,
+                    item.UomCode,
+                    ItemTotalQuantity = item.TotalQuantity,
+                    rank = (int?)staff.Rank,
+                    staffAccountId = (int?)staff.StaffAccountId,
+                    staffName = staff.StaffName,
+                    staffQuantity = staff.Quantity,
+                    percentageOfItemQuantity = staff.PercentageOfItemQuantity,
+                });
+            }
+
+            decimal otherQuantity = item.TotalQuantity - item.TopStaff.Sum(staff => staff.Quantity);
+            if (otherQuantity != 0m)
+            {
+                flat.Add(new
+                {
+                    item.ItemId,
+                    item.ItemCode,
+                    item.ItemName,
+                    item.UomCode,
+                    ItemTotalQuantity = item.TotalQuantity,
+                    rank = (int?)null,
+                    staffAccountId = (int?)null,
+                    staffName = "Other staff",
+                    staffQuantity = otherQuantity,
+                    percentageOfItemQuantity = Percent(otherQuantity, item.TotalQuantity),
+                });
+            }
+        }
+
+        if (items.Count > topItems.Count)
+        {
+            decimal otherItemsQuantity = items.Skip(topItems.Count).Sum(item => item.TotalQuantity);
+            flat.Add(new
+            {
+                itemId = (int?)null,
+                itemCode = "OTHER",
+                itemName = "Other items",
+                uomCode = (string?)null,
+                itemTotalQuantity = otherItemsQuantity,
+                rank = (int?)null,
+                staffAccountId = (int?)null,
+                staffName = "Other staff",
+                staffQuantity = otherItemsQuantity,
+                percentageOfItemQuantity = Percent(otherItemsQuantity, otherItemsQuantity),
+            });
+        }
+
+        var summary = new
+        {
+            dateBasis = "Ticket.ClosedAt",
+            totalItems = items.Count,
+            totalQuantity = items.Sum(item => item.TotalQuantity),
+        };
+        var breakdowns = new { topStaffByItem = flat };
+        AssistantToolPayloadResult payload = AssistantToolPayload.Create(
+            $"r{rid + 1}", summary, breakdowns, items, items.Count, AssistantToolPayload.DefaultRowLimit);
+        if (payload.Error is not null)
+            return FromPayload(payload, AiToolCallStatus.Error, payload.Error.Message, rid);
+
+        int nextRid = rid + 1;
+        toolResults[$"r{nextRid}"] = JsonDocument.Parse(payload.Json).RootElement.GetProperty("data").Clone();
+        return new AssistantToolExecution(payload.Json, AiToolCallStatus.Success, null, nextRid);
+    }
+
+    private static decimal Percent(decimal numerator, decimal denominator) => denominator == 0m
+        ? 0m
+        : Math.Round(numerator / denominator * 100m, 2, MidpointRounding.AwayFromZero);
 
     private static AssistantToolExecution QueryFailure(Error error, int rid)
     {
