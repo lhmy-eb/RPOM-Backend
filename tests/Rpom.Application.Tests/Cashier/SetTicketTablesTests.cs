@@ -336,6 +336,35 @@ public sealed class SetTicketTablesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ExistingSecondary_CanBePromotedRepeatedly_WithoutViolatingPrimaryConstraint()
+    {
+        for (int cycle = 0; cycle < 3; cycle++)
+        {
+            Result<SetT.Response> promoteB = await Handle(
+                _tableB,
+                [_tableA, _tableB],
+                TicketTableMode.Restaurant);
+
+            promoteB.IsSuccess.Should().BeTrue();
+            (await AssignmentsAsync()).Should().Equal(
+                (_tableA, false),
+                (_tableB, true));
+            _context.ChangeTracker.Clear();
+
+            Result<SetT.Response> promoteA = await Handle(
+                _tableA,
+                [_tableA, _tableB],
+                TicketTableMode.Restaurant);
+
+            promoteA.IsSuccess.Should().BeTrue();
+            (await AssignmentsAsync()).Should().Equal(
+                (_tableA, true),
+                (_tableB, false));
+            _context.ChangeTracker.Clear();
+        }
+    }
+
+    [Fact]
     public async Task AddedSecondaryTemporaryLock_IsRemovedWhenPrimaryStaysTheSame()
     {
         Result<SetT.Response> result = await Handle(

@@ -289,8 +289,31 @@ public static class SetTicketTables
                 ct);
             List<TicketTableAssignment> assignments = await db.TicketTableAssignments
                 .Where(row => row.TicketId == request.TicketId)
+                .OrderBy(row => row.TableId)
                 .ToListAsync(ct);
             int[] removedIds = discoveredTableIds.Except(requestedTableIds).ToArray();
+            TicketTableAssignment? oldPrimaryAssignment = assignments.SingleOrDefault(
+                assignment => assignment.IsPrimary);
+            bool promotesExistingAssignment = oldPrimaryAssignment is not null
+                                              && oldPrimaryAssignment.TableId != request.PrimaryTableId
+                                              && assignments.Any(assignment =>
+                                                  assignment.TableId == request.PrimaryTableId);
+            if (promotesExistingAssignment)
+            {
+                if (removedIds.Contains(oldPrimaryAssignment!.TableId))
+                {
+                    db.TicketTableAssignments.Remove(oldPrimaryAssignment);
+                    assignments.Remove(oldPrimaryAssignment);
+                }
+                else
+                {
+                    oldPrimaryAssignment!.IsPrimary = false;
+                }
+
+                // The filtered unique index is immediate, so the old primary must be
+                // persisted as non-primary before an existing assignment is promoted.
+                await db.SaveChangesAsync(ct);
+            }
             foreach (TicketTableAssignment assignment in assignments)
             {
                 if (removedIds.Contains(assignment.TableId))
