@@ -80,6 +80,37 @@ the counted closing cash, so existing sessions display consistently without a da
 
 ---
 
+## Phone / email format validation on write commands (2026-08-15)
+
+User-supplied phone and email were only length-capped (`MaximumLength`), never format-checked — any
+string ≤ limit was accepted. Added shared FluentValidation rule-builder extensions
+`ContactValidation.PhoneFormat()` / `EmailFormat()` (`src/Rpom.Application/Common/ContactValidation.cs`)
+and wired them into every command that takes such input:
+
+- `CreateStaffAccount`, `UpdateStaffAccount` — `Phone`, `Email`.
+- `CreateReservation` — `CustomerPhone` (required: kept `.NotEmpty()`, added format).
+- `UpdateTicketBuyer` — `Email`, `PhoneNumber`.
+- `UpdateEInvoiceBuyer` — **had no `Validator` at all**; added one mirroring `UpdateTicketBuyer`
+  (`TicketId`/`CustomerName`/`TaxCode`/`Address`/`Email`/`PhoneNumber`/`Cccd`) with the new format rules.
+
+Rules (format-only; skip null/empty so optional fields still pass when omitted — required-ness stays
+on each use case via `.NotEmpty()`):
+- Phone: `^(0\d{9,10}|\+84\d{9,10})$` — local `0`+9–10 digits or `+84`+9–10 digits, trimmed. No
+  spaces/dashes (handlers only `.Trim()`, so stored value stays canonical).
+- Email: `^[^@\s]+@[^@\s]+\.[^@\s]+$`.
+
+Errors surface as FluentValidation messages (Vietnamese) through the existing validation pipeline →
+RFC 7807. Covered by `ContactValidationTests`. Purely additive; no schema/migration.
+
+**Follow-up — tax code (MST) + CCCD/CMND format.** Added `ContactValidation.TaxCodeFormat()` /
+`CccdFormat()` and wired them into the two buyer commands that carry those fields
+(`UpdateTicketBuyer`, `UpdateEInvoiceBuyer`), alongside the existing length caps:
+- MST: `^\d{10}(-\d{3})?$` — 10 digits, optional `-`+3-digit branch (e.g. `0312345678-001`).
+- CCCD/CMND: `^(\d{9}|\d{12})$` — 12-digit CCCD or legacy 9-digit CMND.
+Same skip-when-empty semantics. `ContactValidationTests` now covers all four fields (39 cases).
+
+---
+
 ## Reservation hold-window overlap: exclusive boundaries (2026-08-15)
 
 `ReservationWindow.Overlaps` now uses **exclusive** boundaries (`aStart < bEnd && bStart < aEnd`

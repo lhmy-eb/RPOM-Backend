@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -31,8 +32,8 @@ public static class CreateStaffAccount
             RuleFor(x => x.Username).NotEmpty().MaximumLength(100);
             RuleFor(x => x.Password).NotEmpty().MinimumLength(6);
             RuleFor(x => x.FullName).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.Phone).MaximumLength(20);
-            RuleFor(x => x.Email).MaximumLength(200);
+            RuleFor(x => x.Phone).MaximumLength(20).PhoneFormat();
+            RuleFor(x => x.Email).MaximumLength(200).EmailFormat();
             RuleFor(x => x.RoleId).GreaterThan(0);
         }
     }
