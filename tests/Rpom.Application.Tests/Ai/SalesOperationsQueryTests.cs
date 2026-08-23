@@ -1,9 +1,11 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Rpom.Application.Ai.SalesOperations.GetCartOperations;
 using Rpom.Application.Ai.SalesOperations.GetTicketOperations;
 using Rpom.Application.Reports;
 using Rpom.Domain.Access;
+using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
@@ -93,7 +95,81 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
             .Should().NotContain(name => forbidden.Any(fragment => name.Contains(fragment, StringComparison.OrdinalIgnoreCase)));
     }
 
-    private ReportFilter Filter() => new(_day.Date, _day.Date, null, null, null, null);
+    [Fact]
+    public async Task Cart_UsesUpdatedAtAndFullSetAggregatesBeforeLimitingDetailRows()
+    {
+        CartSeed seed = await SeedCartOperationsAsync();
+
+        var result = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(), Limit: 1), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var response = result.Value;
+        response.Summary.DateBasis.Should().Be("cartItem.updatedAt");
+        response.Summary.TotalLines.Should().Be(3);
+        response.Summary.TotalQuantity.Should().Be(6m);
+        response.Summary.LineSubtotal.Should().Be(91m);
+        response.Summary.LineTotal.Should().Be(99m);
+        response.Breakdowns.ByItem.Sum(x => x.Quantity).Should().Be(6m);
+        response.Breakdowns.ByStaff.Sum(x => x.Quantity).Should().Be(6m);
+        response.Rows.Should().ContainSingle();
+        response.Rows[0].CartItemId.Should().Be(seed.LatestCartItemId);
+        response.Rows[0].ModifierComponentSummary.Should().Be("MAIN_COMPONENT: Rice x1; MODIFIER: Egg x2 (+3)");
+        response.Rows[0].LineSubtotal.Should().Be(44m);
+        response.Rows[0].LineTotal.Should().Be(48m);
+        response.ReturnedCount.Should().Be(1);
+        response.TotalCount.Should().Be(3);
+        response.IsTruncated.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Cart_AppliesLiveTicketAndDraftOrderFilters_AndRejectsInvalidLimit()
+    {
+        CartSeed seed = await SeedCartOperationsAsync();
+
+        var counterResult = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(counterId: seed.SecondCounterId), Limit: 25), CancellationToken.None);
+        var areaResult = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(areaId: seed.SecondAreaId), Limit: 25), CancellationToken.None);
+        var staffResult = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(), StaffAccountId: seed.SecondStaffId, Limit: 25), CancellationToken.None);
+        var ticketResult = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(), TicketId: seed.FirstTicketId, ItemId: seed.FirstItemId, DraftOrderNumber: 1, Limit: 25), CancellationToken.None);
+        var invalidLimit = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(), Limit: 201), CancellationToken.None);
+
+        counterResult.IsSuccess.Should().BeTrue();
+        counterResult.Value.Summary.TotalLines.Should().Be(1);
+        areaResult.IsSuccess.Should().BeTrue();
+        areaResult.Value.Summary.TotalLines.Should().Be(1);
+        staffResult.IsSuccess.Should().BeTrue();
+        staffResult.Value.Summary.TotalLines.Should().Be(1);
+        ticketResult.IsSuccess.Should().BeTrue();
+        ticketResult.Value.Summary.TotalLines.Should().Be(2);
+        invalidLimit.IsFailure.Should().BeTrue();
+        invalidLimit.Error.Code.Should().Be("SalesOperations.InvalidArguments");
+        invalidLimit.Error.Type.Should().Be(Rpom.Domain.Common.ErrorType.Validation);
+    }
+
+    [Fact]
+    public async Task Cart_CollapsesHighCardinalityItemAndStaffBreakdownsIntoOther()
+    {
+        CartSeed seed = await SeedCartOperationsAsync();
+        await SeedHighCardinalityCartLinesAsync(seed.FirstTicketId);
+
+        var result = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(), Limit: 200), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Breakdowns.ByItem.Should().HaveCount(21);
+        result.Value.Breakdowns.ByItem[^1].ItemCode.Should().Be("OTHER");
+        result.Value.Breakdowns.ByItem.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
+        result.Value.Breakdowns.ByStaff.Should().HaveCount(21);
+        result.Value.Breakdowns.ByStaff[^1].StaffName.Should().Be("Other");
+        result.Value.Breakdowns.ByStaff.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
+    }
+
+    private ReportFilter Filter(int? counterId = null, int? areaId = null) => new(_day.Date, _day.Date, counterId, areaId, null, null);
 
     private async Task SeedReferenceDataAsync()
     {
@@ -131,4 +207,114 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         });
         await _ctx.SaveChangesAsync();
     }
+
+    private async Task<CartSeed> SeedCartOperationsAsync()
+    {
+        var secondCounter = new Counter { Id = 2, Name = "Second", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var secondArea = new Area { Id = 2, Counter = secondCounter, Name = "Second area", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var secondTable = new Table { Id = 2, Area = secondArea, Code = "T2", SeatCount = 4, Status = TableStatus.Occupied, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var secondStaff = new StaffAccount { Id = 2, Username = "second", FullName = "Second staff", PasswordHash = "hash", RoleId = 1, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var uom = new Uom { Code = "PORTION", Name = "Portion", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var firstItem = new Item { Code = "COMBO", Name = "Combo", BaseUom = uom, VatPercent = 0m, IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var secondItem = new Item { Code = "DRINK", Name = "Drink", BaseUom = uom, VatPercent = 0m, IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var rice = new Item { Code = "RICE", Name = "Rice", BaseUom = uom, VatPercent = 0m, IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        var egg = new Item { Code = "EGG", Name = "Egg", BaseUom = uom, VatPercent = 0m, IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        _ctx.AddRange(secondCounter, secondArea, secondTable, secondStaff, uom, firstItem, secondItem, rice, egg);
+        await _ctx.SaveChangesAsync();
+
+        var firstTicket = new Ticket
+        {
+            Code = "CART-1", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
+            OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+        };
+        var secondTicket = new Ticket
+        {
+            Code = "CART-2", CounterId = secondCounter.Id, AreaId = secondArea.Id, TableId = secondTable.Id,
+            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
+            OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+        };
+        _ctx.AddRange(firstTicket, secondTicket);
+        await _ctx.SaveChangesAsync();
+
+        var firstOrder = new Order { TicketId = firstTicket.Id, OrderNumber = 1, Status = OrderStatus.Draft, CreatedByStaffId = 1, CreatedAt = _day, UpdatedAt = _day };
+        var secondOrder = new Order { TicketId = secondTicket.Id, OrderNumber = 1, Status = OrderStatus.Draft, CreatedByStaffId = secondStaff.Id, CreatedAt = _day, UpdatedAt = _day };
+        _ctx.AddRange(firstOrder, secondOrder);
+        await _ctx.SaveChangesAsync();
+
+        var latest = new CartItem
+        {
+            OrderId = firstOrder.Id, ItemId = firstItem.Id, ItemCode = "COMBO", ItemName = "Combo", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
+            Quantity = 2m, UnitPrice = 20m, ChoicePricePerUnit = 2m, LineSubtotal = 44m, LineTotal = 48m, Notes = "No onion",
+            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddHours(3),
+        };
+        var firstOlder = new CartItem
+        {
+            OrderId = firstOrder.Id, ItemId = firstItem.Id, ItemCode = "COMBO", ItemName = "Combo", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
+            Quantity = 1m, UnitPrice = 15m, ChoicePricePerUnit = 0m, LineSubtotal = 15m, LineTotal = 16m,
+            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddHours(2),
+        };
+        var secondLine = new CartItem
+        {
+            OrderId = secondOrder.Id, ItemId = secondItem.Id, ItemCode = "DRINK", ItemName = "Drink", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
+            Quantity = 3m, UnitPrice = 10m, ChoicePricePerUnit = 2m, LineSubtotal = 32m, LineTotal = 35m,
+            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddHours(1),
+        };
+        var staleByUpdatedAt = new CartItem
+        {
+            OrderId = firstOrder.Id, ItemId = secondItem.Id, ItemCode = "DRINK", ItemName = "Drink", UomId = uom.Id, UomCode = "PORTION", UomName = "Portion",
+            Quantity = 9m, UnitPrice = 10m, LineSubtotal = 90m, LineTotal = 90m,
+            CreatedAt = _day.AddHours(1), UpdatedAt = _day.AddDays(-1),
+        };
+        _ctx.AddRange(latest, firstOlder, secondLine, staleByUpdatedAt);
+        await _ctx.SaveChangesAsync();
+
+        _ctx.CartItemDetails.AddRange(
+            new CartItemDetail { CartItemId = latest.Id, ItemId = rice.Id, ItemName = "Rice", ComponentType = ComponentType.MainComponent, Quantity = 1m, ExtraPrice = 0m, CreatedAt = _day, UpdatedAt = _day },
+            new CartItemDetail { CartItemId = latest.Id, ItemId = egg.Id, ItemName = "Egg", ComponentType = ComponentType.Modifier, Quantity = 2m, ExtraPrice = 3m, CreatedAt = _day, UpdatedAt = _day });
+        await _ctx.SaveChangesAsync();
+
+        return new CartSeed(firstTicket.Id, latest.Id, firstItem.Id, secondCounter.Id, secondArea.Id, secondStaff.Id);
+    }
+
+    private async Task SeedHighCardinalityCartLinesAsync(long ticketId)
+    {
+        var uom = new Uom { Code = "EXTRA", Name = "Extra", IsActive = true, CreatedAt = _day, UpdatedAt = _day };
+        _ctx.Uoms.Add(uom);
+        await _ctx.SaveChangesAsync();
+
+        for (int index = 0; index < 21; index++)
+        {
+            var staff = new StaffAccount
+            {
+                Id = index + 3, Username = $"staff-{index}", FullName = $"Staff {index}", PasswordHash = "hash", RoleId = 1,
+                IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            };
+            var item = new Item
+            {
+                Code = $"EXTRA-{index:00}", Name = $"Extra {index}", BaseUomId = uom.Id, VatPercent = 0m,
+                IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            };
+            _ctx.AddRange(staff, item);
+            await _ctx.SaveChangesAsync();
+
+            var order = new Order
+            {
+                TicketId = ticketId, OrderNumber = (short)(index + 2), Status = OrderStatus.Draft, CreatedByStaffId = staff.Id,
+                CreatedAt = _day, UpdatedAt = _day,
+            };
+            _ctx.Orders.Add(order);
+            await _ctx.SaveChangesAsync();
+
+            _ctx.CartItems.Add(new CartItem
+            {
+                OrderId = order.Id, ItemId = item.Id, ItemCode = item.Code, ItemName = item.Name, UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name,
+                Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m,
+                CreatedAt = _day.AddHours(4), UpdatedAt = _day.AddHours(4),
+            });
+            await _ctx.SaveChangesAsync();
+        }
+    }
+
+    private sealed record CartSeed(long FirstTicketId, long LatestCartItemId, int FirstItemId, int SecondCounterId, int SecondAreaId, int SecondStaffId);
 }
