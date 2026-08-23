@@ -372,6 +372,8 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
             Filter(counterId: seed.OtherCounterId), Limit: 25), CancellationToken.None);
         var invalidStatus = await handler.Handle(new GetPaymentOperations.Query(Filter(), Status: "UNKNOWN", Limit: 25), CancellationToken.None);
         var invalidPendingExpiration = await handler.Handle(new GetPaymentOperations.Query(Filter(), PendingExpiration: "LATER", Limit: 25), CancellationToken.None);
+        var zeroCounter = await handler.Handle(new GetPaymentOperations.Query(Filter(counterId: 0), Limit: 25), CancellationToken.None);
+        var negativeArea = await handler.Handle(new GetPaymentOperations.Query(Filter(areaId: -1), Limit: 25), CancellationToken.None);
         var zeroLimit = await handler.Handle(new GetPaymentOperations.Query(Filter(), Limit: 0), CancellationToken.None);
         var invalidLimit = await handler.Handle(new GetPaymentOperations.Query(Filter(), Limit: 201), CancellationToken.None);
         var reversedDates = await handler.Handle(new GetPaymentOperations.Query(
@@ -383,10 +385,58 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         activePending.Value.Rows.Should().BeEmpty();
         wrongCounter.IsSuccess.Should().BeTrue();
         wrongCounter.Value.Rows.Should().BeEmpty();
-        new[] { invalidStatus, invalidPendingExpiration, zeroLimit, invalidLimit, reversedDates }.Should().OnlyContain(result =>
+        new[] { invalidStatus, invalidPendingExpiration, zeroCounter, negativeArea, zeroLimit, invalidLimit, reversedDates }.Should().OnlyContain(result =>
             result.IsFailure &&
             result.Error.Code == "SalesOperations.InvalidArguments" &&
             result.Error.Type == Rpom.Domain.Common.ErrorType.Validation);
+    }
+
+    [Fact]
+    public async Task Payment_UsesProcessedAtBeforeCreatedAtAndIncludesBothCalendarDateBoundaries()
+    {
+        PaymentSeed seed = await SeedPaymentOperationsAsync();
+        DateTime reportDay = _day.AddDays(2).Date;
+        DateTime endOfReportDay = reportDay.AddDays(1).AddTicks(-1);
+
+        _ctx.TicketPaymentDetails.AddRange(
+            new TicketPaymentDetail
+            {
+                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 10m, Status = TicketPaymentStatus.Success,
+                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddDays(-1), ProcessedAt = reportDay,
+                TransactionRef = "PAYMENT-LOWER-BOUNDARY", UpdatedAt = reportDay,
+            },
+            new TicketPaymentDetail
+            {
+                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 20m, Status = TicketPaymentStatus.Success,
+                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddDays(1), ProcessedAt = endOfReportDay,
+                TransactionRef = "PAYMENT-UPPER-BOUNDARY", UpdatedAt = reportDay,
+            },
+            new TicketPaymentDetail
+            {
+                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 30m, Status = TicketPaymentStatus.Pending,
+                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddHours(6), ProcessedAt = null,
+                TransactionRef = "PAYMENT-CREATED-FALLBACK", UpdatedAt = reportDay,
+            },
+            new TicketPaymentDetail
+            {
+                TicketId = seed.TicketId, PaymentMethodId = seed.QrPaymentMethodId, Amount = 40m, Status = TicketPaymentStatus.Success,
+                ProcessedByStaffId = seed.ProcessingStaffId, CreatedAt = reportDay.AddHours(8), ProcessedAt = reportDay.AddDays(1),
+                TransactionRef = "PAYMENT-PROCESSED-OUTSIDE", UpdatedAt = reportDay,
+            });
+        await _ctx.SaveChangesAsync();
+
+        var result = await new GetPaymentOperations.Handler(_ctx).Handle(
+            new GetPaymentOperations.Query(new ReportFilter(reportDay, reportDay, null, null, null, null), Limit: 25), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Rows.Select(row => row.TransactionReference).Should().Equal(
+            "PAYMENT-UPPER-BOUNDARY",
+            "PAYMENT-CREATED-FALLBACK",
+            "PAYMENT-LOWER-BOUNDARY");
+        result.Value.Rows.Single(row => row.TransactionReference == "PAYMENT-LOWER-BOUNDARY").EventAt.Should().Be(reportDay);
+        result.Value.Rows.Single(row => row.TransactionReference == "PAYMENT-UPPER-BOUNDARY").EventAt
+            .Should().BeCloseTo(endOfReportDay, TimeSpan.FromMicroseconds(1));
+        result.Value.Rows.Should().NotContain(row => row.TransactionReference == "PAYMENT-PROCESSED-OUTSIDE");
     }
 
     [Fact]

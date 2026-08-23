@@ -201,6 +201,10 @@ public static class GetPaymentOperations
         {
             if (query.Limit is < 1 or > 200)
                 return Failure<ValidatedFilters>("limit must be between 1 and 200");
+            if (query.Filter.CounterId is <= 0)
+                return Failure<ValidatedFilters>("counterId must be greater than 0");
+            if (query.Filter.AreaId is <= 0)
+                return Failure<ValidatedFilters>("areaId must be greater than 0");
             if (query.TicketId is <= 0)
                 return Failure<ValidatedFilters>("ticketId must be greater than 0");
             if (query.ProcessingStaffAccountId is <= 0)
