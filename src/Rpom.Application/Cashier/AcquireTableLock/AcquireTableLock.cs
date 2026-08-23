@@ -27,7 +27,8 @@ public static class AcquireTableLock
         int StaffAccountId,
         string StaffName,
         DateTime AcquiredAt,
-        DateTime ExpiresAt);
+        DateTime ExpiresAt,
+        int TtlSeconds);
 
     internal sealed class Handler(
         IDbContext db,
@@ -121,7 +122,7 @@ public static class AcquireTableLock
 
             return Result.Success(new Response(
                 lockRow.TableId, lockRow.StaffAccountId, lockRow.StaffName,
-                lockRow.AcquiredAt, lockRow.LastHeartbeatAt.AddSeconds(ttl)));
+                lockRow.AcquiredAt, lockRow.LastHeartbeatAt.AddSeconds(ttl), ttl));
         }
     }
 }

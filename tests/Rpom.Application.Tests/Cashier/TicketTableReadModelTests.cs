@@ -84,6 +84,7 @@ public sealed class TicketTableReadModelTests : IAsyncLifetime
         details.IsSuccess.Should().BeTrue();
         details.Value.Info.TableId.Should().Be(_tableA);
         details.Value.Tables.Select(x => x.TableId).Should().Equal(_tableA, _tableB, _tableC);
+        details.Value.Tables.Select(x => x.TableCode).Should().Equal("T10", "T01", "T02");
         details.Value.Tables.Single(x => x.IsPrimary).TableId.Should().Be(_tableA);
     }
 
@@ -125,9 +126,9 @@ public sealed class TicketTableReadModelTests : IAsyncLifetime
         var staff = new StaffAccount { Username = "read", PasswordHash = "x", FullName = "Read Staff", Role = role, IsActive = true, IsLocked = false, CreatedAt = now, UpdatedAt = now };
         var counter = new Counter { Name = "C1", DisplayOrder = 1, IsActive = true, CreatedAt = now, UpdatedAt = now };
         var area = new Area { Counter = counter, Name = "Main", DisplayOrder = 1, IsActive = true, ServiceChargePercent = 5m, ServiceChargeVatPercent = 8m, CreatedAt = now, UpdatedAt = now };
-        var a = Table(area, "A", now);
-        var b = Table(area, "B", now);
-        var c = Table(area, "C", now);
+        var a = Table(area, "T10", now);
+        var b = Table(area, "T01", now);
+        var c = Table(area, "T02", now);
         var shift = new Shift { Code = "S1", Name = "Shift", BeginTime = new TimeOnly(0, 0), EndTime = new TimeOnly(23, 59), IsActive = true, CreatedAt = now, UpdatedAt = now };
         _context.AddRange(role, staff, counter, area, a, b, c, shift);
         await _context.SaveChangesAsync();

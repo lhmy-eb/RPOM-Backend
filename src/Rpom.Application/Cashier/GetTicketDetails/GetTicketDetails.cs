@@ -276,8 +276,6 @@ public static class GetTicketDetails
 
             List<TableDto> tables = await db.TicketTableAssignments
                 .Where(row => row.TicketId == ticketId)
-                .OrderByDescending(row => row.IsPrimary)
-                .ThenBy(row => row.Table.Code)
                 .Select(row => new TableDto(
                     row.TableId,
                     row.Table.Code,
@@ -285,6 +283,11 @@ public static class GetTicketDetails
                     row.Table.Area.Name,
                     row.IsPrimary))
                 .ToListAsync(ct);
+            tables = tables
+                .OrderByDescending(row => row.IsPrimary)
+                .ThenBy(row => row.TableCode, StringComparer.Ordinal)
+                .ThenBy(row => row.TableId)
+                .ToList();
 
             var info = new Info(
                 t.Id, t.Code,

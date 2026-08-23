@@ -62,6 +62,16 @@ public sealed class TableLockTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Acquire_ReturnsEffectiveConfiguredTtl()
+    {
+        var result = await Acquire(_staffA, configuredTtlSeconds: 15);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.TtlSeconds.Should().Be(15);
+        (result.Value.ExpiresAt - result.Value.AcquiredAt).TotalSeconds.Should().Be(15);
+    }
+
+    [Fact]
     public async Task Acquire_Mine_IsHeartbeat_NoBump()
     {
         await Acquire(_staffA);
@@ -263,10 +273,11 @@ public sealed class TableLockTests : IAsyncLifetime
         int staffId,
         IVersionService? version = null,
         int? tableId = null,
-        TicketTableMode mode = TicketTableMode.QuickService)
+        TicketTableMode mode = TicketTableMode.QuickService,
+        int? configuredTtlSeconds = null)
         => new AcquireTableLock.Handler(
                 _ctx, Staff(staffId), Clock(),
-                version ?? Substitute.For<IVersionService>(), Config(), ModeService(mode))
+                version ?? Substitute.For<IVersionService>(), Config(configuredTtlSeconds), ModeService(mode))
             .Handle(new AcquireTableLock.Command(tableId ?? _tableId), CancellationToken.None);
 
     private static ITicketTableModeService ModeService(TicketTableMode mode)
@@ -291,10 +302,12 @@ public sealed class TableLockTests : IAsyncLifetime
     }
 
     // Returns null for every code → GetIntAsync falls back to DefaultTtlSeconds (60).
-    private static Rpom.Application.Abstraction.Configuration.IConfigValueService Config()
+    private static Rpom.Application.Abstraction.Configuration.IConfigValueService Config(
+        int? configuredTtlSeconds = null)
     {
         var c = Substitute.For<Rpom.Application.Abstraction.Configuration.IConfigValueService>();
-        c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        c.GetAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(
+            configuredTtlSeconds?.ToString());
         return c;
     }
 
