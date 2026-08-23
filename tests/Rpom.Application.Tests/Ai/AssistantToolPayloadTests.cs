@@ -89,6 +89,47 @@ public class AssistantToolPayloadTests
     }
 
     [Fact]
+    public void Create_NeverReturnsMoreRowsThanTheDeclaredFullResultCount()
+    {
+        var rows = Enumerable.Range(1, 5).Select(i => new { sequence = i }).ToList();
+
+        AssistantToolPayloadResult output = AssistantToolPayload.Create(
+            "r-count", new { total = 2 }, new { byStatus = Array.Empty<object>() }, rows, 2, 200);
+
+        output.Error.Should().BeNull();
+        output.Data!.ReturnedCount.Should().Be(2);
+        output.Data.TotalCount.Should().Be(2);
+        output.Data.IsTruncated.Should().BeFalse();
+        output.Data.Rows.EnumerateArray().Select(row => row.GetProperty("sequence").GetInt32()).Should().Equal(1, 2);
+        Encoding.UTF8.GetByteCount(output.Json).Should().BeLessThanOrEqualTo(16 * 1024);
+    }
+
+    [Fact]
+    public void Create_ReturnsNoRowsWhenTheDeclaredFullResultCountIsZero()
+    {
+        AssistantToolPayloadResult output = AssistantToolPayload.Create(
+            "r-zero", new { total = 0 }, new { byStatus = Array.Empty<object>() },
+            new[] { new { sequence = 1 } }, 0, 1);
+
+        output.Error.Should().BeNull();
+        output.Data!.ReturnedCount.Should().Be(0);
+        output.Data.TotalCount.Should().Be(0);
+        output.Data.IsTruncated.Should().BeFalse();
+        output.Data.Rows.GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public void Create_ReturnsStableValidationErrorForANegativeTotalCount()
+    {
+        AssistantToolPayloadResult output = AssistantToolPayload.Create(
+            "r-negative", new { total = -1 }, new { byStatus = Array.Empty<object>() },
+            Array.Empty<object>(), -1, 1);
+
+        output.Data.Should().BeNull();
+        output.Json.Should().Be("""{"error":"invalid_arguments","code":"validation.invalid_total_count","message":"totalCount must not be negative","type":"VALIDATION"}""");
+    }
+
+    [Fact]
     public void Create_ReturnsPayloadTooLargeWithoutAlteringAggregatesWhenZeroRowsCannotFit()
     {
         AssistantToolPayloadResult output = AssistantToolPayload.Create(

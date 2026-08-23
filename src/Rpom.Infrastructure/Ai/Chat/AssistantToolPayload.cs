@@ -24,6 +24,9 @@ internal static class AssistantToolPayload
         int totalCount,
         int? requestedLimit = null)
     {
+        if (totalCount < 0)
+            return InvalidArguments("validation.invalid_total_count", "totalCount must not be negative");
+
         int limit = requestedLimit ?? DefaultRowLimit;
         if (limit is < 1 or > MaximumRowLimit)
             return InvalidArguments("validation.invalid_range", "limit must be between 1 and 200");
@@ -31,7 +34,7 @@ internal static class AssistantToolPayload
         JsonElement summaryElement = ToElement(summary);
         JsonElement breakdownsElement = ToElement(breakdowns);
         JsonElement[] rowElements = rows.Select(ToElement).ToArray();
-        int returnedCount = Math.Min(limit, rowElements.Length);
+        int returnedCount = Math.Min(Math.Min(limit, rowElements.Length), totalCount);
 
         while (true)
         {
