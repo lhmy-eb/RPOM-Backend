@@ -252,6 +252,9 @@ public static class GetCartOperations
                     group.Sum(row => row.LineTotal)))
                 .OrderByDescending(item => item.Quantity)
                 .ThenBy(item => item.ItemId)
+                .ThenBy(item => item.ItemCode, StringComparer.Ordinal)
+                .ThenBy(item => item.ItemName, StringComparer.Ordinal)
+                .ThenBy(item => item.UomCode, StringComparer.Ordinal)
                 .ToList();
 
             if (items.Count <= 20)

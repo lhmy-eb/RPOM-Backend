@@ -163,10 +163,32 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         result.Value.Breakdowns.ByItem.Should().HaveCount(21);
         result.Value.Breakdowns.ByItem[^1].ItemCode.Should().Be("OTHER");
+        result.Value.Breakdowns.ByItem.Take(2).Select(x => x.ItemCode).Should().Equal("COMBO", "DRINK");
+        result.Value.Breakdowns.ByItem.Sum(x => x.LineCount).Should().Be(result.Value.Summary.TotalLines);
         result.Value.Breakdowns.ByItem.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
+        result.Value.Breakdowns.ByItem.Sum(x => x.LineTotal).Should().Be(result.Value.Summary.LineTotal);
         result.Value.Breakdowns.ByStaff.Should().HaveCount(21);
         result.Value.Breakdowns.ByStaff[^1].StaffName.Should().Be("Other");
+        result.Value.Breakdowns.ByStaff.Take(2).Select(x => x.StaffAccountId).Should().Equal(1, 2);
+        result.Value.Breakdowns.ByStaff.Sum(x => x.LineCount).Should().Be(result.Value.Summary.TotalLines);
         result.Value.Breakdowns.ByStaff.Sum(x => x.Quantity).Should().Be(result.Value.Summary.TotalQuantity);
+        result.Value.Breakdowns.ByStaff.Sum(x => x.LineTotal).Should().Be(result.Value.Summary.LineTotal);
+    }
+
+    [Fact]
+    public async Task Cart_OrdersEqualQuantitySnapshotBucketsByFullSnapshotKeyAtCapBoundary()
+    {
+        await SeedCartOperationsAsync();
+        long ticketId = await SeedSnapshotTieCartLinesAsync();
+
+        var result = await new GetCartOperations.Handler(_ctx).Handle(
+            new GetCartOperations.Query(Filter(), TicketId: ticketId, Limit: 200), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Breakdowns.ByItem.Should().HaveCount(21);
+        result.Value.Breakdowns.ByItem[19].ItemCode.Should().Be("AAA");
+        result.Value.Breakdowns.ByItem.Take(20).Should().NotContain(x => x.ItemCode == "ZZZ");
+        result.Value.Breakdowns.ByItem[^1].ItemCode.Should().Be("OTHER");
     }
 
     private ReportFilter Filter(int? counterId = null, int? areaId = null) => new(_day.Date, _day.Date, counterId, areaId, null, null);
@@ -314,6 +336,69 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
             });
             await _ctx.SaveChangesAsync();
         }
+    }
+
+    private async Task<long> SeedSnapshotTieCartLinesAsync()
+    {
+        Uom uom = await _ctx.Uoms.OrderBy(x => x.Id).FirstAsync();
+        var ticket = new Ticket
+        {
+            Code = "CART-SNAPSHOT-TIE", CounterId = _counter.Id, AreaId = _area.Id, TableId = _table.Id,
+            CashDrawerSessionId = _drawer.Id, ShiftId = _shift.Id, Status = TicketStatus.Open, GuestCount = 2,
+            OpenedAt = _day, CreatedAt = _day, UpdatedAt = _day,
+        };
+        _ctx.Tickets.Add(ticket);
+        await _ctx.SaveChangesAsync();
+
+        var otherItems = Enumerable.Range(0, 19)
+            .Select(index => new Item
+            {
+                Code = $"TIE-{index:00}", Name = $"Tie {index}", BaseUomId = uom.Id, VatPercent = 0m,
+                IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+            })
+            .ToList();
+        var sharedItem = new Item
+        {
+            Code = "TIE-SHARED", Name = "Tie shared", BaseUomId = uom.Id, VatPercent = 0m,
+            IsStockable = false, IsActive = true, CreatedAt = _day, UpdatedAt = _day,
+        };
+        _ctx.Items.AddRange(otherItems);
+        await _ctx.SaveChangesAsync();
+        _ctx.Items.Add(sharedItem);
+        await _ctx.SaveChangesAsync();
+
+        var orders = Enumerable.Range(0, 21)
+            .Select(index => new Order
+            {
+                TicketId = ticket.Id, OrderNumber = (short)(index + 1), Status = OrderStatus.Draft, CreatedByStaffId = 1,
+                CreatedAt = _day, UpdatedAt = _day,
+            })
+            .ToList();
+        _ctx.Orders.AddRange(orders);
+        await _ctx.SaveChangesAsync();
+
+        var lines = new List<CartItem>
+        {
+            new()
+            {
+                OrderId = orders[0].Id, ItemId = sharedItem.Id, ItemCode = "ZZZ", ItemName = "Z snapshot", UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name,
+                Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, CreatedAt = _day, UpdatedAt = _day,
+            },
+            new()
+            {
+                OrderId = orders[1].Id, ItemId = sharedItem.Id, ItemCode = "AAA", ItemName = "A snapshot", UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name,
+                Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, CreatedAt = _day, UpdatedAt = _day,
+            },
+        };
+        lines.AddRange(otherItems.Select((item, index) => new CartItem
+        {
+            OrderId = orders[index + 2].Id, ItemId = item.Id, ItemCode = item.Code, ItemName = item.Name, UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name,
+            Quantity = 1m, UnitPrice = 1m, LineSubtotal = 1m, LineTotal = 1m, CreatedAt = _day, UpdatedAt = _day,
+        }));
+        _ctx.CartItems.AddRange(lines);
+        await _ctx.SaveChangesAsync();
+
+        return ticket.Id;
     }
 
     private sealed record CartSeed(long FirstTicketId, long LatestCartItemId, int FirstItemId, int SecondCounterId, int SecondAreaId, int SecondStaffId);
