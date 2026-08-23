@@ -61,6 +61,7 @@ public sealed class EndpointAuthorizationContractTests
     [Theory]
     [InlineData(typeof(AddTicketTableEndpoint))]
     [InlineData(typeof(ReleaseTicketTableEndpoint))]
+    [InlineData(typeof(SetTicketTablesEndpoint))]
     public void TicketTableOwnershipEndpoints_RequireTransferPermission(Type endpointType)
     {
         PolicyFor((IEndpoint)Activator.CreateInstance(endpointType)!)
