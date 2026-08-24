@@ -26,7 +26,9 @@ public static class GetPrintData
         string TableCode, string AreaName);
 
     public sealed record ItemLine(string ItemName, decimal Quantity, string? UomCode,
-        decimal UnitPrice, decimal TotalAmount, int DisplayOrder, string? SetMenuName,
+        decimal UnitPrice, decimal TotalAmount, decimal DiscountAmount,
+        decimal LineDiscountPercent, decimal TicketDiscountPercent,
+        decimal VatPercent, decimal VatAmount, int DisplayOrder, string? SetMenuName,
         string? Notes);
 
     public sealed record TicketInfo(string Code, string TableCode, string AreaName,
@@ -111,6 +113,11 @@ public static class GetPrintData
                         UomCode: oi.UomCode,
                         UnitPrice: 0,
                         TotalAmount: 0,
+                        DiscountAmount: 0m,
+                        LineDiscountPercent: 0m,
+                        TicketDiscountPercent: 0m,
+                        VatPercent: 0m,
+                        VatAmount: 0m,
                         DisplayOrder: 0,
                         SetMenuName: null,
                         Notes: oi.Notes
@@ -161,6 +168,11 @@ public static class GetPrintData
                         UomCode: parentOi.UomCode,
                         UnitPrice: 0,
                         TotalAmount: 0,
+                        DiscountAmount: 0m,
+                        LineDiscountPercent: 0m,
+                        TicketDiscountPercent: 0m,
+                        VatPercent: 0m,
+                        VatAmount: 0m,
                         DisplayOrder: 0,
                         SetMenuName: parentOi.ItemName,
                         Notes: detail.Notes
@@ -223,6 +235,11 @@ public static class GetPrintData
                     UomCode: s.UomCode,
                     UnitPrice: 0m,
                     TotalAmount: 0m,
+                    DiscountAmount: 0m,
+                    LineDiscountPercent: 0m,
+                    TicketDiscountPercent: 0m,
+                    VatPercent: 0m,
+                    VatAmount: 0m,
                     DisplayOrder: s.DisplayOrder,
                     SetMenuName: (string?)null,
                     Notes: (string?)null
@@ -281,6 +298,11 @@ public static class GetPrintData
                     UomCode: s.UomCode,
                     UnitPrice: s.UnitPrice,
                     TotalAmount: s.TotalAmount,
+                    DiscountAmount: s.TotalDiscount,
+                    LineDiscountPercent: s.LineDiscountPercent,
+                    TicketDiscountPercent: s.TicketDiscountPercent,
+                    VatPercent: s.VatPercent,
+                    VatAmount: s.TotalVat,
                     DisplayOrder: s.DisplayOrder,
                     SetMenuName: (string?)null,
                     Notes: (string?)null
@@ -345,6 +367,11 @@ public static class GetPrintData
                     UomCode: l.UomCode,
                     UnitPrice: l.UnitPrice,
                     TotalAmount: l.TotalAmount,
+                    DiscountAmount: l.TotalDiscount,
+                    LineDiscountPercent: l.LineDiscountPercent,
+                    TicketDiscountPercent: l.TicketDiscountPercent,
+                    VatPercent: l.VatPercent,
+                    VatAmount: l.VatAmount,
                     DisplayOrder: l.DisplayOrder,
                     SetMenuName: (string?)null,
                     Notes: (string?)null
