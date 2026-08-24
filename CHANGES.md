@@ -4,6 +4,19 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Print payload exposes line VAT and discount details (2026-08-24)
+
+`GET /api/print/data` now adds `discountAmount`, `lineDiscountPercent`,
+`ticketDiscountPercent`, `vatPercent`, and `vatAmount` to every item line. `TAM_TINH`
+maps the live values from `TicketItemSum`; `KET_THUC` maps the immutable close-time
+values from `TicketInvoiceLine`, so final-bill reprints remain snapshot-correct.
+
+`BEP` and `KIEM_MON` explicitly return zero for all five fields and keep their
+no-money contract. The additive response enables receipt templates to render separate
+`Giảm` and `VAT` columns without recalculating pricing in the Windows Print Service.
+
+---
+
 ## Fresh production presentation reset and self-contained ATC seed (2026-08-18)
 
 The official ATC timing script previously required an arbitrary existing `OrderItem` as its
