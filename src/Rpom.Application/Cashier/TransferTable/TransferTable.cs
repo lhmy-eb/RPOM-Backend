@@ -52,30 +52,74 @@ public static class TransferTable
         ITableOperationGuard guard,
         ITicketRecomputeService ticketRecompute,
         IConfigValueService config,
-        IVersionService versionService) : ICommandHandler<Command, Response>
+        IVersionService versionService,
+        ITicketTableModeService modeService,
+        ITableRowLockService rowLock,
+        IReservationHoldGuard reservationHoldGuard) : ICommandHandler<Command, Response>
     {
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
+            var discovered = await db.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == request.TicketId)
+                .Select(t => new { t.TableId, t.Status })
+                .FirstOrDefaultAsync(ct);
+            if (discovered is null)
+            {
+                return Result.Failure<Response>(TicketErrors.NotFound);
+            }
+
+            if (discovered.Status != TicketStatus.Open)
+            {
+                return Result.Failure<Response>(TicketErrors.NotOpen);
+            }
+
+            if (await modeService.GetModeAsync(ct) == TicketTableMode.Restaurant)
+            {
+                return Result.Failure<Response>(TicketTableErrors.UseTableManagement);
+            }
+
+            bool targetExists = await db.Tables.AsNoTracking()
+                .AnyAsync(t => t.Id == request.TargetTableId && t.IsActive, ct);
+            if (!targetExists)
+            {
+                return Result.Failure<Response>(TableErrors.NotFound);
+            }
+
+            List<int> assignedTableIds = await db.TicketTableAssignments
+                .AsNoTracking()
+                .Where(x => x.TicketId == request.TicketId)
+                .Select(x => x.TableId)
+                .ToListAsync(ct);
             int staffId = currentStaff.StaffAccountId;
+            foreach (int tableId in new[] { discovered.TableId, request.TargetTableId }.Distinct().Order())
+            {
+                Result held = await guard.EnsureHeldAsync(tableId, staffId, ct);
+                if (held.IsFailure)
+                {
+                    return Result.Failure<Response>(held.Error);
+                }
+            }
+
+            await rowLock.LockAsync(assignedTableIds.Append(request.TargetTableId), ct);
 
             Ticket? ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == request.TicketId, ct);
             if (ticket is null)
             {
                 return Result.Failure<Response>(TicketErrors.NotFound);
             }
-
             if (ticket.Status != TicketStatus.Open)
             {
                 return Result.Failure<Response>(TicketErrors.NotOpen);
             }
-
-            Result held = await guard.EnsureHeldAsync(ticket.TableId, staffId, ct);
-            if (held.IsFailure)
+            if (!await TicketTableOwnershipLockSet.StillMatchesAsync(
+                    db, ticket.Id, discovered.TableId, assignedTableIds, ct))
             {
-                return Result.Failure<Response>(held.Error);
+                return Result.Failure<Response>(TicketErrors.TableOwnershipChanged);
             }
 
             var target = await db.Tables
+                .AsNoTracking()
                 .Where(t => t.Id == request.TargetTableId && t.IsActive)
                 .Select(t => new
                 {
@@ -101,51 +145,60 @@ public static class TransferTable
                 return Result.Failure<Response>(TicketErrors.TransferCrossCounter);
             }
 
+            Result holdAllowed = await reservationHoldGuard.EnsureOwnershipIncreaseAllowedAsync(
+                target.Id,
+                consumingReservationId: null,
+                ct);
+            if (holdAllowed.IsFailure)
+            {
+                return Result.Failure<Response>(holdAllowed.Error);
+            }
+
             DateTime now = clock.UtcNow;
             int oldTableId = ticket.TableId;
             int oldAreaId = ticket.AreaId;
             bool areaChanged = target.AreaId != oldAreaId;
 
+            TicketAreaTransferResult transferEffects = await TicketAreaTransferEffects.ApplyAsync(
+                db,
+                ticket,
+                target.AreaId,
+                target.ServiceChargePercent,
+                target.ServiceChargeVatPercent,
+                config,
+                ticketRecompute,
+                ct);
             ticket.TableId = target.Id;
             ticket.AreaId = target.AreaId;
 
-            int clearedCartItemCount = 0;
-            bool useTargetSc = true;
-
-            if (areaChanged)
+            TicketTableAssignment? oldPrimary = await db.TicketTableAssignments.FirstOrDefaultAsync(x =>
+                x.TicketId == ticket.Id && x.IsPrimary, ct);
+            if (oldPrimary is null)
             {
-                // Drop the DRAFT cart — the target area's menu/prices differ.
-                List<long> draftOrderIds = await db.Orders
-                    .Where(o => o.TicketId == ticket.Id && o.Status == OrderStatus.Draft)
-                    .Select(o => o.Id)
-                    .ToListAsync(ct);
-                if (draftOrderIds.Count > 0)
-                {
-                    List<CartItem> cartItems = await db.CartItems
-                        .Where(c => draftOrderIds.Contains(c.OrderId))
-                        .ToListAsync(ct);
-                    clearedCartItemCount = cartItems.Count;
-                    db.CartItems.RemoveRange(cartItems); // CartItemDetail cascades
-                }
-
-                useTargetSc = await config.GetBoolAsync(
-                    ConfigCodes.TransferUseTargetAreaServiceCharge, true, ct);
-                if (useTargetSc)
-                {
-                    ticket.ServiceChargePercent = target.ServiceChargePercent;
-                    ticket.ServiceChargeVatPercent = target.ServiceChargeVatPercent;
-                    await ticketRecompute.RecomputeAsync(ticket.Id, ct);
-                }
+                return Result.Failure<Response>(TicketTableErrors.AssignmentNotFound);
             }
+            db.TicketTableAssignments.Remove(oldPrimary);
+            db.TicketTableAssignments.Add(new TicketTableAssignment
+            {
+                TicketId = ticket.Id,
+                TableId = target.Id,
+                IsPrimary = true,
+                AssignedAt = now
+            });
 
-            Table targetRow = await db.Tables.FirstAsync(t => t.Id == target.Id, ct);
-            targetRow.Status = TableStatus.Occupied;
-            targetRow.UpdatedAt = now;
+            TableLock? oldPrimaryLock = await db.TableLocks.FirstOrDefaultAsync(x =>
+                x.TableId == oldTableId && x.StaffAccountId == staffId, ct);
+            if (oldPrimaryLock is not null)
+            {
+                db.TableLocks.Remove(oldPrimaryLock);
+            }
 
             ticket.UpdatedAt = now;
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
-            string scMode = areaChanged ? (useTargetSc ? "target-area" : "kept") : "unchanged";
+            string scMode = areaChanged
+                ? (transferEffects.UsedTargetServiceCharge ? "target-area" : "kept")
+                : "unchanged";
             db.AuditLogs.Add(new AuditLog
             {
                 EntityType = nameof(Ticket),
@@ -154,15 +207,16 @@ public static class TransferTable
                 ActorStaffAccountId = staffId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Transfer table {oldTableId} → {target.Id}; SC={scMode}; clearedCart={clearedCartItemCount}"
+                Summary = $"Transfer table {oldTableId} → {target.Id}; SC={scMode}; clearedCart={transferEffects.ClearedCartItemCount}"
             });
 
             await db.SaveChangesAsync(ct);
+            await TicketTableStatusSynchronizer.RefreshAsync(db, [oldTableId, target.Id], now, ct);
             await versionService.BumpAsync(VersionScopes.FloorPlan, $"Ticket.Transfer(id={ticket.Id})", ct);
 
             return Result.Success(new Response(
                 ticket.Id, ticket.TableId, ticket.AreaId,
-                ticket.ServiceChargePercent, ticket.TotalAmount, clearedCartItemCount));
+                ticket.ServiceChargePercent, ticket.TotalAmount, transferEffects.ClearedCartItemCount));
         }
     }
 }

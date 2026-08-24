@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Common;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
@@ -17,8 +18,8 @@ using ReservationEntity = Rpom.Domain.Reservation.Reservation;
 namespace Rpom.Application.Reservation.CreateReservation;
 
 /// <summary>
-///     UC-R1. Books one or more tables (all in <paramref name="CounterId" />) for a future time.
-///     Rejects cross-counter table sets (BR-R6) and per-table window overlaps (BR-R1).
+///     UC-R1. Books one or more tables in one area under <paramref name="CounterId" />.
+///     Rejects cross-area sets and per-table window overlaps.
 /// </summary>
 public static class CreateReservation
 {
@@ -39,7 +40,7 @@ public static class CreateReservation
         {
             RuleFor(x => x.CounterId).GreaterThan(0);
             RuleFor(x => x.CustomerName).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.CustomerPhone).NotEmpty().MaximumLength(20);
+            RuleFor(x => x.CustomerPhone).NotEmpty().MaximumLength(20).PhoneFormat();
             RuleFor(x => x.GuestCount).GreaterThan((short)0);
             RuleFor(x => x.TableIds).NotEmpty();
         }
@@ -62,7 +63,7 @@ public static class CreateReservation
 
             var tables = await db.Tables
                 .Where(t => tableIds.Contains(t.Id) && t.IsActive)
-                .Select(t => new { t.Id, t.Area.CounterId })
+                .Select(t => new { t.Id, t.AreaId, t.Area.CounterId })
                 .ToListAsync(ct);
             if (tables.Count != tableIds.Count)
             {
@@ -71,6 +72,10 @@ public static class CreateReservation
             if (tables.Any(t => t.CounterId != request.CounterId))
             {
                 return Result.Failure<Response>(ReservationErrors.TablesCrossCounter);
+            }
+            if (tables.Select(t => t.AreaId).Distinct().Count() != 1)
+            {
+                return Result.Failure<Response>(ReservationErrors.TablesCrossArea);
             }
 
             DateTime now = clock.UtcNow;

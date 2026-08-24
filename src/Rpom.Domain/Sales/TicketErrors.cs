@@ -16,6 +16,14 @@ public static class TicketErrors
         "Ticket.NoOpenCashDrawer",
         "Quầy chưa mở ca tiền mặt. Hãy mở ca trước khi mở bàn.");
 
+    public static readonly Error TableAlreadyOwned = Error.Conflict(
+        "Ticket.TableAlreadyOwned",
+        "Bàn đã thuộc một phiếu đang mở trong chế độ nhà hàng.");
+
+    public static readonly Error TableOwnershipChanged = Error.Conflict(
+        "Ticket.TableOwnershipChanged",
+        "Danh sách bàn của phiếu vừa thay đổi. Hãy tải lại và thử lại.");
+
     public static readonly Error ShiftNotFound = Error.NotFound(
         "Ticket.ShiftNotFound",
         "Ca làm việc không tồn tại.");
@@ -27,6 +35,10 @@ public static class TicketErrors
     public static readonly Error TransferCrossCounter = Error.Conflict(
         "Ticket.TransferCrossCounter",
         "Không thể chuyển phiếu sang bàn thuộc quầy khác.");
+
+    public static readonly Error TransferWouldCrossArea = Error.Conflict(
+        "Ticket.TransferWouldCrossArea",
+        "Bàn chính mới phải cùng khu với các bàn phụ còn lại của phiếu.");
 
 
     public static readonly Error HasActiveItems = Error.Conflict(
@@ -72,6 +84,22 @@ public static class TicketErrors
     public static readonly Error SplitDestinationInvalid = Error.BadRequest(
         "Ticket.SplitDestinationInvalid",
         "Phải chỉ định đúng một đích: hoặc ticket đích có sẵn, hoặc bàn để mở ticket đích mới.");
+
+    public static readonly Error SplitRestaurantDestinationTicketNotAllowed = Error.BadRequest(
+        "Ticket.SplitRestaurantDestinationTicketNotAllowed",
+        "Chế độ nhà hàng chỉ cho phép tách sang đúng một bàn, không tách vào phiếu có sẵn.");
+
+    public static readonly Error SplitRestaurantTargetInvalid = Error.Conflict(
+        "Ticket.SplitRestaurantTargetInvalid",
+        "Bàn đích phải là một bàn phụ của phiếu nguồn hoặc một bàn trống cùng khu.");
+
+    public static readonly Error SplitMovedGuestCountRequired = Error.BadRequest(
+        "Ticket.SplitMovedGuestCountRequired",
+        "Phải nhập số khách chuyển sang phiếu mới.");
+
+    public static readonly Error SplitMovedGuestCountInvalid = Error.Conflict(
+        "Ticket.SplitMovedGuestCountInvalid",
+        "Số khách chuyển phải lớn hơn 0 và nhỏ hơn số khách của phiếu nguồn.");
 
     public static readonly Error SplitSameTicket = Error.BadRequest(
         "Ticket.SplitSameTicket",

@@ -5855,6 +5855,32 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.ToTable("ticket_invoice_lines", "public");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Sales.TicketInvoiceTable", b =>
+                {
+                    b.Property<long>("TicketInvoiceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("ticket_invoice_id");
+
+                    b.Property<int>("TableId")
+                        .HasColumnType("integer")
+                        .HasColumnName("table_id");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_primary");
+
+                    b.Property<string>("TableCode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("table_code");
+
+                    b.HasKey("TicketInvoiceId", "TableId")
+                        .HasName("pk_ticket_invoice_tables");
+
+                    b.ToTable("ticket_invoice_tables", "public");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Sales.TicketItemSum", b =>
                 {
                     b.Property<long>("Id")
@@ -6138,6 +6164,40 @@ namespace Rpom.Infrastructure.Database.Migrations
                         {
                             t.HasCheckConstraint("ck_ticket_payment_detail_status", "status IN ('PENDING', 'SUCCESS', 'CANCELLED', 'DELETED')");
                         });
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Sales.TicketTableAssignment", b =>
+                {
+                    b.Property<long>("TicketId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("ticket_id");
+
+                    b.Property<int>("TableId")
+                        .HasColumnType("integer")
+                        .HasColumnName("table_id");
+
+                    b.Property<DateTime>("AssignedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("assigned_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsPrimary")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_primary");
+
+                    b.HasKey("TicketId", "TableId")
+                        .HasName("pk_ticket_table_assignments");
+
+                    b.HasIndex("TableId")
+                        .HasDatabaseName("ix_ticket_table_assignments_table_id");
+
+                    b.HasIndex("TicketId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_ticket_table_assignment_primary")
+                        .HasFilter("is_primary = true");
+
+                    b.ToTable("ticket_table_assignments", "public");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Scheduling.Schedule", b =>
@@ -7671,6 +7731,18 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("TicketInvoice");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Sales.TicketInvoiceTable", b =>
+                {
+                    b.HasOne("Rpom.Domain.Sales.TicketInvoice", "TicketInvoice")
+                        .WithMany("Tables")
+                        .HasForeignKey("TicketInvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ticket_invoice_tables_ticket_invoices_ticket_invoice_id");
+
+                    b.Navigation("TicketInvoice");
+                });
+
             modelBuilder.Entity("Rpom.Domain.Sales.TicketItemSum", b =>
                 {
                     b.HasOne("Rpom.Domain.Menu.Item", "Item")
@@ -7741,6 +7813,27 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("PaymentMethod");
 
                     b.Navigation("ProcessedByStaff");
+
+                    b.Navigation("Ticket");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Sales.TicketTableAssignment", b =>
+                {
+                    b.HasOne("Rpom.Domain.Restaurant.Table", "Table")
+                        .WithMany()
+                        .HasForeignKey("TableId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ticket_table_assignments_tables_table_id");
+
+                    b.HasOne("Rpom.Domain.Sales.Ticket", "Ticket")
+                        .WithMany("TableAssignments")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ticket_table_assignments_tickets_ticket_id");
+
+                    b.Navigation("Table");
 
                     b.Navigation("Ticket");
                 });
@@ -7993,11 +8086,15 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Orders");
 
                     b.Navigation("Payments");
+
+                    b.Navigation("TableAssignments");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Sales.TicketInvoice", b =>
                 {
                     b.Navigation("Lines");
+
+                    b.Navigation("Tables");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Sales.TicketPaymentDetail", b =>

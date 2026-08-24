@@ -19,45 +19,56 @@ internal sealed class TableOperationGuard(IDbContext db, IDateTimeProvider clock
             ConfigCodes.TableLockTtlSeconds, ITableOperationGuard.DefaultTtlSeconds, ct);
         DateTime cutoff = now.AddSeconds(-ttl);
 
-        TableLock? lockRow = await db.TableLocks.FirstOrDefaultAsync(l => l.TableId == tableId, ct);
-
-        // The only thing worth refusing is a table someone else is actively on.
-        // A missing or expired row means nobody holds it — the TTL already declared
-        // that abandoned — so take it rather than making the caller ask separately.
-        // AcquireTableLock has always allowed exactly this takeover; doing it here
-        // removes the round trip clients used to pay before every write.
-        if (lockRow is not null
-            && lockRow.StaffAccountId != staffId
-            && lockRow.LastHeartbeatAt >= cutoff)
+        string staffName = await ResolveStaffNameAsync(staffId, ct);
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            return Result.Failure(TableLockErrors.HeldByOther(lockRow.StaffName));
-        }
+            // One atomic statement covers both the missing-row and takeover paths.
+            // In particular, two contexts cannot both stage an Added entity and then
+            // discover the PK collision only at the caller's final SaveChanges.
+            int affected = await db.Database.ExecuteSqlInterpolatedAsync($@"
+                INSERT INTO public.table_locks
+                    (table_id, staff_account_id, staff_name, acquired_at, last_heartbeat_at)
+                VALUES ({tableId}, {staffId}, {staffName}, {now}, {now})
+                ON CONFLICT (table_id) DO UPDATE SET
+                    staff_account_id = EXCLUDED.staff_account_id,
+                    staff_name = EXCLUDED.staff_name,
+                    acquired_at = CASE
+                        WHEN public.table_locks.staff_account_id = EXCLUDED.staff_account_id
+                            THEN public.table_locks.acquired_at
+                        ELSE EXCLUDED.acquired_at
+                    END,
+                    last_heartbeat_at = EXCLUDED.last_heartbeat_at
+                WHERE public.table_locks.staff_account_id = EXCLUDED.staff_account_id
+                   OR public.table_locks.last_heartbeat_at < {cutoff}", ct);
 
-        if (lockRow is null)
-        {
-            lockRow = new TableLock
+            if (affected == 1)
             {
-                TableId = tableId,
-                StaffAccountId = staffId,
-                StaffName = await ResolveStaffNameAsync(staffId, ct),
-                AcquiredAt = now,
-                LastHeartbeatAt = now,
-            };
-            db.TableLocks.Add(lockRow);
-            return Result.Success();
+                TableLock? local = db.TableLocks.Local.FirstOrDefault(row => row.TableId == tableId);
+                if (local is not null)
+                {
+                    if (local.StaffAccountId != staffId)
+                    {
+                        local.StaffAccountId = staffId;
+                        local.StaffName = staffName;
+                        local.AcquiredAt = now;
+                    }
+                    local.LastHeartbeatAt = now;
+                }
+                return Result.Success();
+            }
+
+            TableLock? holder = await db.TableLocks
+                .AsNoTracking()
+                .FirstOrDefaultAsync(row => row.TableId == tableId, ct);
+            if (holder is not null && holder.LastHeartbeatAt >= cutoff)
+            {
+                return Result.Failure(TableLockErrors.HeldByOther(holder.StaffName));
+            }
+            // The holder may have released between the conditional upsert and this
+            // read. Retry once so a table that is now free is acquired, not refused.
         }
 
-        if (lockRow.StaffAccountId != staffId)
-        {
-            // Expired and left by someone else — take it over.
-            lockRow.StaffAccountId = staffId;
-            lockRow.StaffName = await ResolveStaffNameAsync(staffId, ct);
-            lockRow.AcquiredAt = now;
-        }
-
-        // An active write keeps the lock alive; persisted by the caller's SaveChanges.
-        lockRow.LastHeartbeatAt = now;
-        return Result.Success();
+        return Result.Failure(TableLockErrors.HeldByOther(string.Empty));
     }
 
     /// <summary>

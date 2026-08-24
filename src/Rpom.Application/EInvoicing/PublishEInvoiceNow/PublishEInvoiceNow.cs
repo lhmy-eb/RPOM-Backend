@@ -10,7 +10,12 @@ namespace Rpom.Application.EInvoicing.PublishEInvoiceNow;
 
 public static class PublishEInvoiceNow
 {
-    public sealed record Command(long TicketId) : ICommand<Response>;
+    /// <summary>
+    ///     ICommitOnFailure: khi MInvoice từ chối, EInvoicePublishService đã ghi RetryCount,
+    ///     LastError và các định danh VAN trả về. Rollback sẽ xoá đúng những thứ đó → retry vô hạn
+    ///     và mất số hoá đơn MInvoice đã cấp. Lệnh này không chiếm TableLock nên miễn rollback là an toàn.
+    /// </summary>
+    public sealed record Command(long TicketId) : ICommand<Response>, ICommitOnFailure;
 
     public sealed record Response(long TicketId, string Status);
 

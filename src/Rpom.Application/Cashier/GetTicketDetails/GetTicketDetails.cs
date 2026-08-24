@@ -14,10 +14,18 @@ public static class GetTicketDetails
 
     public sealed record Response(
         Info Info,
+        IReadOnlyList<TableDto> Tables,
         IReadOnlyList<ItemDetail> ItemDetails,
         IReadOnlyList<OrderBatch> OrderedItems,
         IReadOnlyList<OrderingItem> OrderingItems,
         PaymentSection Payment);
+
+    public sealed record TableDto(
+        int TableId,
+        string TableCode,
+        int AreaId,
+        string AreaName,
+        bool IsPrimary);
 
     public sealed record Info(
         long TicketId,
@@ -266,6 +274,21 @@ public static class GetTicketDetails
                 return Result.Failure<Response>(TicketErrors.NotFound);
             }
 
+            List<TableDto> tables = await db.TicketTableAssignments
+                .Where(row => row.TicketId == ticketId)
+                .Select(row => new TableDto(
+                    row.TableId,
+                    row.Table.Code,
+                    row.Table.AreaId,
+                    row.Table.Area.Name,
+                    row.IsPrimary))
+                .ToListAsync(ct);
+            tables = tables
+                .OrderByDescending(row => row.IsPrimary)
+                .ThenBy(row => row.TableCode, StringComparer.Ordinal)
+                .ThenBy(row => row.TableId)
+                .ToList();
+
             var info = new Info(
                 t.Id, t.Code,
                 t.TableId, t.TableCode, t.AreaId, t.AreaName,
@@ -474,7 +497,7 @@ public static class GetTicketDetails
                 payments);
 
             return Result.Success(new Response(
-                info, itemDetails, orderBatches, orderingItems, paymentSection));
+                info, tables, itemDetails, orderBatches, orderingItems, paymentSection));
         }
     }
 }

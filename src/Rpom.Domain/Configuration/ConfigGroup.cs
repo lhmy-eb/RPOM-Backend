@@ -12,6 +12,7 @@ public enum ConfigGroup
     CustomerDisplay,
     Printing,
     TableLock,
+    TicketTable,
     Pagination,
     Transfer,
     EInvoice,

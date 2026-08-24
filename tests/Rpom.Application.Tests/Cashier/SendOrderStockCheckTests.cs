@@ -127,9 +127,11 @@ public sealed class SendOrderStockCheckTests : IAsyncLifetime
 
         _staffId = staff.Id; _tableId = table.Id; _dishId = dish.Id;
 
-        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
+        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
-        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None);
         return open.Value.TicketId;
     }

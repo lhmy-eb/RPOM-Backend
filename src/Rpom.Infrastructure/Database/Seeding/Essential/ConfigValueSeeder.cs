@@ -73,6 +73,12 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.TableLockTtlSeconds, "60", ConfigValueType.Number,
                 "Thời gian giữ lock bàn (giây) sau heartbeat cuối", ConfigGroup.TableLock),
 
+            // ----- Ticket/table operating mode -----
+            (ConfigCodes.TicketAllowMultipleOpenTicketsPerTable, "true", ConfigValueType.Bool,
+                "Bật: QUICK_SERVICE, một bàn có nhiều phiếu và mỗi phiếu chỉ giữ một bàn. " +
+                "Tắt: RESTAURANT, mỗi bàn chỉ thuộc một phiếu và một phiếu có thể giữ nhiều bàn cùng khu.",
+                ConfigGroup.TicketTable),
+
             // ----- Pagination -----
             (ConfigCodes.PaginationMaxPageSize, "500", ConfigValueType.Number,
                 "Số bản ghi tối đa cho mỗi trang khi list", ConfigGroup.Pagination),

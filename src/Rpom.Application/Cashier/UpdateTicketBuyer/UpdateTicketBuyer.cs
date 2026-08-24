@@ -4,6 +4,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -30,11 +31,11 @@ public static class UpdateTicketBuyer
         {
             RuleFor(x => x.TicketId).GreaterThan(0);
             RuleFor(x => x.CustomerName).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.TaxCode).MaximumLength(20);
+            RuleFor(x => x.TaxCode).MaximumLength(20).TaxCodeFormat();
             RuleFor(x => x.Address).MaximumLength(500);
-            RuleFor(x => x.Email).MaximumLength(200);
-            RuleFor(x => x.PhoneNumber).MaximumLength(20);
-            RuleFor(x => x.Cccd).MaximumLength(20);
+            RuleFor(x => x.Email).MaximumLength(200).EmailFormat();
+            RuleFor(x => x.PhoneNumber).MaximumLength(20).PhoneFormat();
+            RuleFor(x => x.Cccd).MaximumLength(20).CccdFormat();
         }
     }
 

@@ -14,6 +14,52 @@ values from `TicketInvoiceLine`, so final-bill reprints remain snapshot-correct.
 `BEP` and `KIEM_MON` explicitly return zero for all five fields and keep their
 no-money contract. The additive response enables receipt templates to render separate
 `Giảm` and `VAT` columns without recalculating pricing in the Windows Print Service.
+=======
+## Sales operations AI reporting and top ordering staff report (2026-08-23)
+
+Added `GET /api/reports/items/top-order-staff` (`report:item_consumption`) and the corresponding
+read-only CQRS report. It returns every eligible item snapshot's signed net quantity and its
+deterministic top three ordering staff rows (rank, staff identity, signed quantity, rounded share).
+Rows require a closed ticket with inclusive `Ticket.ClosedAt`, non-zero and non-cancelled order item,
+and non-null `Order.CreatedByStaffId`; counter/area use the live `Ticket` header. Negative
+refund/replacement quantities remain and belong to the creator of their refund order. Percentages use
+two decimal places, away-from-zero rounding, and are zero for a zero net denominator. The report is
+operational rather than invoice-snapshot based, so `ItemReport` reconciliation is conditional on
+staff attribution and compatible ticket/invoice counter-area dimensions. No export endpoint or
+export UI was added.
+
+The assistant now exposes exactly fourteen read-only tools:
+`getSalesByPeriod`, `compareSalesPeriods`, `getTopSellers`, `analyzeItemPerformance`,
+`getIngredientConsumption`, `getCashVariance`, `getStockLevel`, `explainConcept`, `presentReport`,
+`getTopOrderStaffByItem`, `getTicketOperations`, `getCartOperations`, `getOrderItemOperations`, and
+`getPaymentOperations`. Invoice tools remain for finalized financial questions; the four operational
+tools read tickets, draft carts, sent order items, and payment details. Their inclusive event bases
+are respectively ticket close/cancel/open, cart update, item sent, and payment processed/created.
+Buyer PII, identity/tax data, QR tokens, secrets, and credentials are not projected.
+
+Each operational envelope calculates full-set summary/breakdowns before returning deterministic detail
+rows (default 25; requested range 1..200; hard 200). The shared final serializer enforces 16 KiB by
+trimming rows only. Structured invalid-argument/query failures are model-visible rather than reading
+`Result.Value` early. Visualization requires an explicit flat `breakdowns.*` path and rejects
+truncated rows, envelope-level auto-descent, ambiguous breakdown objects, and nested arrays. The same
+bounded payload is audited in `OutputJson`; because PostgreSQL normalizes `jsonb`, verification uses
+semantic JSON equality rather than raw-string equality. Logged error messages are bounded to 500
+characters.
+
+Per-tool authorization closes a **pre-existing implementation gap**: `REJECTED_PERMISSION` and the
+domain/XML audit contract had already promised per-tool permission auditing, but dispatch had not
+enforced it. The chat endpoint still requires `ai:ask`, while each tool now also requires its mapped
+business permission:
+
+| Permission | Tools |
+|---|---|
+| `report:revenue` | `getSalesByPeriod`, `compareSalesPeriods`, `getTicketOperations`, `getPaymentOperations` |
+| `report:item_consumption` | `getTopSellers`, `analyzeItemPerformance`, `getIngredientConsumption`, `getTopOrderStaffByItem`, `getCartOperations`, `getOrderItemOperations` |
+| `report:shift` | `getCashVariance` |
+| `inventory:view` | `getStockLevel` |
+| no extra business permission | `explainConcept`, `presentReport` |
+
+Permission denial is structured, logged, and never dispatches the underlying query.
 
 ---
 
@@ -42,6 +88,37 @@ All three flows now use `CashDrawerFinancialCalculator`: opening cash plus CASH 
 within the session, plus active receives, minus active payments. Summary and Shift Report recompute
 expected cash instead of trusting stored legacy values; Shift Report also recomputes variance from
 the counted closing cash, so existing sessions display consistently without a data backfill.
+
+---
+
+## Phone / email format validation on write commands (2026-08-15)
+
+User-supplied phone and email were only length-capped (`MaximumLength`), never format-checked — any
+string ≤ limit was accepted. Added shared FluentValidation rule-builder extensions
+`ContactValidation.PhoneFormat()` / `EmailFormat()` (`src/Rpom.Application/Common/ContactValidation.cs`)
+and wired them into every command that takes such input:
+
+- `CreateStaffAccount`, `UpdateStaffAccount` — `Phone`, `Email`.
+- `CreateReservation` — `CustomerPhone` (required: kept `.NotEmpty()`, added format).
+- `UpdateTicketBuyer` — `Email`, `PhoneNumber`.
+- `UpdateEInvoiceBuyer` — **had no `Validator` at all**; added one mirroring `UpdateTicketBuyer`
+  (`TicketId`/`CustomerName`/`TaxCode`/`Address`/`Email`/`PhoneNumber`/`Cccd`) with the new format rules.
+
+Rules (format-only; skip null/empty so optional fields still pass when omitted — required-ness stays
+on each use case via `.NotEmpty()`):
+- Phone: `^(0\d{9,10}|\+84\d{9,10})$` — local `0`+9–10 digits or `+84`+9–10 digits, trimmed. No
+  spaces/dashes (handlers only `.Trim()`, so stored value stays canonical).
+- Email: `^[^@\s]+@[^@\s]+\.[^@\s]+$`.
+
+Errors surface as FluentValidation messages (Vietnamese) through the existing validation pipeline →
+RFC 7807. Covered by `ContactValidationTests`. Purely additive; no schema/migration.
+
+**Follow-up — tax code (MST) + CCCD/CMND format.** Added `ContactValidation.TaxCodeFormat()` /
+`CccdFormat()` and wired them into the two buyer commands that carry those fields
+(`UpdateTicketBuyer`, `UpdateEInvoiceBuyer`), alongside the existing length caps:
+- MST: `^\d{10}(-\d{3})?$` — 10 digits, optional `-`+3-digit branch (e.g. `0312345678-001`).
+- CCCD/CMND: `^(\d{9}|\d{12})$` — 12-digit CCCD or legacy 9-digit CMND.
+Same skip-when-empty semantics. `ContactValidationTests` now covers all four fields (39 cases).
 
 ---
 

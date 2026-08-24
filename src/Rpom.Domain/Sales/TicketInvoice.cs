@@ -49,4 +49,5 @@ public class TicketInvoice : Entity
     // --- Navigation ---
     public virtual Ticket Ticket { get; set; } = null!;
     public virtual ICollection<TicketInvoiceLine> Lines { get; set; } = new List<TicketInvoiceLine>();
+    public virtual ICollection<TicketInvoiceTable> Tables { get; set; } = new List<TicketInvoiceTable>();
 }

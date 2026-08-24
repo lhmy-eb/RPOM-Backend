@@ -21,7 +21,7 @@ public sealed class CreateReservationTests : IAsyncLifetime
     private readonly PostgreSqlContainer _db =
         new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
     private ApplicationDbContext _ctx = null!;
-    private int _staffId, _counter1, _tableA, _tableB, _tableOtherCounter;
+    private int _staffId, _counter1, _tableA, _tableB, _tableOtherArea, _tableOtherCounter;
     private static readonly DateTime Target = new(2026, 6, 28, 18, 0, 0, DateTimeKind.Utc);
 
     public async Task InitializeAsync()
@@ -67,6 +67,17 @@ public sealed class CreateReservationTests : IAsyncLifetime
                 new[] { _tableA, _tableOtherCounter }), CancellationToken.None);
         res.IsFailure.Should().BeTrue();
         res.Error.Code.Should().Be("Reservation.TablesCrossCounter");
+    }
+
+    [Fact]
+    public async Task CrossAreaWithinSameCounter_Fails()
+    {
+        var res = await Handler().Handle(
+            new CreateReservation.Command(_counter1, Target, "Long", "0901", 4, null,
+                new[] { _tableA, _tableOtherArea }), CancellationToken.None);
+
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("Reservation.TablesCrossArea");
     }
 
     [Fact]
@@ -257,12 +268,15 @@ public sealed class CreateReservationTests : IAsyncLifetime
         var c1 = new Counter { Name = "C1", DisplayOrder = 1, IsActive = true, CreatedAt = now, UpdatedAt = now };
         var c2 = new Counter { Name = "C2", DisplayOrder = 2, IsActive = true, CreatedAt = now, UpdatedAt = now };
         var a1 = new Area { Counter = c1, Name = "A", DisplayOrder = 1, IsActive = true, ServiceChargePercent = 5m, ServiceChargeVatPercent = 8m, CreatedAt = now, UpdatedAt = now };
+        var aOther = new Area { Counter = c1, Name = "VIP", DisplayOrder = 2, IsActive = true, ServiceChargePercent = 10m, ServiceChargeVatPercent = 8m, CreatedAt = now, UpdatedAt = now };
         var a2 = new Area { Counter = c2, Name = "B", DisplayOrder = 1, IsActive = true, ServiceChargePercent = 5m, ServiceChargeVatPercent = 8m, CreatedAt = now, UpdatedAt = now };
         var tA = new Table { Area = a1, Code = "T01", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = now, UpdatedAt = now };
         var tB = new Table { Area = a1, Code = "T02", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = now, UpdatedAt = now };
+        var tOtherArea = new Table { Area = aOther, Code = "VIP01", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = now, UpdatedAt = now };
         var tOther = new Table { Area = a2, Code = "T20", SeatCount = 4, Status = TableStatus.Available, IsActive = true, CreatedAt = now, UpdatedAt = now };
-        _ctx.AddRange(role, staff, c1, c2, a1, a2, tA, tB, tOther);
+        _ctx.AddRange(role, staff, c1, c2, a1, aOther, a2, tA, tB, tOtherArea, tOther);
         await _ctx.SaveChangesAsync();
-        _staffId = staff.Id; _counter1 = c1.Id; _tableA = tA.Id; _tableB = tB.Id; _tableOtherCounter = tOther.Id;
+        _staffId = staff.Id; _counter1 = c1.Id; _tableA = tA.Id; _tableB = tB.Id;
+        _tableOtherArea = tOtherArea.Id; _tableOtherCounter = tOther.Id;
     }
 }

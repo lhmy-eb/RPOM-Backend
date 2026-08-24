@@ -188,7 +188,8 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
     private async Task<long> OpenAndSendAsync(decimal quantity1 = 1m, decimal quantity2 = 0m)
     {
         await AcquireLock();
-        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var ticketId = (await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableId, 2, null), CancellationToken.None)).Value.TicketId;
 
         await new AddCartItem.Handler(_ctx, Staff(), Clock(), Guard(), new MenuPriceResolver(_ctx), Rc(), Cart(), Version())
@@ -208,7 +209,8 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
 
     private async Task AcquireLock()
     {
-        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config())
+        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(),
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(_tableId), CancellationToken.None);
     }
 

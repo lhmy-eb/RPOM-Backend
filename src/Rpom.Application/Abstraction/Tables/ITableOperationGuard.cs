@@ -5,9 +5,9 @@ namespace Rpom.Application.Abstraction.Tables;
 /// <summary>
 ///     Enforces the "one staff operates a table at a time" rule for cashier writes.
 ///     A lock is held for <see cref="DefaultTtlSeconds" /> seconds after its last heartbeat; an
-///     active write refreshes the heartbeat. Implementations mutate the tracked lock row
-///     (heartbeat refresh) but do NOT call SaveChanges — the caller's handler owns the
-///     unit of work.
+///     active write refreshes the heartbeat. Implementations acquire or refresh the row
+///     atomically inside the caller's transaction so missing-row races return a domain
+///     conflict rather than a database uniqueness exception.
 /// </summary>
 public interface ITableOperationGuard
 {

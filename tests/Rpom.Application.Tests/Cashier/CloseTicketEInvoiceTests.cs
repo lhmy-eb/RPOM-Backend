@@ -73,7 +73,8 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
         config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("true");
         config.GetAsync(ConfigCodes.EInvoicePublishDelayMinutes, Arg.Any<CancellationToken>()).Returns("5");
 
-        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config);
+        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config,
+            TicketTableTestDoubles.RowLock(_ctx));
         var result = await handler.Handle(new CloseTicket.Command(ticket.Id), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -98,7 +99,8 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
         var config = Substitute.For<IConfigValueService>();
         config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("false");
 
-        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config);
+        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config,
+            TicketTableTestDoubles.RowLock(_ctx));
         var result = await handler.Handle(new CloseTicket.Command(ticket.Id), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
@@ -119,7 +121,8 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
         var config = Substitute.For<IConfigValueService>();
         config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("false");
 
-        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config);
+        var handler = new CloseTicket.Handler(_ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config,
+            TicketTableTestDoubles.RowLock(_ctx));
         var result = await handler.Handle(new CloseTicket.Command(ticket.Id), CancellationToken.None);
 
         result.IsFailure.Should().BeTrue();

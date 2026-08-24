@@ -369,7 +369,16 @@ public sealed class DemoOperationsSeeder(
                     OpenedAt = openTime,
                     ClosedAt = closeTime,
                     CreatedAt = now,
-                    Lines = invoiceLines
+                    Lines = invoiceLines,
+                    Tables =
+                    [
+                        new TicketInvoiceTable
+                        {
+                            TableId = table?.Id ?? 0,
+                            TableCode = table?.Code ?? string.Empty,
+                            IsPrimary = true
+                        }
+                    ]
                 });
             }
 

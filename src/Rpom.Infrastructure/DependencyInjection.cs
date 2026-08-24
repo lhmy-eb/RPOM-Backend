@@ -163,6 +163,7 @@ public static class DependencyInjection
         services.AddScoped<Rpom.Application.Abstraction.Ai.ILockSuggestionTools, Ai.LockSuggestionTools>();
         services.AddHttpClient<Ai.Chat.AzureChatCompletionClient>();
         services.AddHttpClient<Rpom.Application.Abstraction.Ai.IEmbeddingService, Ai.Chat.AzureEmbeddingClient>();
+        services.AddScoped<Ai.Chat.AssistantToolDispatcher>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.IAgentService, Ai.Chat.AgentService>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.IRestaurantKnowledgeIndexer, Ai.Chat.RestaurantKnowledgeIndexer>();
         services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
@@ -187,6 +188,10 @@ public static class DependencyInjection
         services.AddScoped<ITicketRecomputeService, TicketRecomputeService>();
         services.AddScoped<IRefreshPaymentTotalsService, RefreshPaymentTotalsService>();
         services.AddScoped<ITableOperationGuard, TableOperationGuard>();
+        services.AddScoped<ITicketTableModeService, TicketTableModeService>();
+        services.AddScoped<ITableRowLockService, PostgresTableRowLockService>();
+        services.AddScoped<IReservationHoldGuard, ReservationHoldGuard>();
+        services.AddScoped<Rpom.Application.Configuration.TicketTableModeTransitionGuard>();
         services.AddScoped<IStockMovementService, StockMovementService>();
         services.AddScoped<IStockAvailabilityService, StockAvailabilityService>();
         services.AddScoped<ICookTimeEstimator, CookTimeEstimator>();

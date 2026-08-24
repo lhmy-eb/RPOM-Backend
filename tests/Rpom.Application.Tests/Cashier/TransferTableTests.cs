@@ -161,7 +161,8 @@ public sealed class TransferTableTests : IAsyncLifetime
         var other = Substitute.For<ICurrentStaff>();
         other.StaffAccountId.Returns(_staffId + 999);
         var handler = new TransferTable.Handler(
-            _ctx, other, Clock(), Guard(), TicketRecompute(), Config(null), Version());
+            _ctx, other, Clock(), Guard(), TicketRecompute(), Config(null), Version(),
+            TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold());
 
         // The opener still holds a live lock, so the newcomer is turned away — the one
         // case the guard still refuses since it began auto-acquiring free tables.
@@ -183,9 +184,11 @@ public sealed class TransferTableTests : IAsyncLifetime
 
     private async Task<long> OpenOnTableA()
     {
-        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(null))
+        await new AcquireTableLock.Handler(_ctx, Staff(), Clock(), Version(), Config(null),
+                TicketTableTestDoubles.QuickServiceMode(), Guard())
             .Handle(new AcquireTableLock.Command(_tableA), CancellationToken.None);
-        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+        var open = await new OpenTicket.Handler(_ctx, Staff(), Clock(), Guard(), Version(),
+                TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold())
             .Handle(new OpenTicket.Command(_tableA, 2, null), CancellationToken.None);
         return open.Value.TicketId;
     }
@@ -198,7 +201,8 @@ public sealed class TransferTableTests : IAsyncLifetime
         _ctx, Staff(), Clock(), Guard(), new MenuPriceResolver(_ctx), Rc(), Cart(), Version());
 
     private TransferTable.Handler Transfer(bool? useTargetSc = null) => new(
-        _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Config(useTargetSc), Version());
+        _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Config(useTargetSc), Version(),
+        TicketTableTestDoubles.QuickServiceMode(), TicketTableTestDoubles.RowLock(_ctx), TicketTableTestDoubles.AllowHold());
 
     private TableOperationGuard Guard() => new(_ctx, Clock(), Config(null));
     private CartRecomputeService Cart() => new(_ctx, Rc(), Clock());

@@ -7,7 +7,12 @@ namespace Rpom.Application.Abstraction.Ai;
 /// </summary>
 public interface IAgentService
 {
-    Task<AgentTurnResult> RunAsync(int ownerStaffId, long? conversationId, string userMessage, CancellationToken ct);
+    Task<AgentTurnResult> RunAsync(
+        int ownerStaffId,
+        IReadOnlySet<string> effectivePermissions,
+        long? conversationId,
+        string userMessage,
+        CancellationToken ct);
 }
 
 public sealed record AgentTurnResult(
