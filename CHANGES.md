@@ -32,6 +32,37 @@ the counted closing cash, so existing sessions display consistently without a da
 
 ---
 
+## ATC cook-suggestion: VIP-area weight bonus (2026-08-15)
+
+Dishes served in a VIP area now rank higher in the "cook next" list — implemented the ATC weight `w`
+that v1 had pinned to 1, NOT a new override layer. `Index = (w/p)·exp(-max(slack,0)/(K·p̄))` with
+`w = 1 + α·1[area is VIP]`.
+
+Why a weight, not a Rush/Pin-style override: Rush/Pin are explicit human commands, so they win
+absolutely; VIP is a passive attribute of the order (where the guest sits). Folding it into the
+multiplicative weight keeps ATC's "Smooth & Stable" property — α scales only the efficiency term
+(`w/p`), never urgency (`exp(slack)`), so there is no time-based step and a VIP dish does NOT always
+win: a very urgent normal-area dish can still outrank a VIP dish with lots of slack. `p̄` (queue-wide
+mean cook time) still averages over all candidates — it represents kitchen tempo, not VIP tempo.
+
+Which areas count as VIP is a first-class flag on the area, not a name-match: added `Area.IsVip`
+(bool, NOT NULL default false — migration `AddIsVipToArea`). Survives area renames and toggles per
+area in the ERP area screen; α stays a runtime config so ops tune the magnitude separately.
+
+Touchpoints:
+- Domain/EF: `Area.IsVip` + `AreaConfiguration` default false + migration.
+- Area CRUD: `CreateArea`/`UpdateArea` (command, response, audit diff), `GetArea`/`ListAreas`
+  (response + projection), and the Create/Update Area endpoints' Request records now carry `IsVip`.
+- `CookSuggestionScorer` — `CookCandidate` gains `IsVipArea`; `Rank(..., double vipWeightBonus = 0)`
+  applies `w = 1 + (IsVipArea ? bonus : 0)`.
+- `GetCookSuggestions` — query rows carry `Ticket.Table.Area.IsVip`; the handler reads the α config,
+  flags candidates, and adds a display-only `VIP` badge (only when the bonus is active).
+- Config (runtime-tunable): `kitchen.atc.vip_area_weight_bonus` (NUMBER, default `1.0`; `0` = off).
+- ERP: area window (`WinArea`) gets a "Khu VIP (ưu tiên nấu)" toggle + grid column.
+- Tests: `CookSuggestionScorerTests` adds VIP lift / non-override / α=0 no-op cases.
+
+---
+
 ## Phone / email format validation on write commands (2026-08-15)
 
 User-supplied phone and email were only length-capped (`MaximumLength`), never format-checked — any

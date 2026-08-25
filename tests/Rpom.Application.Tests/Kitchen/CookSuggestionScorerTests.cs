@@ -8,9 +8,9 @@ public sealed class CookSuggestionScorerTests
     private static readonly DateTime Now = new(2026, 7, 20, 12, 30, 0, DateTimeKind.Utc);
 
     private static CookCandidate C(string name, int minutesAgo, double p, int prep,
-        bool rushed = false, bool pinned = false) =>
+        bool rushed = false, bool pinned = false, bool vip = false) =>
         new(false, name.GetHashCode(), null, 1, 1, "T1", 1, "B1",
-            1, name, 1m, Now.AddMinutes(-minutesAgo), prep, p, rushed, pinned, false);
+            1, name, 1m, Now.AddMinutes(-minutesAgo), prep, p, rushed, pinned, false, vip);
 
     [Fact]
     public void Ranks_ByAtcIndex_MatchingWorkedExample()
@@ -42,5 +42,44 @@ public sealed class CookSuggestionScorerTests
     {
         var cands = new[] { C("a", 1, 3, 10), C("b", 1, 4, 10), C("c", 1, 5, 10) };
         CookSuggestionScorer.Rank(cands, Now, 1.0, 15, topN: 2).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void VipWeight_LiftsIdenticalDish_AboveNormalArea()
+    {
+        // Two identical dishes (same release/p/prep) — only the area differs. With α=1 the VIP one
+        // doubles its efficiency term (w=2) → ranks first. Without the bonus they'd tie on score and
+        // fall back to SentAt (equal here), so the lift is entirely the weight.
+        var normal = C("Normal", 5, 6, 15);
+        var vip = C("Vip", 5, 6, 15, vip: true);
+
+        var ranked = CookSuggestionScorer.Rank(new[] { normal, vip }, Now, 1.0, 15, 5, vipWeightBonus: 1.0);
+
+        ranked[0].Candidate.ItemName.Should().Be("Vip");
+    }
+
+    [Fact]
+    public void VipWeight_DoesNotOverride_AVeryUrgentNormalDish()
+    {
+        // VIP is a nudge, not an override: a normal-area dish that is already very urgent (tiny slack)
+        // still outranks a VIP dish with lots of slack, because urgency (exp(slack)) is untouched by w.
+        var urgentNormal = C("UrgentNormal", 30, 5, 20);        // released 30' ago, near/over due → high urgency
+        var slackVip = C("SlackVip", 0, 5, 60, vip: true);      // just sent, huge slack → low urgency
+
+        var ranked = CookSuggestionScorer.Rank(new[] { slackVip, urgentNormal }, Now, 1.0, 15, 5, vipWeightBonus: 1.0);
+
+        ranked[0].Candidate.ItemName.Should().Be("UrgentNormal");
+    }
+
+    [Fact]
+    public void VipWeight_Zero_IsNoOp()
+    {
+        // α=0 → VIP flag must not change ordering vs an identical normal dish (tie broken by SentAt).
+        var vip = C("Vip", 5, 6, 15, vip: true);
+        var normal = C("Normal", 6, 6, 15); // sent slightly earlier → wins the SentAt tiebreak
+
+        var ranked = CookSuggestionScorer.Rank(new[] { vip, normal }, Now, 1.0, 15, 5, vipWeightBonus: 0.0);
+
+        ranked[0].Candidate.ItemName.Should().Be("Normal");
     }
 }

@@ -46,7 +46,7 @@ public sealed class AtcReplayHarness(ITestOutputHelper output)
 
     private static CookCandidate ToCandidate(Job j) =>
         new(false, j.Name.GetHashCode(), null, 0, 0, "", 0, "",
-            0, j.Name, 1m, T0.AddMinutes(j.Release), j.Budget, j.Cook, false, false, false);
+            0, j.Name, 1m, T0.AddMinutes(j.Release), j.Budget, j.Cook, false, false, false, false);
 
     // Single machine, non-preemptive. At each free moment pick the next job per policy, "cook"
     // it (advance the clock by its cook time), and record completion. Returns per-job tardiness.
