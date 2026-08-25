@@ -34,7 +34,7 @@ public static class GetCookSuggestions
         bool IsSetComponent, long Id, long? ParentOrderItemId, long OrderId,
         long TicketId, string TicketCode, int TableId, string TableCode,
         int ItemId, string ItemName, decimal Quantity, DateTime SentAt, int? PrepMinutes,
-        bool IsRushed, bool IsLate);
+        bool IsRushed, bool IsLate, bool IsVipArea);
 
     internal sealed class Handler(
         IDbContext db, ICurrentStaff currentStaff, ICookTimeEstimator estimator,
@@ -65,7 +65,7 @@ public static class GetCookSuggestions
                     false, oi.Id, null, oi.OrderId,
                     oi.TicketId, oi.Ticket.Code, oi.Ticket.TableId, oi.Ticket.Table.Code,
                     oi.ItemId, oi.ItemName, oi.Quantity, oi.SentAt, oi.Item.PrepMinutes,
-                    oi.IsRushed, oi.IsLate))
+                    oi.IsRushed, oi.IsLate, oi.Ticket.Table.Area.IsVip))
                 .ToListAsync(ct);
 
             // (b) Thành phần set menu PENDING thuộc station. Dùng SentAt/IsRushed của OrderItem cha
@@ -81,7 +81,7 @@ public static class GetCookSuggestions
                     true, (long)d.Id, d.OrderItemId, d.OrderItem.OrderId,
                     d.OrderItem.TicketId, d.OrderItem.Ticket.Code, d.OrderItem.Ticket.TableId, d.OrderItem.Ticket.Table.Code,
                     d.ItemId, d.ItemName, d.Quantity * d.OrderItem.Quantity, d.OrderItem.SentAt, d.Item.PrepMinutes,
-                    d.OrderItem.IsRushed, d.IsLate))
+                    d.OrderItem.IsRushed, d.IsLate, d.OrderItem.Ticket.Table.Area.IsVip))
                 .ToListAsync(ct);
 
             var rows = lineRows.Concat(compRows).ToList();
@@ -100,15 +100,17 @@ public static class GetCookSuggestions
             int defaultPrep = await config.GetIntAsync(ConfigCodes.KitchenLateThresholdMinutes, 15, ct);
             int nearDue = await config.GetIntAsync(ConfigCodes.KitchenAtcNearDueMinutes, 5, ct);
             int quick = await config.GetIntAsync(ConfigCodes.KitchenAtcQuickMinutes, 4, ct);
+            double vipBonus = (double)await config.GetDecimalAsync(ConfigCodes.KitchenAtcVipAreaWeightBonus, 1.0m, ct);
 
             var candidates = rows.Select(r => new CookCandidate(
                 r.IsSetComponent, r.Id, r.ParentOrderItemId, r.OrderId,
                 r.TicketId, r.TicketCode, r.TableId, r.TableCode,
                 r.ItemId, r.ItemName, r.Quantity, r.SentAt, r.PrepMinutes,
                 pById.TryGetValue(r.ItemId, out double p) ? p : Math.Max(1, defaultPrep),
-                r.IsRushed, pinnedOrderIds.Contains(r.OrderId), r.IsLate)).ToList();
+                r.IsRushed, pinnedOrderIds.Contains(r.OrderId), r.IsLate,
+                r.IsVipArea)).ToList();
 
-            var ranked = CookSuggestionScorer.Rank(candidates, clock.UtcNow, k, defaultPrep, topN);
+            var ranked = CookSuggestionScorer.Rank(candidates, clock.UtcNow, k, defaultPrep, topN, vipBonus);
 
             var suggestions = ranked.Select((s, i) => new Suggestion(
                 i + 1, s.Candidate.IsSetComponent, s.Candidate.Id, s.Candidate.ParentOrderItemId, s.Candidate.OrderId,
@@ -116,17 +118,19 @@ public static class GetCookSuggestions
                 s.Candidate.ItemId, s.Candidate.ItemName, s.Candidate.Quantity,
                 s.Candidate.SentAt, s.Candidate.P, s.DueInMinutes, s.Score,
                 s.Candidate.IsRushed, s.Candidate.IsLate, s.Candidate.IsPinned,
-                Reasons(s, nearDue, quick))).ToList();
+                Reasons(s, nearDue, quick, vipBonus > 0))).ToList();
 
             return Result.Success(new Response(station.Id, station.Name, suggestions));
         }
 
         // Display-only labels for the UI badges; they never affect ranking.
-        private static IReadOnlyList<string> Reasons(ScoredCandidate s, int nearDue, int quick)
+        private static IReadOnlyList<string> Reasons(ScoredCandidate s, int nearDue, int quick, bool vipActive)
         {
             var r = new List<string>();
             if (s.Candidate.IsRushed) r.Add("RUSHED");
             if (s.Candidate.IsPinned) r.Add("PINNED");
+            // Only badge VIP when the weight bonus is on — otherwise it did not affect ranking.
+            if (vipActive && s.Candidate.IsVipArea) r.Add("VIP");
             if (s.Candidate.IsLate || s.DueInMinutes < 0) r.Add("LATE");
             else if (s.Slack <= nearDue) r.Add("NEAR_DUE");
             if (s.Candidate.P <= quick) r.Add("QUICK");

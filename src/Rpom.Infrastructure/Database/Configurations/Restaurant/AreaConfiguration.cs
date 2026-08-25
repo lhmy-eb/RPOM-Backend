@@ -14,6 +14,7 @@ internal sealed class AreaConfiguration : IEntityTypeConfiguration<Area>
         builder.Property(x => x.Description).HasMaxLength(200);
         builder.Property(x => x.DisplayOrder).HasDefaultValue((short)0);
         builder.Property(x => x.IsActive).HasDefaultValue(true);
+        builder.Property(x => x.IsVip).HasDefaultValue(false);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 

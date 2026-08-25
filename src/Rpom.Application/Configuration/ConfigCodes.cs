@@ -37,6 +37,10 @@ public static class ConfigCodes
     public const string KitchenAtcEstimatorRefreshMinutes = "kitchen.atc.estimator.refresh_minutes";
     public const string KitchenAtcNearDueMinutes = "kitchen.atc.near_due_minutes";
     public const string KitchenAtcQuickMinutes = "kitchen.atc.quick_minutes";
+    // VIP-area priority: adds a multiplicative weight α to the ATC efficiency term for dishes whose
+    // serving area is flagged VIP (Area.IsVip) — w = 1 + α. Keeps urgency (slack) untouched →
+    // "prioritised", not "always wins". α is runtime-config (which areas = the Area.IsVip toggle).
+    public const string KitchenAtcVipAreaWeightBonus = "kitchen.atc.vip_area_weight_bonus";
 
     // ============ Customer display + QR ============
     public const string CustomerDisplayIdleMediaUrl = "customer_display.idle_media_url";

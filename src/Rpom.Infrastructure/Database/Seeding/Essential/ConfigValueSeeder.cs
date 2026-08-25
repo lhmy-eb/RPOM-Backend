@@ -53,6 +53,7 @@ public sealed class ConfigValueSeeder(
             (ConfigCodes.KitchenAtcEstimatorRefreshMinutes, "10", ConfigValueType.Number, "TTL cache estimator cook-time (phút)", ConfigGroup.Kitchen),
             (ConfigCodes.KitchenAtcNearDueMinutes, "5", ConfigValueType.Number, "Ngưỡng slack (phút) gắn badge NEAR_DUE", ConfigGroup.Kitchen),
             (ConfigCodes.KitchenAtcQuickMinutes, "4", ConfigValueType.Number, "Ngưỡng p (phút) gắn badge QUICK", ConfigGroup.Kitchen),
+            (ConfigCodes.KitchenAtcVipAreaWeightBonus, "1.0", ConfigValueType.Number, "ATC bonus trọng số α cho khu VIP (w = 1 + α; 0 = tắt). Khu VIP = cờ IsVip trên từng khu.", ConfigGroup.Kitchen),
 
             // ----- Customer display + QR -----
             (ConfigCodes.CustomerDisplayIdleMediaUrl, "", ConfigValueType.Text,

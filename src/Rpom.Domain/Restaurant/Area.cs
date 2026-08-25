@@ -19,6 +19,12 @@ public class Area : Entity
     public short DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
 
+    /// <summary>
+    ///     VIP/priority area — its dishes get the ATC cook-suggestion weight bonus
+    ///     (kitchen.atc.vip_area_weight_bonus). A passive attribute, not a hard override.
+    /// </summary>
+    public bool IsVip { get; set; }
+
     /// <summary>SC% applied to tickets opened in this area (pricing spec §3.1).</summary>
     public decimal ServiceChargePercent { get; set; }
 

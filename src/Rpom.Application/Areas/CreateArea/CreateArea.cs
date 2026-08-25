@@ -19,7 +19,8 @@ public static class CreateArea
         string Name,
         string? Description,
         short DisplayOrder,
-        bool IsActive) : ICommand<Response>;
+        bool IsActive,
+        bool IsVip) : ICommand<Response>;
 
     public sealed record Response(
         int Id,
@@ -28,6 +29,7 @@ public static class CreateArea
         string? Description,
         short DisplayOrder,
         bool IsActive,
+        bool IsVip,
         DateTime CreatedAt,
         DateTime UpdatedAt);
 
@@ -66,6 +68,7 @@ public static class CreateArea
                 Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
                 DisplayOrder = request.DisplayOrder,
                 IsActive = request.IsActive,
+                IsVip = request.IsVip,
                 CreatedAt = now,
                 UpdatedAt = now
             };
@@ -89,7 +92,7 @@ public static class CreateArea
 
             return Result.Success(new Response(
                 entity.Id, entity.CounterId, entity.Name, entity.Description,
-                entity.DisplayOrder, entity.IsActive, entity.CreatedAt, entity.UpdatedAt));
+                entity.DisplayOrder, entity.IsActive, entity.IsVip, entity.CreatedAt, entity.UpdatedAt));
         }
     }
 }
