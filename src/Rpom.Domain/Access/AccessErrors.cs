@@ -37,4 +37,19 @@ public static class AccessErrors
     public static readonly Error UnknownPermissionCode = Error.BadRequest(
         "Access.UnknownPermissionCode",
         "Mã quyền không hợp lệ.");
+
+    public static readonly Error RoleNotAssignable = new(
+        "Access.RoleNotAssignable",
+        "Chỉ chủ nhà hàng mới được gán vai trò này.",
+        ErrorType.UnAuthorized);
+
+    public static readonly Error CannotEditOwnPermissions = new(
+        "Access.CannotEditOwnPermissions",
+        "Không thể tự sửa quyền của chính mình. Hãy nhờ một tài khoản quản trị khác thực hiện.",
+        ErrorType.UnAuthorized);
+
+    public static readonly Error LastPermissionAdmin = Error.Conflict(
+        "Access.LastPermissionAdmin",
+        "Đây là tài khoản duy nhất còn quyền phân quyền. Gỡ quyền này sẽ khoá cứng hệ thống — "
+        + "hãy cấp quyền phân quyền cho một tài khoản khác trước.");
 }

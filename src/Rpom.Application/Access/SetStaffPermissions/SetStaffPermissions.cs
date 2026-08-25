@@ -43,7 +43,22 @@ public static class SetStaffPermissions
                 return Result.Failure<Response>(AccessErrors.StaffNotFound);
             }
 
+            // Sửa quyền của chính mình = tự nâng quyền, vì người gọi đã có permission:assign.
+            if (request.StaffAccountId == currentStaff.StaffAccountId)
+            {
+                return Result.Failure<Response>(AccessErrors.CannotEditOwnPermissions);
+            }
+
             var requestedCodes = request.PermissionCodes.Distinct().ToList();
+
+            // Full-replace: mọi quyền không nằm trong danh sách gửi lên đều bị gỡ. Nếu gói này
+            // bỏ permission:assign của tài khoản cuối cùng còn giữ nó thì không ai cấp lại được
+            // cho ai nữa — chặn trước khi ghi.
+            if (!requestedCodes.Contains(Permissions.PermissionAssign)
+                && await AccessGuards.IsLastPermissionAdminAsync(db, request.StaffAccountId, ct))
+            {
+                return Result.Failure<Response>(AccessErrors.LastPermissionAdmin);
+            }
             Dictionary<string, int> permIdByCode = await db.Permissions
                 .Where(p => requestedCodes.Contains(p.Code))
                 .ToDictionaryAsync(p => p.Code, p => p.Id, ct);

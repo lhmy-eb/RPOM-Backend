@@ -13,4 +13,11 @@ public static class Roles
     public const string OrderStaff = "ORDER_STAFF";
     public const string KitchenStaff = "KITCHEN_STAFF";
     public const string AdminVendor = "ADMIN_VENDOR";
+
+    /// <summary>
+    ///     Roles nobody may hand out except an Owner. Read by ListAssignableRoles (which hides
+    ///     them from the picker) and by UpdateStaffAccount (which rejects them on the way in) —
+    ///     one list so the picker and the guard cannot drift apart.
+    /// </summary>
+    public static readonly string[] Elevated = [Owner, Manager, AdminVendor];
 }

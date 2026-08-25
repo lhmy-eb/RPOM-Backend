@@ -23,12 +23,10 @@ public static class ListAssignableRoles
 
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
     {
-        private static readonly string[] Excluded = [Roles.Manager, Roles.AdminVendor, Roles.Owner];
-
         public async Task<Result<Response>> Handle(Query request, CancellationToken ct)
         {
             List<RoleItem> rows = await db.Roles
-                .Where(r => r.IsActive && !Excluded.Contains(r.Code))
+                .Where(r => r.IsActive && !Roles.Elevated.Contains(r.Code))
                 .OrderBy(r => r.Name)
                 .Select(r => new RoleItem(r.Id, r.Code, r.Name, r.Description))
                 .ToListAsync(ct);

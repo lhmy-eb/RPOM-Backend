@@ -56,13 +56,32 @@ public static class UpdateStaffAccount
                 return Result.Failure<Response>(AccessErrors.StaffNotFound);
             }
 
+            StaffAccount actor = await db.StaffAccounts
+                .Include(x => x.Role)
+                .FirstAsync(x => x.Id == currentStaff.StaffAccountId, ct);
+
             if (entity.RoleId != request.RoleId)
             {
-                bool roleExists = await db.Roles.AnyAsync(r => r.Id == request.RoleId, ct);
-                if (!roleExists)
+                Role? newRole = await db.Roles.FirstOrDefaultAsync(r => r.Id == request.RoleId, ct);
+                if (newRole is null)
                 {
                     return Result.Failure<Response>(AccessErrors.RoleNotFound);
                 }
+
+                // Ai sửa được nhân sự cũng gọi được API này, nên nếu không chặn thì họ tự nâng
+                // mình lên OWNER. Chỉ chủ nhà hàng mới phát được vai trò quyền cao; giữ nguyên
+                // vai trò cũ (RoleId không đổi) thì không bị chặn.
+                if (Roles.Elevated.Contains(newRole.Code) && actor.Role.Code != Roles.Owner)
+                {
+                    return Result.Failure<Response>(AccessErrors.RoleNotAssignable);
+                }
+            }
+
+            // Vô hiệu hoá/khoá tài khoản cuối cùng còn quyền phân quyền = khoá cứng hệ thống.
+            if ((!request.IsActive || request.IsLocked)
+                && await AccessGuards.IsLastPermissionAdminAsync(db, entity.Id, ct))
+            {
+                return Result.Failure<Response>(AccessErrors.LastPermissionAdmin);
             }
 
             DateTime now = clock.UtcNow;
@@ -74,7 +93,6 @@ public static class UpdateStaffAccount
             entity.IsLocked = request.IsLocked;
             entity.UpdatedAt = now;
 
-            StaffAccount actor = await db.StaffAccounts.FirstAsync(x => x.Id == currentStaff.StaffAccountId, ct);
             db.AuditLogs.Add(new AuditLog
             {
                 EntityType = nameof(StaffAccount),
