@@ -17,6 +17,7 @@ public static class GetArea
         string? Description,
         short DisplayOrder,
         bool IsActive,
+        bool IsVip,
         DateTime CreatedAt,
         DateTime UpdatedAt);
 
@@ -28,7 +29,7 @@ public static class GetArea
                 .Where(x => x.Id == request.Id)
                 .Select(x => new Response(
                     x.Id, x.CounterId, x.Name, x.Description, x.DisplayOrder,
-                    x.IsActive, x.CreatedAt, x.UpdatedAt))
+                    x.IsActive, x.IsVip, x.CreatedAt, x.UpdatedAt))
                 .FirstOrDefaultAsync(ct);
 
             return row is null
