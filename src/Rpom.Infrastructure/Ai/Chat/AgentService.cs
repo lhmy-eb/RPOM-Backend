@@ -1,32 +1,29 @@
 using System.Diagnostics;
 using System.Text.Json;
-using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Pgvector.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
-using Rpom.Application.Inventory.GetStockDashboard;
-using Rpom.Application.Reports;
-using Rpom.Application.Reports.IngredientConsumption;
-using Rpom.Application.Reports.ItemReport;
-using Rpom.Application.Reports.RevenueReport;
-using Rpom.Application.Reports.ShiftReport;
-using Rpom.Application.Reports.TopSellerReport;
 using Rpom.Domain.Ai;
 using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
 
 namespace Rpom.Infrastructure.Ai.Chat;
 
 internal sealed class AgentService(
-    AzureChatCompletionClient client, ISender sender, IDbContext db, IDateTimeProvider clock,
-    IEmbeddingService embedding, ILogger<AgentService> logger)
+    AzureChatCompletionClient client, IDbContext db, IDateTimeProvider clock,
+    AssistantToolDispatcher dispatcher, ILogger<AgentService> logger)
     : IAgentService
 {
     private const int MaxRounds = 6;
 
-    public async Task<AgentTurnResult> RunAsync(int ownerStaffId, long? conversationId, string userMessage, CancellationToken ct)
+    public async Task<AgentTurnResult> RunAsync(
+        int ownerStaffId,
+        IReadOnlySet<string> effectivePermissions,
+        long? conversationId,
+        string userMessage,
+        CancellationToken ct)
     {
         DateTime now = clock.UtcNow;
         AiConversation convo = await LoadOrCreateConversationAsync(ownerStaffId, conversationId, now, ct);
@@ -34,7 +31,9 @@ internal sealed class AgentService(
 
         // Auto-title from the first user message of the session (once, not on every turn).
         if (convo.Title is null)
+        {
             convo.Title = userMessage.Length <= 60 ? userMessage : userMessage[..60] + "…";
+        }
 
         // System prompt carries today's date so the model resolves relative dates itself.
         var messages = new List<Msg>
@@ -54,11 +53,13 @@ internal sealed class AgentService(
                 .Select(m => new { m.Role, m.Content })
                 .ToListAsync(ct);
             foreach (var h in history.TakeLast(20))
+            {
                 messages.Add(new Msg
                 {
                     Role = h.Role == AiMessageRole.User ? "user" : "assistant",
                     Content = h.Content,
                 });
+            }
         }
 
         messages.Add(new Msg { Role = "user", Content = userMessage });
@@ -69,14 +70,16 @@ internal sealed class AgentService(
         string narrative = "";
         int rid = 0;
         int totalTokens = 0; // accumulated across all round trips of this turn
-
         for (int round = 0; round < MaxRounds; round++)
         {
             ChatCompletion? completion = await client.CompleteAsync(messages, AssistantTools.Defs, ct);
             if (completion is null)
+            {
                 return new AgentTurnResult(convo.Id,
                     "Xin lỗi, trợ lý AI hiện chưa phản hồi được (chưa cấu hình hoặc yêu cầu bị từ chối). Vui lòng thử lại hoặc diễn đạt câu hỏi khác.",
                     visualizations);
+            }
+
             totalTokens += completion.TotalTokens;
 
             var calls = completion.Message.ToolCalls;
@@ -94,13 +97,18 @@ internal sealed class AgentService(
                 foreach (var call in calls)
                 {
                     var callSw = Stopwatch.StartNew();
-                    string output;
-                    string status = AiToolCallStatus.Success;
-                    string? error = null;
+                    AssistantToolExecution execution;
                     try
                     {
-                        (output, rid) = await DispatchToolAsync(call.Function.Name, call.Function.Arguments,
-                            toolResults, visualizations, rid, ct);
+                        execution = await dispatcher.DispatchAsync(
+                            call.Function.Name,
+                            call.Function.Arguments,
+                            effectivePermissions,
+                            toolResults,
+                            visualizations,
+                            rid,
+                            ct);
+                        rid = execution.NextResultId;
                     }
                     catch (OperationCanceledException)
                     {
@@ -111,14 +119,14 @@ internal sealed class AgentService(
                         // One failing tool must not kill the whole turn: log the real error and hand the
                         // model a generic failure note so it can respond gracefully or try another path.
                         logger.LogError(ex, "AI tool {Tool} failed", call.Function.Name);
-                        status = AiToolCallStatus.Error;
-                        error = ex.Message;
-                        output = JsonSerializer.Serialize(new
-                        {
-                            error = "tool_execution_failed",
-                            tool = call.Function.Name,
-                            note = "Không lấy được dữ liệu từ công cụ này. Hãy nói rõ với người dùng nếu không thể trả lời.",
-                        });
+                        var payload = AssistantToolPayload.ToolExecutionFailed(
+                            "tool.execution_failed",
+                            "Không lấy được dữ liệu từ công cụ này. Hãy nói rõ với người dùng nếu không thể trả lời.");
+                        execution = new AssistantToolExecution(
+                            payload.Json,
+                            AiToolCallStatus.Error,
+                            AssistantToolDispatcher.BoundErrorMessage(ex.Message),
+                            rid);
                     }
                     callSw.Stop();
 
@@ -126,15 +134,15 @@ internal sealed class AgentService(
                     {
                         Message = toolMsg,
                         ToolName = call.Function.Name,
-                        InputJson = call.Function.Arguments,
-                        OutputJson = status == AiToolCallStatus.Success ? output : null,
-                        Status = status,
-                        ErrorMessage = error,
+                        InputJson = NormalizeToolCallAuditInput(call.Function.Arguments),
+                        OutputJson = execution.OutputJson,
+                        Status = execution.Status,
+                        ErrorMessage = AssistantToolDispatcher.BoundErrorMessage(execution.ErrorMessage),
                         LatencyMs = (int)callSw.ElapsedMilliseconds,
                         CreatedAt = clock.UtcNow,
                     });
 
-                    messages.Add(new Msg { Role = "tool", ToolCallId = call.Id, Content = output });
+                    messages.Add(new Msg { Role = "tool", ToolCallId = call.Id, Content = execution.OutputJson });
                 }
                 continue;
             }
@@ -152,125 +160,6 @@ internal sealed class AgentService(
         await db.SaveChangesAsync(ct);
 
         return new AgentTurnResult(convo.Id, narrative, visualizations);
-    }
-
-    private async Task<(string Output, int NextRid)> DispatchToolAsync(
-        string name, string argsJson, Dictionary<string, JsonElement> toolResults,
-        List<AiVisualization> visualizations, int rid, CancellationToken ct)
-    {
-        JsonElement args = string.IsNullOrWhiteSpace(argsJson)
-            ? default : JsonDocument.Parse(argsJson).RootElement;
-
-        if (name == "getSalesByPeriod")
-        {
-            DateTime? from = ParseDate(args, "fromDate");
-            DateTime? to = ParseDate(args, "toDate");
-            var filter = new ReportFilter(from, to, null, null, null, null);
-            var res = await sender.Send(new RevenueReport.Query(filter, "day"), ct);
-            var payload = new
-            {
-                total = res.Value.TotalRevenue,
-                bills = res.Value.BillCount,
-                avgPerBill = res.Value.AverageBill,
-                daily = res.Value.RevenueTrend.Select(p => new { day = p.Label, revenue = p.CurrentRevenue }),
-            };
-            string id = $"r{++rid}";
-            toolResults[id] = JsonSerializer.SerializeToElement(payload);
-            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
-        }
-
-        if (name == "getTopSellers")
-        {
-            DateTime? from = ParseDate(args, "fromDate");
-            DateTime? to = ParseDate(args, "toDate");
-            int topN = GetInt(args, "topN", 10);
-            string by = GetStr(args, "by") ?? "revenue";
-            var res = await sender.Send(new TopSellerReport.Query(new ReportFilter(from, to, null, null, null, null), topN, by), ct);
-            var payload = new { items = res.Value.Select(x => new { rank = x.Rank, itemName = x.ItemName, quantity = x.TotalQuantity, revenue = x.TotalRevenue, pct = x.PercentageOfTotal }) };
-            string id = $"r{++rid}";
-            toolResults[id] = JsonSerializer.SerializeToElement(payload);
-            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
-        }
-
-        if (name == "analyzeItemPerformance")
-        {
-            DateTime? from = ParseDate(args, "fromDate");
-            DateTime? to = ParseDate(args, "toDate");
-            var res = await sender.Send(new ItemReport.Query(new ReportFilter(from, to, null, null, null, null)), ct);
-            var payload = new { items = res.Value.Select(x => new { itemName = x.ItemName, uom = x.UomCode, quantity = x.TotalQuantity, revenue = x.TotalRevenue, discount = x.TotalDiscount, bills = x.BillCount }) };
-            string id = $"r{++rid}";
-            toolResults[id] = JsonSerializer.SerializeToElement(payload);
-            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
-        }
-
-        if (name == "compareSalesPeriods")
-        {
-            var a = await sender.Send(new RevenueReport.Query(new ReportFilter(ParseDate(args, "fromA"), ParseDate(args, "toA"), null, null, null, null), "day"), ct);
-            var b = await sender.Send(new RevenueReport.Query(new ReportFilter(ParseDate(args, "fromB"), ParseDate(args, "toB"), null, null, null, null), "day"), ct);
-            decimal ra = a.Value.TotalRevenue, rb = b.Value.TotalRevenue;
-            decimal changePct = rb > 0 ? (ra - rb) / rb * 100 : 0;
-            var payload = new
-            {
-                periodA = new { revenue = ra, bills = a.Value.BillCount, avgPerBill = a.Value.AverageBill },
-                periodB = new { revenue = rb, bills = b.Value.BillCount, avgPerBill = b.Value.AverageBill },
-                changePct,
-            };
-            string id = $"r{++rid}";
-            toolResults[id] = JsonSerializer.SerializeToElement(payload);
-            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
-        }
-
-        if (name == "getStockLevel")
-        {
-            string? search = GetStr(args, "search");
-            bool? lowOnly = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("lowOnly", out var lo) && lo.ValueKind is JsonValueKind.True or JsonValueKind.False ? lo.GetBoolean() : null;
-            var res = await sender.Send(new GetStockDashboard.Query(search, lowOnly), ct);
-            var payload = new { items = res.Value.Select(x => new { itemName = x.ItemName, uom = x.BaseUomCode, currentQty = x.CurrentQty, reserved = x.ReservedQty, threshold = x.LowStockThreshold }) };
-            string id = $"r{++rid}";
-            toolResults[id] = JsonSerializer.SerializeToElement(payload);
-            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
-        }
-
-        if (name == "getIngredientConsumption")
-        {
-            DateTime? from = ParseDate(args, "fromDate");
-            DateTime? to = ParseDate(args, "toDate");
-            var res = await sender.Send(new IngredientConsumption.Query(new ReportFilter(from, to, null, null, null, null)), ct);
-            var payload = new { items = res.Value.Select(x => new { ingredient = x.IngredientName, uom = x.BaseUomCode, consumed = x.TotalConsumedQty, currentStock = x.CurrentStock, percentUsed = x.PercentUsed }) };
-            string id = $"r{++rid}";
-            toolResults[id] = JsonSerializer.SerializeToElement(payload);
-            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
-        }
-
-        if (name == "getCashVariance")
-        {
-            DateTime? from = ParseDate(args, "fromDate");
-            DateTime? to = ParseDate(args, "toDate");
-            var res = await sender.Send(new ShiftReport.Query(new ReportFilter(from, to, null, null, null, null)), ct);
-            var payload = new { sessions = res.Value.Select(x => new { counter = x.CounterName, shift = x.ShiftName, staff = x.ClosedByStaffName, openingCash = x.OpeningCash, expected = x.ExpectedClosingCash, actual = x.ActualClosingCash, variance = x.Variance, revenue = x.TotalRevenue }) };
-            string id = $"r{++rid}";
-            toolResults[id] = JsonSerializer.SerializeToElement(payload);
-            return (JsonSerializer.Serialize(new { resultId = id, data = payload }), rid);
-        }
-
-        if (name == "explainConcept")
-        {
-            string query = GetStr(args, "query") ?? "";
-            float[]? qv = string.IsNullOrWhiteSpace(query) ? null : await embedding.EmbedAsync(query, ct);
-            if (qv is null)
-                return ("""{"matches":[],"note":"Tri thức nhà hàng chưa được cấu hình hoặc câu hỏi rỗng."}""", rid);
-            var matches = await RetrieveKnowledgeAsync(db, qv, 4, ct);
-            var payload = new { matches = matches.Select(m => new { source = m.SourceRef, content = m.ChunkText }) };
-            return (JsonSerializer.Serialize(payload), rid);
-        }
-
-        if (name == "presentReport")
-        {
-            visualizations.AddRange(BuildVisualizations(args, toolResults));
-            return ("""{"ok":true}""", rid);
-        }
-
-        return ("""{"error":"unknown tool"}""", rid);
     }
 
     /// <summary>Cosine-nearest RESTAURANT_KNOWLEDGE chunks for a query embedding. Public + static so
@@ -296,7 +185,10 @@ internal sealed class AgentService(
     {
         var list = new List<AiVisualization>();
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("visualizations", out var vizArr)
-            || vizArr.ValueKind != JsonValueKind.Array) return list;
+            || vizArr.ValueKind != JsonValueKind.Array)
+        {
+            return list;
+        }
 
         foreach (var v in vizArr.EnumerateArray())
         {
@@ -339,32 +231,113 @@ internal sealed class AgentService(
     private static IReadOnlyList<Dictionary<string, object?>>? ResolveDataRef(
         string? dataRef, IReadOnlyDictionary<string, JsonElement> toolResults)
     {
-        if (string.IsNullOrWhiteSpace(dataRef)) return null;
-        string[] parts = dataRef.Split('.');
-        if (!toolResults.TryGetValue(parts[0], out JsonElement node)) return null;
+        if (string.IsNullOrWhiteSpace(dataRef))
+        {
+            return null;
+        }
 
-        // Walk the remaining path segments. Tolerate a "data" segment the model may add by
-        // mirroring the tool-output envelope ({resultId, data:{...}}) even though the cache
-        // stores only the inner payload — skip any segment that doesn't resolve but is "data".
+        string[] parts = dataRef.Split('.');
+        if (!toolResults.TryGetValue(parts[0], out JsonElement node))
+        {
+            return null;
+        }
+
+        JsonElement root = node;
+        JsonElement truncatedElement = default;
+        bool isOperationalEnvelope = root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("rows", out _)
+            && root.TryGetProperty("isTruncated", out truncatedElement);
+        bool targetsRows = parts.Skip(1).Any(part => string.Equals(part, "rows", StringComparison.Ordinal));
+
+        // An operational envelope must name a concrete array; never let the legacy fallback
+        // silently descend into its only top-level array (usually bounded rows).
+        if (isOperationalEnvelope && parts.Length == 1)
+        {
+            return null;
+        }
+
         foreach (string seg in parts.Skip(1))
         {
             if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty(seg, out var child))
+            {
                 node = child;
-            else if (seg == "data")
+            }
+            else if (!isOperationalEnvelope && seg == "data")
+            {
                 continue; // envelope wrapper the model hallucinated; ignore
+            }
             else
+            {
                 return null;
+            }
         }
 
-        // Forgiving fallback: the model sometimes refs the result object (e.g. "r1") instead of
-        // its array field. If the node is an object with exactly one array property, descend.
+        if (isOperationalEnvelope)
+        {
+            if (targetsRows && truncatedElement.ValueKind == JsonValueKind.True)
+            {
+                return null;
+            }
+            // Explicit full paths may end only in a top-level array. A breakdown container
+            // remains ambiguous even when it currently has a single array property.
+            if (node.ValueKind != JsonValueKind.Array || !IsFlatObjectArray(node))
+            {
+                return null;
+            }
+
+            return RowsFrom(node);
+        }
+
+        // Legacy pre-envelope payloads retain the forgiving single-array fallback.
         if (node.ValueKind == JsonValueKind.Object)
         {
             var arrays = node.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.Array).ToList();
-            if (arrays.Count == 1) node = arrays[0].Value;
+            if (arrays.Count == 1)
+            {
+                node = arrays[0].Value;
+            }
         }
-        if (node.ValueKind != JsonValueKind.Array) return null;
+        if (node.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
         return RowsFrom(node);
+    }
+
+    private static bool IsFlatObjectArray(JsonElement array) => array.EnumerateArray().All(row =>
+        row.ValueKind == JsonValueKind.Object
+        && row.EnumerateObject().All(property => property.Value.ValueKind is JsonValueKind.String
+            or JsonValueKind.Number
+            or JsonValueKind.True
+            or JsonValueKind.False
+            or JsonValueKind.Null));
+
+    /// <summary>
+    /// Produces JSON accepted by the <c>jsonb</c> audit column without changing the arguments sent
+    /// to the dispatcher. Valid model JSON is retained; invalid values are captured in a bounded
+    /// diagnostic wrapper so an audit-write failure can never abort the chat turn.
+    /// </summary>
+    internal static string NormalizeToolCallAuditInput(string? rawArguments)
+    {
+        if (string.IsNullOrWhiteSpace(rawArguments))
+        {
+            return "{}";
+        }
+
+        try
+        {
+            using JsonDocument _ = JsonDocument.Parse(rawArguments);
+            return rawArguments;
+        }
+        catch (JsonException)
+        {
+            const int maxRawCharacters = 2_048;
+            string boundedRaw = rawArguments.Length <= maxRawCharacters
+                ? rawArguments
+                : rawArguments[..maxRawCharacters];
+            return JsonSerializer.Serialize(new { rawArguments = boundedRaw });
+        }
     }
 
     private async Task<AiConversation> LoadOrCreateConversationAsync(
@@ -372,13 +345,23 @@ internal sealed class AgentService(
     {
         if (id is long existing)
         {
-            var convo = await db.AiConversations.FindAsync([existing], ct);
-            if (convo is not null) return convo; // do not overwrite an existing conversation's owner
+            var convo = await db.AiConversations.SingleOrDefaultAsync(
+                conversation => conversation.Id == existing && conversation.OwnerStaffId == ownerStaffId,
+                ct);
+            if (convo is not null)
+            {
+                return convo;
+            }
         }
         var created = new AiConversation
         {
-            OwnerStaffId = ownerStaffId, Title = null, Status = AiConversationStatus.Active,
-            StartedAt = now, CreatedAt = now, UpdatedAt = now, MessageCount = 0,
+            OwnerStaffId = ownerStaffId,
+            Title = null,
+            Status = AiConversationStatus.Active,
+            StartedAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+            MessageCount = 0,
         };
         db.AiConversations.Add(created);
         return created;
@@ -387,15 +370,7 @@ internal sealed class AgentService(
     private static AiMessage NewMessage(AiConversation convo, string role, string content, int seq, DateTime now) =>
         new() { Conversation = convo, Role = role, Content = content, SequenceNumber = seq, CreatedAt = now };
 
-    private static DateTime? ParseDate(JsonElement args, string prop) =>
-        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(prop, out var el)
-        && DateTime.TryParse(el.GetString(), out var d) ? DateTime.SpecifyKind(d, DateTimeKind.Utc) : null;
-
     private static string? GetStr(JsonElement e, string prop) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String
         ? v.GetString() : null;
-
-    private static int GetInt(JsonElement args, string prop, int fallback) =>
-        args.ValueKind == JsonValueKind.Object && args.TryGetProperty(prop, out var el) && el.TryGetInt32(out int v)
-            ? v : fallback;
 }

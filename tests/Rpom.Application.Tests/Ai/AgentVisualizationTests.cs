@@ -7,6 +7,54 @@ namespace Rpom.Application.Tests.Ai;
 public class AgentVisualizationTests
 {
     [Fact]
+    public void ResolveDataRef_UsesExplicitOperationalBreakdown_AndNeverFallsBackToEnvelopeRows()
+    {
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"summary":{"total":7},"breakdowns":{"byStatus":[{"status":"DONE","count":7}]},"rows":[{"id":1}],"returnedCount":1,"totalCount":7,"isTruncated":true}""").RootElement,
+        };
+
+        AgentService.BuildVisualizations(Args("r1.breakdowns.byStatus"), cache)[0].Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r1.rows"), cache)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1"), cache)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1.data"), cache)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1.breakdowns"), cache)[0].Data.Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolveDataRef_AcceptsNonTruncatedRows_ButRejectsNestedArrays()
+    {
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{"byStatus":[[{"status":"DONE"}]]},"rows":[{"id":1}],"totalCount":1,"isTruncated":false}""").RootElement,
+        };
+
+        AgentService.BuildVisualizations(Args("r1.rows"), cache)[0].Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r1.breakdowns.byStatus"), cache)[0].Data.Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolveDataRef_RejectsNestedObjectsInOperationalRows_ButAcceptsFlatBreakdownAndRows()
+    {
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{"topStaffByItem":[{"itemName":"Coffee","staffName":"Alice","quantity":3}]},"rows":[{"itemName":"Coffee","topStaff":[{"staffName":"Alice","quantity":3}]}],"totalCount":1,"isTruncated":false}""").RootElement,
+        };
+
+        AgentService.BuildVisualizations(Args("r1.rows"), cache)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1.breakdowns.topStaffByItem"), cache)[0].Data.Should().ContainSingle();
+
+        var flatRows = new Dictionary<string, JsonElement>
+        {
+            ["r2"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{},"rows":[{"itemName":"Coffee","quantity":3,"active":true,"note":null}],"totalCount":1,"isTruncated":false}""").RootElement,
+        };
+        AgentService.BuildVisualizations(Args("r2.rows"), flatRows)[0].Data.Should().ContainSingle();
+    }
+
+    private static JsonElement Args(string dataRef) => JsonDocument.Parse(
+        $$"""{"visualizations":[{"kind":"chart","title":"test","dataRef":"{{dataRef}}"}]}""").RootElement;
+
+    [Fact]
     public void ResolveDataRef_InjectsRowsFromCachedToolResult()
     {
         var cache = new Dictionary<string, JsonElement>

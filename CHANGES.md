@@ -4,6 +4,65 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Print payload exposes line VAT and discount details (2026-08-24)
+
+`GET /api/print/data` now adds `discountAmount`, `lineDiscountPercent`,
+`ticketDiscountPercent`, `vatPercent`, and `vatAmount` to every item line. `TAM_TINH`
+maps the live values from `TicketItemSum`; `KET_THUC` maps the immutable close-time
+values from `TicketInvoiceLine`, so final-bill reprints remain snapshot-correct.
+
+`BEP` and `KIEM_MON` explicitly return zero for all five fields and keep their
+no-money contract. The additive response enables receipt templates to render separate
+`Giảm` and `VAT` columns without recalculating pricing in the Windows Print Service.
+=======
+## Sales operations AI reporting and top ordering staff report (2026-08-23)
+
+Added `GET /api/reports/items/top-order-staff` (`report:item_consumption`) and the corresponding
+read-only CQRS report. It returns every eligible item snapshot's signed net quantity and its
+deterministic top three ordering staff rows (rank, staff identity, signed quantity, rounded share).
+Rows require a closed ticket with inclusive `Ticket.ClosedAt`, non-zero and non-cancelled order item,
+and non-null `Order.CreatedByStaffId`; counter/area use the live `Ticket` header. Negative
+refund/replacement quantities remain and belong to the creator of their refund order. Percentages use
+two decimal places, away-from-zero rounding, and are zero for a zero net denominator. The report is
+operational rather than invoice-snapshot based, so `ItemReport` reconciliation is conditional on
+staff attribution and compatible ticket/invoice counter-area dimensions. No export endpoint or
+export UI was added.
+
+The assistant now exposes exactly fourteen read-only tools:
+`getSalesByPeriod`, `compareSalesPeriods`, `getTopSellers`, `analyzeItemPerformance`,
+`getIngredientConsumption`, `getCashVariance`, `getStockLevel`, `explainConcept`, `presentReport`,
+`getTopOrderStaffByItem`, `getTicketOperations`, `getCartOperations`, `getOrderItemOperations`, and
+`getPaymentOperations`. Invoice tools remain for finalized financial questions; the four operational
+tools read tickets, draft carts, sent order items, and payment details. Their inclusive event bases
+are respectively ticket close/cancel/open, cart update, item sent, and payment processed/created.
+Buyer PII, identity/tax data, QR tokens, secrets, and credentials are not projected.
+
+Each operational envelope calculates full-set summary/breakdowns before returning deterministic detail
+rows (default 25; requested range 1..200; hard 200). The shared final serializer enforces 16 KiB by
+trimming rows only. Structured invalid-argument/query failures are model-visible rather than reading
+`Result.Value` early. Visualization requires an explicit flat `breakdowns.*` path and rejects
+truncated rows, envelope-level auto-descent, ambiguous breakdown objects, and nested arrays. The same
+bounded payload is audited in `OutputJson`; because PostgreSQL normalizes `jsonb`, verification uses
+semantic JSON equality rather than raw-string equality. Logged error messages are bounded to 500
+characters.
+
+Per-tool authorization closes a **pre-existing implementation gap**: `REJECTED_PERMISSION` and the
+domain/XML audit contract had already promised per-tool permission auditing, but dispatch had not
+enforced it. The chat endpoint still requires `ai:ask`, while each tool now also requires its mapped
+business permission:
+
+| Permission | Tools |
+|---|---|
+| `report:revenue` | `getSalesByPeriod`, `compareSalesPeriods`, `getTicketOperations`, `getPaymentOperations` |
+| `report:item_consumption` | `getTopSellers`, `analyzeItemPerformance`, `getIngredientConsumption`, `getTopOrderStaffByItem`, `getCartOperations`, `getOrderItemOperations` |
+| `report:shift` | `getCashVariance` |
+| `inventory:view` | `getStockLevel` |
+| no extra business permission | `explainConcept`, `presentReport` |
+
+Permission denial is structured, logged, and never dispatches the underlying query.
+
+---
+
 ## Fresh production presentation reset and self-contained ATC seed (2026-08-18)
 
 The official ATC timing script previously required an arbitrary existing `OrderItem` as its

@@ -188,6 +188,9 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             UomCode = uom.Code,
             UomName = uom.Name,
             UnitPrice = 50000m,
+            LineDiscountPercent = 0m,
+            TicketDiscountPercent = 3.333333m,
+            VatPercent = 10m,
             TotalQuantity = 3,
             TotalLineSubtotal = 150000m,
             TotalDiscount = 5000m,
@@ -312,6 +315,11 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         line.UomCode.Should().Be("cai");
         line.UnitPrice.Should().Be(50000m);
         line.TotalAmount.Should().Be(166420m);
+        line.DiscountAmount.Should().Be(5000m);
+        line.LineDiscountPercent.Should().Be(0m);
+        line.TicketDiscountPercent.Should().Be(3.333333m);
+        line.VatPercent.Should().Be(10m);
+        line.VatAmount.Should().Be(14220m);
         line.DisplayOrder.Should().Be(1);
 
         // BEP-specific fields should be empty
@@ -352,6 +360,11 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         line.Quantity.Should().Be(2);
         line.UomCode.Should().Be("cai");
         line.Notes.Should().Be("Khong da");
+        line.DiscountAmount.Should().Be(0m);
+        line.LineDiscountPercent.Should().Be(0m);
+        line.TicketDiscountPercent.Should().Be(0m);
+        line.VatPercent.Should().Be(0m);
+        line.VatAmount.Should().Be(0m);
 
         // TAM_TINH-specific fields should be empty
         result.Value.Ticket.Should().BeNull();
@@ -386,6 +399,11 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         // not in the header, and no payment block.
         line.UnitPrice.Should().Be(0m);
         line.TotalAmount.Should().Be(0m);
+        line.DiscountAmount.Should().Be(0m);
+        line.LineDiscountPercent.Should().Be(0m);
+        line.TicketDiscountPercent.Should().Be(0m);
+        line.VatPercent.Should().Be(0m);
+        line.VatAmount.Should().Be(0m);
         payload.Ticket.TotalAmount.Should().Be(0m);
         payload.Ticket.VatAmount.Should().Be(0m);
         payload.Payments.Should().BeNull();
@@ -410,16 +428,16 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             GuestCount = 4,
             WaiterName = "Nguyen Van A",
             Subtotal = 130000m,
-            DiscountAmount = 0m,
-            DiscountPercent = 0m,
+            DiscountAmount = 6500m,
+            DiscountPercent = 5m,
             ServiceChargeAmount = 6500m,
             ServiceChargePercent = 5m,
-            VatAmount = 10920m,
-            TotalAmount = 147420m,
+            VatAmount = 9880m,
+            TotalAmount = 139880m,
             RoundingAdjustment = 0m,
             PaidAmount = 150000m,
             RefundAmount = 0m,
-            ChangeAmount = 2580m,
+            ChangeAmount = 10120m,
             OpenedAt = BaseTime,
             ClosedAt = BaseTime,
             CreatedAt = BaseTime
@@ -432,8 +450,18 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             UomCode = "cai",
             UomName = "Cai",
             UnitPrice = 65000m,
+            ChoicePricePerUnit = 0m,
             Quantity = 2m,
-            TotalAmount = 130000m,
+            VatPercent = 8m,
+            ServiceChargePercent = 5m,
+            ServiceChargeVatPercent = 0m,
+            LineDiscountPercent = 5m,
+            TicketDiscountPercent = 0m,
+            LineSubtotal = 130000m,
+            TotalDiscount = 6500m,
+            ServiceChargeAmount = 6500m,
+            VatAmount = 9880m,
+            TotalAmount = 139880m,
             DisplayOrder = 1,
             CreatedAt = BaseTime
         });
@@ -452,12 +480,18 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         payload.Ticket!.Code.Should().Be("T-0001");
         payload.Ticket.TableCode.Should().Be("T01");
         payload.Ticket.AreaName.Should().NotBeNullOrEmpty();
-        payload.Ticket.TotalAmount.Should().Be(147420m);
-        payload.Ticket.ChangeAmount.Should().Be(2580m);
+        payload.Ticket.TotalAmount.Should().Be(139880m);
+        payload.Ticket.ChangeAmount.Should().Be(10120m);
 
         payload.Items.Should().ContainSingle();
         payload.Items!.Single().ItemName.Should().Be("SNAPSHOT NAME");
         payload.Items!.Single().UnitPrice.Should().Be(65000m);
+        GetPrintData.ItemLine finalLine = payload.Items!.Single();
+        finalLine.DiscountAmount.Should().Be(6500m);
+        finalLine.LineDiscountPercent.Should().Be(5m);
+        finalLine.TicketDiscountPercent.Should().Be(0m);
+        finalLine.VatPercent.Should().Be(8m);
+        finalLine.VatAmount.Should().Be(9880m);
     }
 
     // ─────────── Entity not found ───────────
