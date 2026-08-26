@@ -10,10 +10,16 @@ internal sealed class ListAnalysisPromptHistoryEndpoint : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("api/erp/ai-analysis-prompts/history",
-                async (string scope, string? reportType, ISender sender, CancellationToken ct) =>
+                async (
+                    string scope,
+                    ISender sender,
+                    CancellationToken ct,
+                    string? reportType = null,
+                    int pageSize = ListHistory.DefaultPageSize,
+                    int? beforeVersionNumber = null) =>
                 {
-                    Result<IReadOnlyList<ListHistory.Response>> result = await sender.Send(
-                        new ListHistory.Query(scope, reportType), ct);
+                    Result<ListHistory.Page> result = await sender.Send(
+                        new ListHistory.Query(scope, reportType, pageSize, beforeVersionNumber), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization()

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Pgvector.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
@@ -41,12 +42,14 @@ internal sealed class AgentService(
         CancellationToken ct)
     {
         DateTime now = clock.UtcNow;
-        AiConversation convo = await LoadOrCreateConversationAsync(ownerStaffId, conversationId, now, ct);
-        if (reportContext is not null && convo.Id != 0)
+        long? ownedConversationId = await ResolveOwnedConversationIdAsync(
+            ownerStaffId,
+            conversationId,
+            ct);
+        if (reportContext is not null && ownedConversationId is not null)
         {
             throw new AgentRequestException(ReportContextRequiresNewConversation);
         }
-        int seq = convo.MessageCount;
         ReportAnalysisPromptSnapshot? reportSnapshot;
         string? reportSnapshotJson = null;
         if (reportContext is not null)
@@ -56,16 +59,10 @@ internal sealed class AgentService(
         }
         else
         {
-            reportSnapshot = await LoadReportSnapshotAsync(convo, ct);
+            reportSnapshot = await LoadReportSnapshotAsync(ownedConversationId, ct);
         }
         bool isReportMode = reportSnapshot is not null;
         bool replaysStoredReport = reportContext is null && reportSnapshot is not null;
-
-        // Auto-title from the first user message of the session (once, not on every turn).
-        if (convo.Title is null)
-        {
-            convo.Title = userMessage.Length <= 60 ? userMessage : userMessage[..60] + "…";
-        }
 
         // System prompt carries today's date so the model resolves relative dates itself.
         string corePrompt = AssistantTools.BuildSystemPrompt(now);
@@ -85,10 +82,11 @@ internal sealed class AgentService(
         // have context. Only USER/ASSISTANT text is persisted (tool traffic is not), so the replay
         // is a clean alternating transcript. Bound it to the most recent turns, retaining the
         // model-only report seed when the data-bearing first turn is older than that window.
-        if (convo.Id != 0)
+        if (ownedConversationId is long existingConversationId)
         {
             var history = await db.AiMessages
-                .Where(m => m.ConversationId == convo.Id
+                .AsNoTracking()
+                .Where(m => m.ConversationId == existingConversationId
                     && (m.Role == AiMessageRole.User || m.Role == AiMessageRole.Assistant))
                 .OrderBy(m => m.SequenceNumber)
                 .Select(m => new { m.Role, m.Content, m.SequenceNumber, m.ReportContextJson })
@@ -125,12 +123,10 @@ internal sealed class AgentService(
             ? ModelFacingReportMessage(userMessage, reportSnapshot)
             : userMessage;
         messages.Add(new Msg { Role = "user", Content = modelUserMessage });
-        AiMessage userDbMessage = NewMessage(convo, AiMessageRole.User, userMessage, ++seq, now);
-        userDbMessage.ReportContextJson = reportSnapshotJson;
-        db.AiMessages.Add(userDbMessage);
 
         var toolResults = new Dictionary<string, JsonElement>(); // resultId → data
         var visualizations = new List<AiVisualization>();
+        var toolRounds = new List<PendingToolRound>();
         string narrative = "";
         int rid = 0;
         int totalTokens = 0; // accumulated across all round trips of this turn
@@ -153,12 +149,10 @@ internal sealed class AgentService(
             {
                 messages.Add(new Msg { Role = "assistant", Content = completion.Message.Content, ToolCalls = calls });
 
-                // Persist a TOOL_CALL message so the AI monitor screen can show what the model
-                // requested this round; each individual tool run is logged against it below.
-                var toolMsg = NewMessage(convo, AiMessageRole.ToolCall,
-                    JsonSerializer.Serialize(calls.Select(c => new { c.Function.Name, c.Function.Arguments })),
-                    ++seq, clock.UtcNow);
-                db.AiMessages.Add(toolMsg);
+                string toolMessageContent = JsonSerializer.Serialize(
+                    calls.Select(call => new { call.Function.Name, call.Function.Arguments }));
+                DateTime toolMessageCreatedAt = clock.UtcNow;
+                var toolLogs = new List<PendingToolLog>();
 
                 foreach (var call in calls)
                 {
@@ -196,20 +190,21 @@ internal sealed class AgentService(
                     }
                     callSw.Stop();
 
-                    db.AiToolCallLogs.Add(new AiToolCallLog
-                    {
-                        Message = toolMsg,
-                        ToolName = call.Function.Name,
-                        InputJson = NormalizeToolCallAuditInput(call.Function.Arguments),
-                        OutputJson = execution.OutputJson,
-                        Status = execution.Status,
-                        ErrorMessage = AssistantToolDispatcher.BoundErrorMessage(execution.ErrorMessage),
-                        LatencyMs = (int)callSw.ElapsedMilliseconds,
-                        CreatedAt = clock.UtcNow,
-                    });
+                    toolLogs.Add(new PendingToolLog(
+                        call.Function.Name,
+                        NormalizeToolCallAuditInput(call.Function.Arguments),
+                        execution.OutputJson,
+                        execution.Status,
+                        AssistantToolDispatcher.BoundErrorMessage(execution.ErrorMessage),
+                        (int)callSw.ElapsedMilliseconds,
+                        clock.UtcNow));
 
                     messages.Add(new Msg { Role = "tool", ToolCallId = call.Id, Content = execution.OutputJson });
                 }
+                toolRounds.Add(new PendingToolRound(
+                    toolMessageContent,
+                    toolMessageCreatedAt,
+                    toolLogs));
                 continue;
             }
 
@@ -217,15 +212,20 @@ internal sealed class AgentService(
             break;
         }
 
-        var assistantMsg = NewMessage(convo, AiMessageRole.Assistant, narrative, ++seq, clock.UtcNow);
-        assistantMsg.VisualizationsJson = visualizations.Count > 0 ? JsonSerializer.Serialize(visualizations) : null;
-        assistantMsg.TokenCount = totalTokens > 0 ? totalTokens : null; // whole-turn token cost, for the monitor screen
-        db.AiMessages.Add(assistantMsg);
-        convo.MessageCount = seq;
-        convo.UpdatedAt = clock.UtcNow;
-        await db.SaveChangesAsync(ct);
+        long persistedConversationId = await FinalizeTurnAsync(
+            Guid.NewGuid(),
+            ownerStaffId,
+            ownedConversationId,
+            userMessage,
+            reportSnapshotJson,
+            now,
+            toolRounds,
+            narrative,
+            visualizations,
+            totalTokens,
+            ct);
 
-        return new AgentTurnResult(convo.Id, narrative, visualizations);
+        return new AgentTurnResult(persistedConversationId, narrative, visualizations);
     }
 
     private async Task<ReportAnalysisPromptSnapshot> CreateReportSnapshotAsync(
@@ -242,6 +242,7 @@ internal sealed class AgentService(
             AiAnalysisPromptCatalog.ReportScope,
             context.ReportType);
         var activePrompts = await db.AiAnalysisPromptVersions
+            .AsNoTracking()
             .Where(x => x.IsActive
                 && (x.ScopeKey == AiAnalysisPromptCatalog.GlobalScope || x.ScopeKey == reportScopeKey))
             .Select(x => new { x.Id, x.ScopeKey, x.Content })
@@ -263,16 +264,17 @@ internal sealed class AgentService(
     }
 
     private async Task<ReportAnalysisPromptSnapshot?> LoadReportSnapshotAsync(
-        AiConversation conversation,
+        long? conversationId,
         CancellationToken ct)
     {
-        if (conversation.Id == 0)
+        if (conversationId is null)
         {
             return null;
         }
 
         string? json = await db.AiMessages
-            .Where(message => message.ConversationId == conversation.Id
+            .AsNoTracking()
+            .Where(message => message.ConversationId == conversationId
                 && message.Role == AiMessageRole.User
                 && message.ReportContextJson != null)
             .OrderBy(message => message.SequenceNumber)
@@ -287,7 +289,9 @@ internal sealed class AgentService(
         {
             ReportAnalysisPromptSnapshot? snapshot =
                 JsonSerializer.Deserialize<ReportAnalysisPromptSnapshot>(json, WebJson);
-            if (snapshot is not null && IsValidReportSnapshot(snapshot))
+            if (snapshot is not null
+                && IsValidReportSnapshot(snapshot)
+                && await HasValidPromptProvenanceAsync(snapshot, ct))
             {
                 return snapshot;
             }
@@ -297,14 +301,64 @@ internal sealed class AgentService(
             logger.LogWarning(
                 exception,
                 "Stored report context snapshot for AI conversation {ConversationId} is invalid",
-                conversation.Id);
+                conversationId);
             throw new AgentRequestException(InvalidStoredReportSnapshot);
         }
 
         logger.LogWarning(
             "Stored report context snapshot for AI conversation {ConversationId} is invalid",
-            conversation.Id);
+            conversationId);
         throw new AgentRequestException(InvalidStoredReportSnapshot);
+    }
+
+    private async Task<bool> HasValidPromptProvenanceAsync(
+        ReportAnalysisPromptSnapshot snapshot,
+        CancellationToken ct)
+    {
+        long[] referencedIds = new[]
+            {
+                snapshot.GlobalPromptVersionId,
+                snapshot.ReportPromptVersionId,
+            }
+            .OfType<long>()
+            .Distinct()
+            .ToArray();
+        if (referencedIds.Length == 0)
+        {
+            return true;
+        }
+
+        var versions = await db.AiAnalysisPromptVersions
+            .AsNoTracking()
+            .Where(version => referencedIds.Contains(version.Id))
+            .Select(version => new
+            {
+                version.Id,
+                version.ScopeKey,
+                version.Scope,
+                version.ReportType,
+                version.Content,
+            })
+            .ToListAsync(ct);
+
+        bool globalMatches = snapshot.GlobalPromptVersionId is null
+            || versions.Any(version =>
+                version.Id == snapshot.GlobalPromptVersionId
+                && version.ScopeKey == AiAnalysisPromptCatalog.GlobalScope
+                && version.Scope == AiAnalysisPromptCatalog.GlobalScope
+                && version.ReportType == null
+                && version.Content == snapshot.GlobalPromptContent);
+        string reportScopeKey = AiAnalysisPromptCatalog.ScopeKey(
+            AiAnalysisPromptCatalog.ReportScope,
+            snapshot.ReportType);
+        bool reportMatches = snapshot.ReportPromptVersionId is null
+            || versions.Any(version =>
+                version.Id == snapshot.ReportPromptVersionId
+                && version.ScopeKey == reportScopeKey
+                && version.Scope == AiAnalysisPromptCatalog.ReportScope
+                && version.ReportType == snapshot.ReportType
+                && version.Content == snapshot.ReportPromptContent);
+        return globalMatches && reportMatches;
     }
 
     private static bool IsValidReportSnapshot(ReportAnalysisPromptSnapshot snapshot)
@@ -550,35 +604,159 @@ internal sealed class AgentService(
         }
     }
 
-    private async Task<AiConversation> LoadOrCreateConversationAsync(
-        int ownerStaffId, long? id, DateTime now, CancellationToken ct)
+    private async Task<long?> ResolveOwnedConversationIdAsync(
+        int ownerStaffId,
+        long? id,
+        CancellationToken ct)
     {
-        if (id is long existing)
+        if (id is null)
         {
-            var convo = await db.AiConversations.SingleOrDefaultAsync(
-                conversation => conversation.Id == existing && conversation.OwnerStaffId == ownerStaffId,
-                ct);
-            if (convo is not null)
-            {
-                return convo;
-            }
+            return null;
         }
-        var created = new AiConversation
+
+        return await db.AiConversations
+            .AsNoTracking()
+            .Where(conversation => conversation.Id == id && conversation.OwnerStaffId == ownerStaffId)
+            .Select(conversation => (long?)conversation.Id)
+            .SingleOrDefaultAsync(ct);
+    }
+
+    private async Task<long> FinalizeTurnAsync(
+        Guid turnId,
+        int ownerStaffId,
+        long? preferredConversationId,
+        string userMessage,
+        string? reportSnapshotJson,
+        DateTime userCreatedAt,
+        IReadOnlyList<PendingToolRound> toolRounds,
+        string narrative,
+        IReadOnlyList<AiVisualization> visualizations,
+        int totalTokens,
+        CancellationToken ct)
+    {
+        IExecutionStrategy strategy = db.Database.CreateExecutionStrategy();
+        bool firstAttempt = true;
+        return await strategy.ExecuteAsync(async () =>
         {
-            OwnerStaffId = ownerStaffId,
-            Title = null,
-            Status = AiConversationStatus.Active,
-            StartedAt = now,
-            CreatedAt = now,
-            UpdatedAt = now,
-            MessageCount = 0,
-        };
-        db.AiConversations.Add(created);
-        return created;
+            if (!firstAttempt)
+            {
+                db.ChangeTracker.Clear();
+            }
+            firstAttempt = false;
+            await using IDbContextTransaction transaction =
+                await db.Database.BeginTransactionAsync(ct);
+
+            long? alreadyFinalizedConversationId = await db.AiMessages
+                .AsNoTracking()
+                .Where(message => message.TurnId == turnId
+                    && message.Role == AiMessageRole.User
+                    && message.Conversation.OwnerStaffId == ownerStaffId)
+                .Select(message => (long?)message.ConversationId)
+                .SingleOrDefaultAsync(ct);
+            if (alreadyFinalizedConversationId is not null)
+            {
+                await transaction.CommitAsync(ct);
+                return alreadyFinalizedConversationId.Value;
+            }
+
+            AiConversation? conversation = null;
+            if (preferredConversationId is long existingId)
+            {
+                conversation = await db.AiConversations
+                    .FromSqlInterpolated(
+                        $"SELECT * FROM public.ai_conversations WHERE id = {existingId} AND owner_staff_id = {ownerStaffId} FOR UPDATE")
+                    .SingleOrDefaultAsync(ct);
+            }
+
+            if (conversation is null)
+            {
+                conversation = new AiConversation
+                {
+                    OwnerStaffId = ownerStaffId,
+                    Status = AiConversationStatus.Active,
+                    StartedAt = userCreatedAt,
+                    CreatedAt = userCreatedAt,
+                    UpdatedAt = userCreatedAt,
+                    MessageCount = 0,
+                };
+                db.AiConversations.Add(conversation);
+            }
+
+            conversation.Title ??= userMessage.Length <= 60
+                ? userMessage
+                : userMessage[..60] + "…";
+            int sequence = conversation.MessageCount;
+            AiMessage userDbMessage = NewMessage(
+                conversation,
+                AiMessageRole.User,
+                userMessage,
+                ++sequence,
+                userCreatedAt);
+            userDbMessage.TurnId = turnId;
+            userDbMessage.ReportContextJson = reportSnapshotJson;
+            db.AiMessages.Add(userDbMessage);
+
+            foreach (PendingToolRound round in toolRounds)
+            {
+                AiMessage toolMessage = NewMessage(
+                    conversation,
+                    AiMessageRole.ToolCall,
+                    round.Content,
+                    ++sequence,
+                    round.CreatedAt);
+                db.AiMessages.Add(toolMessage);
+                foreach (PendingToolLog log in round.Logs)
+                {
+                    db.AiToolCallLogs.Add(new AiToolCallLog
+                    {
+                        Message = toolMessage,
+                        ToolName = log.ToolName,
+                        InputJson = log.InputJson,
+                        OutputJson = log.OutputJson,
+                        Status = log.Status,
+                        ErrorMessage = log.ErrorMessage,
+                        LatencyMs = log.LatencyMs,
+                        CreatedAt = log.CreatedAt,
+                    });
+                }
+            }
+
+            var assistantMessage = NewMessage(
+                conversation,
+                AiMessageRole.Assistant,
+                narrative,
+                ++sequence,
+                clock.UtcNow);
+            assistantMessage.VisualizationsJson = visualizations.Count > 0
+                ? JsonSerializer.Serialize(visualizations)
+                : null;
+            assistantMessage.TokenCount = totalTokens > 0 ? totalTokens : null;
+            db.AiMessages.Add(assistantMessage);
+            conversation.MessageCount = sequence;
+            conversation.UpdatedAt = clock.UtcNow;
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+            return conversation.Id;
+        });
     }
 
     private static AiMessage NewMessage(AiConversation convo, string role, string content, int seq, DateTime now) =>
         new() { Conversation = convo, Role = role, Content = content, SequenceNumber = seq, CreatedAt = now };
+
+    private sealed record PendingToolRound(
+        string Content,
+        DateTime CreatedAt,
+        IReadOnlyList<PendingToolLog> Logs);
+
+    private sealed record PendingToolLog(
+        string ToolName,
+        string InputJson,
+        string? OutputJson,
+        string Status,
+        string? ErrorMessage,
+        int LatencyMs,
+        DateTime CreatedAt);
 
     private static string? GetStr(JsonElement e, string prop) =>
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String

@@ -10,7 +10,7 @@ public static class SendChatMessage
     public sealed record Command(
         long? ConversationId,
         string Message,
-        ReportAnalysisContext? ReportContext) : ICommand<Response>;
+        ReportAnalysisContext? ReportContext) : ICommand<Response>, INonTransactionalCommand;
 
     public sealed record Response(
         long ConversationId, string Narrative, IReadOnlyList<AiVisualization> Visualizations);

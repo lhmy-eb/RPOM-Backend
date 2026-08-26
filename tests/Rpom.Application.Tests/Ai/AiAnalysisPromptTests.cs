@@ -1,10 +1,13 @@
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using Npgsql;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.User;
@@ -111,9 +114,10 @@ public sealed class AiAnalysisPromptTests : IAsyncLifetime
         rows.Should().ContainSingle(x => x.IsActive && x.Id == restored.Value.Id);
 
         var history = await new ListHistory.Handler(_db, Staff("owner"))
-            .Handle(new ListHistory.Query("GLOBAL", null), ct);
-        history.Value.Select(x => x.VersionNumber).Should().Equal(3, 2, 1);
-        history.Value.Should().OnlyContain(x => x.CreatedByFullName == "Owner");
+            .Handle(new ListHistory.Query("GLOBAL", null, 20, null), ct);
+        history.Value.Items.Select(x => x.VersionNumber).Should().Equal(3, 2, 1);
+        history.Value.Items.Should().OnlyContain(x => x.CreatedByFullName == "Owner");
+        history.Value.NextBeforeVersionNumber.Should().BeNull();
     }
 
     [Theory]
@@ -143,12 +147,111 @@ public sealed class AiAnalysisPromptTests : IAsyncLifetime
         var save = await new SavePrompt.Handler(_db, currentStaff, store)
             .Handle(new SavePrompt.Command("GLOBAL", null, "blocked"), CancellationToken.None);
         var history = await new ListHistory.Handler(_db, currentStaff)
-            .Handle(new ListHistory.Query("GLOBAL", null), CancellationToken.None);
+            .Handle(new ListHistory.Query("GLOBAL", null, 20, null), CancellationToken.None);
         var restore = await new RestorePrompt.Handler(_db, currentStaff, store)
             .Handle(new RestorePrompt.Command(123), CancellationToken.None);
 
         new[] { settings.Error.Type, save.Error.Type, history.Error.Type, restore.Error.Type }
             .Should().OnlyContain(x => x == ErrorType.UnAuthorized);
+    }
+
+    [Fact]
+    public async Task History_UsesBoundedStableCursorPagesNewestFirst()
+    {
+        var store = Store(_db);
+        string scopeKey = AiAnalysisPromptCatalog.ScopeKey("GLOBAL", null);
+        for (int version = 1; version <= 5; version++)
+        {
+            await store.AppendAsync(
+                scopeKey,
+                "GLOBAL",
+                null,
+                $"version-{version}",
+                _staffIds["owner"],
+                null,
+                CancellationToken.None);
+        }
+
+        var handler = new ListHistory.Handler(_db, Staff("owner"));
+        var first = await handler.Handle(
+            new ListHistory.Query("GLOBAL", null, 2, null),
+            CancellationToken.None);
+        first.Value.Items.Select(item => item.VersionNumber).Should().Equal(5, 4);
+        first.Value.NextBeforeVersionNumber.Should().Be(4);
+
+        await store.AppendAsync(
+            scopeKey,
+            "GLOBAL",
+            null,
+            "version-6",
+            _staffIds["owner"],
+            null,
+            CancellationToken.None);
+
+        var second = await handler.Handle(
+            new ListHistory.Query("GLOBAL", null, 2, first.Value.NextBeforeVersionNumber),
+            CancellationToken.None);
+        second.Value.Items.Select(item => item.VersionNumber).Should().Equal(3, 2);
+        second.Value.NextBeforeVersionNumber.Should().Be(2);
+
+        var last = await handler.Handle(
+            new ListHistory.Query("GLOBAL", null, 2, second.Value.NextBeforeVersionNumber),
+            CancellationToken.None);
+        last.Value.Items.Select(item => item.VersionNumber).Should().Equal(1);
+        last.Value.NextBeforeVersionNumber.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(51, null)]
+    [InlineData(20, 0)]
+    public async Task History_RejectsOutOfRangePageArguments(int pageSize, int? beforeVersionNumber)
+    {
+        var result = await new ListHistory.Handler(_db, Staff("owner")).Handle(
+            new ListHistory.Query("GLOBAL", null, pageSize, beforeVersionNumber),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("AiAnalysisPrompt.InvalidHistoryPage");
+        result.Error.Type.Should().Be(ErrorType.Validation);
+    }
+
+    [Theory]
+    [InlineData("GLOBAL:WRONG", "GLOBAL", null, 1)]
+    [InlineData("REPORT:REVENUE", "REPORT", null, 1)]
+    [InlineData("REPORT:REVENUE", "REPORT", "REVENUE", 0)]
+    public async Task Database_RejectsInvalidPromptScopeShapeAndNonPositiveVersion(
+        string scopeKey,
+        string scope,
+        string? reportType,
+        int versionNumber)
+    {
+        Func<Task> act = () => _db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO public.ai_analysis_prompt_versions
+                (scope_key, scope, report_type, content, version_number, is_active,
+                 created_by_staff_id, created_at)
+            VALUES
+                ({scopeKey}, {scope}, {reportType}, 'invalid', {versionNumber}, false,
+                 {_staffIds["owner"]}, {DateTime.UtcNow})
+            """);
+
+        NpgsqlException exception = (await act.Should().ThrowAsync<NpgsqlException>()).Which;
+        exception.Should().BeOfType<PostgresException>();
+        ((PostgresException)exception).SqlState.Should().Be(PostgresErrorCodes.CheckViolation);
+    }
+
+    [Fact]
+    public void Model_ContainsPromptScopeShapeAndPositiveVersionCheckConstraints()
+    {
+        var entity = _db.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(Rpom.Domain.Ai.AiAnalysisPromptVersion));
+
+        entity.Should().NotBeNull();
+        string?[] constraintNames = entity!.GetCheckConstraints()
+            .Select(constraint => constraint.Name)
+            .ToArray();
+        constraintNames.Should().Contain("ck_ai_analysis_prompt_scope_shape");
+        constraintNames.Should().Contain("ck_ai_analysis_prompt_version_positive");
     }
 
     [Fact]

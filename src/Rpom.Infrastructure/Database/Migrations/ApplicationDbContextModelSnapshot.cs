@@ -470,6 +470,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.ToTable("ai_analysis_prompt_versions", "public", t =>
                         {
                             t.HasCheckConstraint("ck_ai_analysis_prompt_scope", "scope IN ('GLOBAL','REPORT')");
+
+                            t.HasCheckConstraint("ck_ai_analysis_prompt_scope_shape", "(scope = 'GLOBAL' AND scope_key = 'GLOBAL' AND report_type IS NULL) OR (scope = 'REPORT' AND report_type IS NOT NULL AND scope_key = 'REPORT:' || report_type)");
+
+                            t.HasCheckConstraint("ck_ai_analysis_prompt_version_positive", "version_number > 0");
                         });
                 });
 
@@ -587,6 +591,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("token_count");
 
+                    b.Property<Guid?>("TurnId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("turn_id");
+
                     b.Property<string>("VisualizationsJson")
                         .HasColumnType("text")
                         .HasColumnName("visualizations_json");
@@ -596,6 +604,11 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.HasIndex("ConversationId")
                         .HasDatabaseName("ix_ai_messages_conversation_id");
+
+                    b.HasIndex("TurnId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_ai_message_user_turn_id")
+                        .HasFilter("turn_id IS NOT NULL AND role = 'USER'");
 
                     b.HasIndex("ConversationId", "SequenceNumber")
                         .IsUnique()

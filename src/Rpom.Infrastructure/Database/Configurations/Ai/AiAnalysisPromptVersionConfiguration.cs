@@ -22,6 +22,14 @@ internal sealed class AiAnalysisPromptVersionConfiguration : IEntityTypeConfigur
         builder.ToTable(t => t.HasCheckConstraint(
             "ck_ai_analysis_prompt_scope",
             "scope IN ('GLOBAL','REPORT')"));
+        builder.ToTable(t => t.HasCheckConstraint(
+            "ck_ai_analysis_prompt_scope_shape",
+            "(scope = 'GLOBAL' AND scope_key = 'GLOBAL' AND report_type IS NULL) "
+            + "OR (scope = 'REPORT' AND report_type IS NOT NULL "
+            + "AND scope_key = 'REPORT:' || report_type)"));
+        builder.ToTable(t => t.HasCheckConstraint(
+            "ck_ai_analysis_prompt_version_positive",
+            "version_number > 0"));
 
         builder.HasOne(x => x.RestoredFrom)
             .WithMany()

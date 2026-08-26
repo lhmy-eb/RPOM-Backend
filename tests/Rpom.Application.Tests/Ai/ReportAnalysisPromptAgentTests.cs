@@ -4,14 +4,18 @@ using System.Text.Json;
 using FluentAssertions;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using Npgsql;
 using Rpom.Application.Abstraction.Ai;
+using Rpom.Application.Abstraction.Behaviors;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Ai.Conversations.GetConversation;
+using Rpom.Application.Ai.Chat;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Ai;
@@ -344,6 +348,135 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SendChatMessagePipeline_CallsProviderWithoutAnAmbientDatabaseTransaction()
+    {
+        var observer = new TransactionObservingHandler(
+            () => _db.Database.CurrentTransaction is not null);
+        AgentService agent = CreateAgent(observer);
+        var currentStaff = Substitute.For<ICurrentStaff>();
+        currentStaff.StaffAccountId.Returns(_ownerId);
+        currentStaff.GetPermissions().Returns([]);
+        var command = new SendChatMessage.Command(null, "Hỏi thủ công", null);
+        var handler = new SendChatMessage.Handler(agent, currentStaff);
+        var pipeline = new TransactionPipelineBehavior<
+            SendChatMessage.Command,
+            Result<SendChatMessage.Response>>(_db);
+
+        Result<SendChatMessage.Response> result = await pipeline.Handle(
+            command,
+            () => handler.Handle(command, CancellationToken.None),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        observer.SawTransaction.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RunAsync_TransientFinalizationRetriesWithoutCallingProviderTwiceOrDuplicatingTurn()
+    {
+        var interceptor = new TransientFinalizationInterceptor();
+        var retryOptions = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(_database.GetConnectionString(), npgsql => npgsql
+                .EnableRetryOnFailure(maxRetryCount: 2)
+                .MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default)
+                .UseVector())
+            .UseSnakeCaseNamingConvention()
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var retryDb = new ApplicationDbContext(retryOptions);
+        var recorder = new RecordingHandler();
+        AgentService agent = CreateAgent(recorder, context: retryDb);
+        interceptor.Arm();
+
+        AgentTurnResult result = await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Hỏi thủ công",
+            null,
+            CancellationToken.None);
+
+        interceptor.FailuresThrown.Should().Be(1);
+        recorder.Requests.Should().ContainSingle("the provider result must be reused across DB retry attempts");
+        List<AiMessage> messages = await retryDb.AiMessages
+            .AsNoTracking()
+            .Where(message => message.ConversationId == result.ConversationId)
+            .OrderBy(message => message.SequenceNumber)
+            .ToListAsync();
+        messages.Select(message => message.Role)
+            .Should().Equal(AiMessageRole.User, AiMessageRole.Assistant);
+        messages.Single(message => message.Role == AiMessageRole.User).TurnId.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task RunAsync_HttpTransportFailurePersistsUserAndFallbackAssistant()
+    {
+        await AssertProviderFailurePersistsFallbackAsync(new ThrowingHandler(
+            _ => new HttpRequestException("network unavailable")));
+    }
+
+    [Fact]
+    public async Task RunAsync_MalformedSuccessJsonPersistsUserAndFallbackAssistant()
+    {
+        await AssertProviderFailurePersistsFallbackAsync(new StaticResponseHandler("{not-json"));
+    }
+
+    [Fact]
+    public async Task RunAsync_ProviderTimeoutPersistsUserAndFallbackAssistant()
+    {
+        await AssertProviderFailurePersistsFallbackAsync(new ThrowingHandler(
+            _ => new TaskCanceledException("provider timeout", new TimeoutException())));
+    }
+
+    [Fact]
+    public async Task RunAsync_CallerCancellationPropagatesWithoutPersistingAPartialTurn()
+    {
+        int conversationsBefore = await _db.AiConversations.CountAsync();
+        int messagesBefore = await _db.AiMessages.CountAsync();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        AgentService agent = CreateAgent(new ThrowingHandler(
+            token => new OperationCanceledException(token)));
+
+        Func<Task> act = () => agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Hỏi thủ công",
+            null,
+            cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        (await _db.AiConversations.CountAsync()).Should().Be(conversationsBefore);
+        (await _db.AiMessages.CountAsync()).Should().Be(messagesBefore);
+    }
+
+    [Fact]
+    public async Task RunAsync_StoredSnapshotRejectsMissingWrongScopeOrChangedPromptProvenance()
+    {
+        AiAnalysisPromptVersion global = Prompt("GLOBAL", null, "ORIGINAL_GLOBAL", 1);
+        AiAnalysisPromptVersion report = Prompt(
+            "REPORT",
+            "TOP_ORDER_STAFF_BY_ITEM",
+            "ORIGINAL_REPORT",
+            1);
+        _db.AiAnalysisPromptVersions.AddRange(global, report);
+        await _db.SaveChangesAsync();
+
+        string[] invalidSnapshots =
+        [
+            SnapshotJsonWithPromptProvenance(global.Id + 10_000, "ORIGINAL_GLOBAL", report.Id, "ORIGINAL_REPORT"),
+            SnapshotJsonWithPromptProvenance(report.Id, "ORIGINAL_REPORT", report.Id, "ORIGINAL_REPORT"),
+            SnapshotJsonWithPromptProvenance(global.Id, "CHANGED_GLOBAL", report.Id, "ORIGINAL_REPORT"),
+        ];
+
+        foreach (string snapshot in invalidSnapshots)
+        {
+            await AssertStoredSnapshotRejectedAsync(snapshot);
+        }
+    }
+
+    [Fact]
     public async Task RunAsync_ReportConversationRejectsReplacementContextAndReplaysOriginalSnapshotBeyondHistoryCap()
     {
         (AiAnalysisPromptVersion oldGlobal, AiAnalysisPromptVersion oldReport) = await SeedActivePromptsAsync(
@@ -432,7 +565,10 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
         savedUsers.Skip(1).Should().OnlyContain(x => x.ReportContextJson == null);
     }
 
-    private AgentService CreateAgent(RecordingHandler recorder, bool azureConfigured = true)
+    private AgentService CreateAgent(
+        HttpMessageHandler handler,
+        bool azureConfigured = true,
+        ApplicationDbContext? context = null)
     {
         var values = new Dictionary<string, string?>();
         if (azureConfigured)
@@ -442,16 +578,17 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
             values[ConfigCodes.AzureOpenAiDeployment] = "test-deployment";
         }
         var client = new AzureChatCompletionClient(
-            new HttpClient(recorder),
+            new HttpClient(handler),
             new FakeConfig(values),
             NullLogger<AzureChatCompletionClient>.Instance);
+        ApplicationDbContext agentDb = context ?? _db;
         var dispatcher = new AssistantToolDispatcher(
             Substitute.For<ISender>(),
             Substitute.For<IEmbeddingService>(),
-            _db);
+            agentDb);
         var clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(_now);
-        return new AgentService(client, _db, clock, dispatcher, NullLogger<AgentService>.Instance);
+        return new AgentService(client, agentDb, clock, dispatcher, NullLogger<AgentService>.Instance);
     }
 
     private async Task<int> SeedOwnerAsync()
@@ -616,6 +753,57 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
         return snapshot;
     }
 
+    private static string SnapshotJsonWithPromptProvenance(
+        long? globalPromptVersionId,
+        string globalPromptContent,
+        long? reportPromptVersionId,
+        string reportPromptContent) =>
+        JsonSerializer.Serialize(new
+        {
+            ReportType = "TOP_ORDER_STAFF_BY_ITEM",
+            NormalizedContext = new
+            {
+                ReportType = "TOP_ORDER_STAFF_BY_ITEM",
+                Filters = new { },
+                SelectedItemId = (int?)null,
+                IsTruncated = false,
+                TotalItems = 0,
+                IncludedItems = 0,
+                Data = Array.Empty<object>(),
+            },
+            IsTruncated = false,
+            TotalItems = 0,
+            IncludedItems = 0,
+            GlobalPromptVersionId = globalPromptVersionId,
+            GlobalPromptContent = globalPromptContent,
+            ReportPromptVersionId = reportPromptVersionId,
+            ReportPromptContent = reportPromptContent,
+        }, WebJson);
+
+    private async Task AssertProviderFailurePersistsFallbackAsync(HttpMessageHandler providerHandler)
+    {
+        int conversationsBefore = await _db.AiConversations.CountAsync();
+        AgentTurnResult result = await CreateAgent(providerHandler).RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Hỏi thủ công",
+            null,
+            CancellationToken.None);
+
+        result.Narrative.Should().Contain("chưa phản hồi được");
+        (await _db.AiConversations.CountAsync()).Should().Be(conversationsBefore + 1);
+        List<AiMessage> messages = await _db.AiMessages
+            .AsNoTracking()
+            .Where(message => message.ConversationId == result.ConversationId)
+            .OrderBy(message => message.SequenceNumber)
+            .ToListAsync();
+        messages.Select(message => message.Role)
+            .Should().Equal(AiMessageRole.User, AiMessageRole.Assistant);
+        messages[0].Content.Should().Be("Hỏi thủ công");
+        messages[1].Content.Should().Be(result.Narrative);
+    }
+
     private static JsonDocument ParseModelContext(string modelMessage)
     {
         int jsonStart = modelMessage.IndexOf('{');
@@ -654,6 +842,68 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
                     Encoding.UTF8,
                     "application/json"),
             };
+        }
+    }
+
+    private sealed class StaticResponseHandler(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            });
+    }
+
+    private sealed class ThrowingHandler(Func<CancellationToken, Exception> exceptionFactory)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromException<HttpResponseMessage>(exceptionFactory(cancellationToken));
+    }
+
+    private sealed class TransactionObservingHandler(Func<bool> hasTransaction) : HttpMessageHandler
+    {
+        public bool SawTransaction { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            SawTransaction = hasTransaction();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"choices":[{"message":{"role":"assistant","content":"safe reply"},"finish_reason":"stop"}],"usage":{"total_tokens":1}}""",
+                    Encoding.UTF8,
+                    "application/json"),
+            });
+        }
+    }
+
+    private sealed class TransientFinalizationInterceptor : SaveChangesInterceptor
+    {
+        private int _failNext;
+
+        public int FailuresThrown { get; private set; }
+
+        public void Arm() => _failNext = 1;
+
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _failNext, 0) == 1)
+            {
+                FailuresThrown++;
+                throw new NpgsqlException("transient finalization failure", new TimeoutException());
+            }
+
+            return base.SavingChangesAsync(eventData, result, cancellationToken);
         }
     }
 }

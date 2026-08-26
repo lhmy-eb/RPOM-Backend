@@ -22,6 +22,9 @@ internal sealed class AiMessageConfiguration : IEntityTypeConfiguration<AiMessag
 
         builder.HasIndex(x => new { x.ConversationId, x.SequenceNumber }).IsUnique()
             .HasDatabaseName("ux_ai_message_conv_seq");
+        builder.HasIndex(x => x.TurnId).IsUnique()
+            .HasFilter("turn_id IS NOT NULL AND role = 'USER'")
+            .HasDatabaseName("ux_ai_message_user_turn_id");
         builder.HasIndex(x => x.ConversationId);
 
         builder.HasOne(x => x.Conversation)

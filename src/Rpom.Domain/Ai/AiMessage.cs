@@ -23,6 +23,12 @@ public class AiMessage : Entity
     /// <summary>Order within conversation (1, 2, 3, ...). Stable; no insertions between.</summary>
     public int SequenceNumber { get; set; }
 
+    /// <summary>
+    ///     Idempotency identity for a user turn finalized after the provider call. Historical and
+    ///     non-user messages keep NULL; new user messages receive one unique value.
+    /// </summary>
+    public Guid? TurnId { get; set; }
+
     /// <summary>LLM token count snapshot — for cost tracking + context-window management.</summary>
     public int? TokenCount { get; set; }
 
