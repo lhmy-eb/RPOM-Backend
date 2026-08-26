@@ -13,6 +13,7 @@ internal sealed class AiMessageConfiguration : IEntityTypeConfiguration<AiMessag
         builder.Property(x => x.Role).IsRequired().HasMaxLength(20);
         builder.Property(x => x.Content).IsRequired().HasColumnType("text");
         builder.Property(x => x.VisualizationsJson).HasColumnType("text");
+        builder.Property(x => x.ReportContextJson).HasColumnType("jsonb");
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
 
         builder.ToTable(t => t.HasCheckConstraint(
@@ -21,6 +22,9 @@ internal sealed class AiMessageConfiguration : IEntityTypeConfiguration<AiMessag
 
         builder.HasIndex(x => new { x.ConversationId, x.SequenceNumber }).IsUnique()
             .HasDatabaseName("ux_ai_message_conv_seq");
+        builder.HasIndex(x => x.TurnId).IsUnique()
+            .HasFilter("turn_id IS NOT NULL AND role = 'USER'")
+            .HasDatabaseName("ux_ai_message_user_turn_id");
         builder.HasIndex(x => x.ConversationId);
 
         builder.HasOne(x => x.Conversation)

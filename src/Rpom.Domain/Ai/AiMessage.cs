@@ -23,6 +23,12 @@ public class AiMessage : Entity
     /// <summary>Order within conversation (1, 2, 3, ...). Stable; no insertions between.</summary>
     public int SequenceNumber { get; set; }
 
+    /// <summary>
+    ///     Idempotency identity for a user turn finalized after the provider call. Historical and
+    ///     non-user messages keep NULL; new user messages receive one unique value.
+    /// </summary>
+    public Guid? TurnId { get; set; }
+
     /// <summary>LLM token count snapshot — for cost tracking + context-window management.</summary>
     public int? TokenCount { get; set; }
 
@@ -32,6 +38,12 @@ public class AiMessage : Entity
     ///     Persisted so reopening a past session re-renders its charts, not only its text.
     /// </summary>
     public string? VisualizationsJson { get; set; }
+
+    /// <summary>
+    ///     Serialized report inputs used only to retain analysis provenance. This is internal
+    ///     context and is intentionally excluded from conversation responses.
+    /// </summary>
+    public string? ReportContextJson { get; set; }
 
     public DateTime CreatedAt { get; set; }
 

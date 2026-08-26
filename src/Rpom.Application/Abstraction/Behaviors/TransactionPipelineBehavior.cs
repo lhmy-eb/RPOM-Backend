@@ -23,6 +23,11 @@ internal sealed class TransactionPipelineBehavior<TRequest, TResponse>(
         RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
+        if (request is INonTransactionalCommand)
+        {
+            return await next();
+        }
+
         // A handler may dispatch another command (ApproveLockSuggestion sends LockItemArea per
         // approved dish). That inner command reaches this behavior too, and opening a second
         // transaction on the same connection throws "The connection is already in a transaction".

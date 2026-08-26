@@ -4,6 +4,24 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Editable supplemental AI report prompts and immutable report context (2026-08-26)
+
+Added append-only `GLOBAL` and per-report prompt versions, capped at 4,000 characters and managed by
+`OWNER`/`ADMIN_VENDOR` through `GET`/`PUT /api/erp/ai-analysis-prompts`,
+`GET /api/erp/ai-analysis-prompts/history`, and
+`POST /api/erp/ai-analysis-prompts/{id}/restore`. Empty content clears a supplement by appending an
+empty active version; restore also appends. The source-controlled core prompt and server-owned fixed
+report profiles are never copied or seeded into editable storage.
+
+`POST /api/ai/chat` now accepts structured report context for the eleven report codes. Context is
+validated as whole-record JSON (128,000-character input ceiling, 24,000-character model envelope,
+maximum depth 12), with explicit included/total truncation metadata. New report conversations snapshot
+the normalized context plus active global/report prompt ids and contents. Composition order is core,
+fixed profile, global supplement, report supplement. Existing report conversations retain their old
+snapshot and reject replacement context with `ReportAnalysisContext.RequiresNewConversation`; new
+conversations use the latest versions. User history continues to expose only display text, not report
+JSON. Report analysis has no tools, while manual chat retains its permission-gated tool loop.
+
 ## Print payload exposes line VAT and discount details (2026-08-24)
 
 `GET /api/print/data` now adds `discountAmount`, `lineDiscountPercent`,

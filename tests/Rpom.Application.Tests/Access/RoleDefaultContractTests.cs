@@ -96,6 +96,7 @@ public sealed class RoleDefaultContractTests
             Permissions.ReservationCreate,
             Permissions.ReservationSeat,
             Permissions.ReservationCancel,
+            Permissions.ReservationUpdate,
             Permissions.PrintTrigger,
             Permissions.PrintConfigManage,
             Permissions.EInvoiceIssue,
@@ -147,6 +148,7 @@ public sealed class RoleDefaultContractTests
             Permissions.ReservationCreate,
             Permissions.ReservationSeat,
             Permissions.ReservationCancel,
+            Permissions.ReservationUpdate,
             Permissions.NotificationView,
             Permissions.ScheduleViewOwn,
             Permissions.SwapRequest

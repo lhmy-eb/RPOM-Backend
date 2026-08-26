@@ -19,6 +19,30 @@ namespace Rpom.Application.Tests.Authorization;
 public sealed class EndpointAuthorizationContractTests
 {
     [Theory]
+    [InlineData("GetAnalysisPromptSettingsEndpoint", "GET", "api/erp/ai-analysis-prompts")]
+    [InlineData("SaveAnalysisPromptEndpoint", "PUT", "api/erp/ai-analysis-prompts")]
+    [InlineData("ListAnalysisPromptHistoryEndpoint", "GET", "api/erp/ai-analysis-prompts/history")]
+    [InlineData("RestoreAnalysisPromptEndpoint", "POST", "api/erp/ai-analysis-prompts/{id:long}/restore")]
+    public void AiAnalysisPromptEndpoints_ExposeAuthenticatedRoleGuardedRoute(
+        string endpointName,
+        string expectedVerb,
+        string expectedPattern)
+    {
+        Type? endpointType = typeof(IEndpoint).Assembly.GetTypes()
+            .SingleOrDefault(type => type.FullName ==
+                $"Rpom.Api.Endpoints.Erp.Ai.AnalysisPrompts.{endpointName}");
+        endpointType.Should().NotBeNull($"{endpointName} must expose the AI analysis prompt API");
+
+        RouteEndpoint route = RouteFor((IEndpoint)Activator.CreateInstance(endpointType!)!);
+        route.RoutePattern.RawText.Should().Be(expectedPattern);
+        route.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Should().ContainSingle(expectedVerb);
+
+        IAuthorizeData authorization = route.Metadata.GetOrderedMetadata<IAuthorizeData>()
+            .Should().ContainSingle().Subject;
+        authorization.Policy.Should().BeNull("Owner/AdminVendor access is enforced by the CQRS DB guard");
+    }
+
+    [Theory]
     [InlineData(typeof(GetStockDashboardEndpoint), Permissions.InventoryView)]
     [InlineData(typeof(ListStockMovementsEndpoint), Permissions.InventoryView)]
     [InlineData(typeof(GetStockableItemsEndpoint), Permissions.InventoryView)]
@@ -68,18 +92,22 @@ public sealed class EndpointAuthorizationContractTests
 
     private static string? PolicyFor(IEndpoint endpoint)
     {
+        IAuthorizeData authorization = RouteFor(endpoint).Metadata
+            .GetOrderedMetadata<IAuthorizeData>()
+            .Should().ContainSingle().Subject;
+        return authorization.Policy;
+    }
+
+    private static RouteEndpoint RouteFor(IEndpoint endpoint)
+    {
         WebApplicationBuilder builder = WebApplication.CreateBuilder();
         builder.Services.AddSingleton(Substitute.For<ISender>());
         WebApplication app = builder.Build();
         endpoint.MapEndpoint(app);
 
-        RouteEndpoint route = ((IEndpointRouteBuilder)app).DataSources
+        return ((IEndpointRouteBuilder)app).DataSources
             .SelectMany(x => x.Endpoints)
             .OfType<RouteEndpoint>()
             .Single();
-        IAuthorizeData authorization = route.Metadata
-            .GetOrderedMetadata<IAuthorizeData>()
-            .Should().ContainSingle().Subject;
-        return authorization.Policy;
     }
 }
