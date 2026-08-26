@@ -8,6 +8,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Ai.AnalysisPrompts;
 using Rpom.Domain.Ai;
+using Rpom.Domain.Common;
 using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
 
 namespace Rpom.Infrastructure.Ai.Chat;
@@ -18,9 +19,18 @@ internal sealed class AgentService(
     : IAgentService
 {
     private const int MaxRounds = 6;
+    private const string UnavailableNarrative =
+        "Xin lỗi, trợ lý AI hiện chưa phản hồi được (chưa cấu hình hoặc yêu cầu bị từ chối). "
+        + "Vui lòng thử lại hoặc diễn đạt câu hỏi khác.";
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private static readonly ReportAnalysisContextNormalizer ReportContextNormalizer = new();
     private static readonly ReportAnalysisPromptComposer ReportPromptComposer = new();
+    private static readonly Error ReportContextRequiresNewConversation = Error.BadRequest(
+        "ReportAnalysisContext.RequiresNewConversation",
+        "Report analysis must start a new conversation.");
+    private static readonly Error InvalidStoredReportSnapshot = Error.Failure(
+        "AiConversation.ReportSnapshotInvalid",
+        "The saved report analysis context is unavailable.");
 
     public async Task<AgentTurnResult> RunAsync(
         int ownerStaffId,
@@ -32,6 +42,10 @@ internal sealed class AgentService(
     {
         DateTime now = clock.UtcNow;
         AiConversation convo = await LoadOrCreateConversationAsync(ownerStaffId, conversationId, now, ct);
+        if (reportContext is not null && convo.Id != 0)
+        {
+            throw new AgentRequestException(ReportContextRequiresNewConversation);
+        }
         int seq = convo.MessageCount;
         ReportAnalysisPromptSnapshot? reportSnapshot;
         string? reportSnapshotJson = null;
@@ -128,9 +142,8 @@ internal sealed class AgentService(
                 ct);
             if (completion is null)
             {
-                return new AgentTurnResult(convo.Id,
-                    "Xin lỗi, trợ lý AI hiện chưa phản hồi được (chưa cấu hình hoặc yêu cầu bị từ chối). Vui lòng thử lại hoặc diễn đạt câu hỏi khác.",
-                    visualizations);
+                narrative = UnavailableNarrative;
+                break;
             }
 
             totalTokens += completion.TotalTokens;
@@ -222,7 +235,7 @@ internal sealed class AgentService(
         var normalized = ReportContextNormalizer.Normalize(context);
         if (normalized.IsFailure)
         {
-            throw new ArgumentException(normalized.Error.Description, nameof(context));
+            throw new AgentRequestException(normalized.Error);
         }
 
         string reportScopeKey = AiAnalysisPromptCatalog.ScopeKey(
@@ -272,17 +285,78 @@ internal sealed class AgentService(
 
         try
         {
-            return JsonSerializer.Deserialize<ReportAnalysisPromptSnapshot>(json, WebJson);
+            ReportAnalysisPromptSnapshot? snapshot =
+                JsonSerializer.Deserialize<ReportAnalysisPromptSnapshot>(json, WebJson);
+            if (snapshot is not null && IsValidReportSnapshot(snapshot))
+            {
+                return snapshot;
+            }
         }
-        catch (JsonException exception)
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
         {
             logger.LogWarning(
                 exception,
                 "Stored report context snapshot for AI conversation {ConversationId} is invalid",
                 conversation.Id);
-            return null;
+            throw new AgentRequestException(InvalidStoredReportSnapshot);
         }
+
+        logger.LogWarning(
+            "Stored report context snapshot for AI conversation {ConversationId} is invalid",
+            conversation.Id);
+        throw new AgentRequestException(InvalidStoredReportSnapshot);
     }
+
+    private static bool IsValidReportSnapshot(ReportAnalysisPromptSnapshot snapshot)
+    {
+        if (!AiAnalysisPromptCatalog.IsValidReportType(snapshot.ReportType)
+            || snapshot.GlobalPromptContent is null
+            || snapshot.ReportPromptContent is null
+            || snapshot.GlobalPromptContent.Length > 4_000
+            || snapshot.ReportPromptContent.Length > 4_000
+            || snapshot.GlobalPromptVersionId is <= 0
+            || snapshot.ReportPromptVersionId is <= 0
+            || (snapshot.GlobalPromptVersionId is null && snapshot.GlobalPromptContent.Length != 0)
+            || (snapshot.ReportPromptVersionId is null && snapshot.ReportPromptContent.Length != 0)
+            || snapshot.TotalItems < 0
+            || snapshot.IncludedItems < 0
+            || snapshot.IncludedItems > snapshot.TotalItems
+            || (!snapshot.IsTruncated && snapshot.IncludedItems != snapshot.TotalItems)
+            || (snapshot.IsTruncated && snapshot.IncludedItems >= snapshot.TotalItems)
+            || snapshot.NormalizedContext.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        JsonElement context = snapshot.NormalizedContext;
+        if (!context.TryGetProperty("reportType", out JsonElement reportType)
+            || reportType.ValueKind != JsonValueKind.String
+            || reportType.GetString() != snapshot.ReportType
+            || !context.TryGetProperty("filters", out JsonElement filters)
+            || filters.ValueKind != JsonValueKind.Object
+            || !context.TryGetProperty("selectedItemId", out JsonElement selectedItemId)
+            || !IsNullableInt32(selectedItemId)
+            || !context.TryGetProperty("data", out JsonElement data)
+            || data.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)
+            || !context.TryGetProperty("isTruncated", out JsonElement isTruncated)
+            || isTruncated.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+            || isTruncated.GetBoolean() != snapshot.IsTruncated
+            || !context.TryGetProperty("totalItems", out JsonElement totalItems)
+            || !totalItems.TryGetInt32(out int total)
+            || total != snapshot.TotalItems
+            || !context.TryGetProperty("includedItems", out JsonElement includedItems)
+            || !includedItems.TryGetInt32(out int included)
+            || included != snapshot.IncludedItems)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsNullableInt32(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Null
+        || (element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out _));
 
     private static string ModelFacingReportMessage(
         string displayContent,

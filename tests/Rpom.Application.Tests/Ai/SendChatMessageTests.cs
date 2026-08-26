@@ -5,6 +5,7 @@ using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Access;
 using Rpom.Application.Ai.Chat;
+using Rpom.Domain.Common;
 
 namespace Rpom.Application.Tests.Ai;
 
@@ -105,4 +106,38 @@ public sealed class SendChatMessageTests
         receivedContext!.Filters.GetProperty("fromDate").GetString().Should().Be("2026-08-01");
         receivedContext.Data[0].GetProperty("itemId").GetInt32().Should().Be(42);
     }
+
+    [Fact]
+    public async Task Handle_MapsAgentRequestValidationToAValidationResult()
+    {
+        var agent = Substitute.For<IAgentService>();
+        var currentStaff = Substitute.For<ICurrentStaff>();
+        currentStaff.StaffAccountId.Returns(7);
+        currentStaff.GetPermissions().Returns([]);
+        var validationError = Error.BadRequest(
+            "ReportAnalysisContext.Invalid",
+            "Report analysis context is invalid.");
+        agent.RunAsync(
+                7,
+                Arg.Any<IReadOnlySet<string>>(),
+                null,
+                "Phân tích báo cáo",
+                Arg.Any<ReportAnalysisContext>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<AgentTurnResult>(new AgentRequestException(validationError)));
+
+        var result = await new SendChatMessage.Handler(agent, currentStaff).Handle(
+            new SendChatMessage.Command(null, "Phân tích báo cáo", ReportContext()),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(validationError);
+        result.Error.Type.Should().Be(ErrorType.Validation);
+    }
+
+    private static ReportAnalysisContext ReportContext() => new(
+        "TOP_ORDER_STAFF_BY_ITEM",
+        JsonSerializer.SerializeToElement(new { fromDate = "2026-08-01" }),
+        42,
+        JsonSerializer.SerializeToElement(new[] { new { itemId = 42 } }));
 }

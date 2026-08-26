@@ -1,3 +1,5 @@
+using Rpom.Domain.Common;
+
 namespace Rpom.Application.Abstraction.Ai;
 
 /// <summary>
@@ -20,3 +22,8 @@ public sealed record AgentTurnResult(
     long ConversationId,
     string Narrative,
     IReadOnlyList<AiVisualization> Visualizations);
+
+public sealed class AgentRequestException(Error error) : Exception(error.Description)
+{
+    public Error Error { get; } = error;
+}

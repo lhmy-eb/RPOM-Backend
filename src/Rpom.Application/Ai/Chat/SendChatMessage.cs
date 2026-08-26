@@ -20,14 +20,21 @@ public static class SendChatMessage
         public async Task<Result<Response>> Handle(Command c, CancellationToken ct)
         {
             IReadOnlySet<string> effectivePermissions = currentStaff.GetPermissions().ToHashSet(StringComparer.Ordinal);
-            AgentTurnResult r = await agent.RunAsync(
-                currentStaff.StaffAccountId,
-                effectivePermissions,
-                c.ConversationId,
-                c.Message,
-                c.ReportContext,
-                ct);
-            return Result.Success(new Response(r.ConversationId, r.Narrative, r.Visualizations));
+            try
+            {
+                AgentTurnResult r = await agent.RunAsync(
+                    currentStaff.StaffAccountId,
+                    effectivePermissions,
+                    c.ConversationId,
+                    c.Message,
+                    c.ReportContext,
+                    ct);
+                return Result.Success(new Response(r.ConversationId, r.Narrative, r.Visualizations));
+            }
+            catch (AgentRequestException exception)
+            {
+                return Result.Failure<Response>(exception.Error);
+            }
         }
     }
 }

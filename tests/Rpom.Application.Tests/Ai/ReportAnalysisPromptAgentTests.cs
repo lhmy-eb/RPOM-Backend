@@ -15,6 +15,7 @@ using Rpom.Application.Ai.Conversations.GetConversation;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Ai;
+using Rpom.Domain.Common;
 using Rpom.Infrastructure.Ai.Chat;
 using Rpom.Infrastructure.Database;
 using Testcontainers.PostgreSql;
@@ -70,6 +71,32 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
         manualRequest.RootElement.GetProperty("tools").GetArrayLength().Should().BeGreaterThan(0);
         reportRequest.RootElement.TryGetProperty("tools", out _).Should().BeFalse();
         reportRequest.RootElement.TryGetProperty("tool_choice", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RunAsync_InvalidIncomingReportContextReturnsStableValidationWithoutCallingAzure()
+    {
+        var recorder = new RecordingHandler();
+        AgentService agent = CreateAgent(recorder);
+        var invalidContext = new ReportAnalysisContext(
+            "UNKNOWN",
+            JsonSerializer.SerializeToElement(new { }),
+            null,
+            JsonSerializer.SerializeToElement(Array.Empty<object>()));
+
+        Func<Task> act = async () => await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Phân tích báo cáo",
+            invalidContext,
+            CancellationToken.None);
+
+        AgentRequestException exception = (await act.Should().ThrowAsync<AgentRequestException>()).Which;
+        exception.Error.Code.Should().Be("ReportAnalysisContext.Invalid");
+        exception.Error.Description.Should().Be("Report analysis context is invalid.");
+        exception.Error.Type.Should().Be(ErrorType.Validation);
+        recorder.Requests.Should().BeEmpty();
     }
 
     [Fact]
@@ -139,7 +166,90 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task RunAsync_ReportFollowUpReusesOriginalSnapshotAndReplaysDataBeyondHistoryCap()
+    public async Task RunAsync_InvalidStoredSnapshotsFailClosedWithoutCallingAzureOrEnablingTools()
+    {
+        string[] invalidSnapshots =
+        [
+            "null",
+            "{}",
+            """{"reportType":"UNKNOWN","normalizedContext":{},"isTruncated":false,"totalItems":0,"includedItems":0,"globalPromptVersionId":null,"globalPromptContent":"","reportPromptVersionId":null,"reportPromptContent":""}""",
+            """{"reportType":"TOP_ORDER_STAFF_BY_ITEM","normalizedContext":{"reportType":"TOP_ORDER_STAFF_BY_ITEM"},"isTruncated":false,"totalItems":0,"includedItems":0,"globalPromptVersionId":null,"globalPromptContent":"","reportPromptVersionId":null,"reportPromptContent":""}""",
+        ];
+        var recorder = new RecordingHandler();
+        AgentService agent = CreateAgent(recorder);
+
+        foreach (string invalidSnapshot in invalidSnapshots)
+        {
+            var conversation = new AiConversation
+            {
+                OwnerStaffId = _ownerId,
+                Title = "Report",
+                Status = AiConversationStatus.Active,
+                StartedAt = _now,
+                CreatedAt = _now,
+                UpdatedAt = _now,
+                MessageCount = 1,
+            };
+            _db.AiMessages.Add(new AiMessage
+            {
+                Conversation = conversation,
+                Role = AiMessageRole.User,
+                Content = "Phân tích báo cáo",
+                ReportContextJson = invalidSnapshot,
+                SequenceNumber = 1,
+                CreatedAt = _now,
+            });
+            await _db.SaveChangesAsync();
+
+            Func<Task> act = async () => await agent.RunAsync(
+                _ownerId,
+                new HashSet<string>(),
+                conversation.Id,
+                "Hỏi tiếp",
+                null,
+                CancellationToken.None);
+
+            AgentRequestException exception = (await act.Should().ThrowAsync<AgentRequestException>()).Which;
+            exception.Error.Code.Should().Be("AiConversation.ReportSnapshotInvalid");
+            exception.Error.Type.Should().Be(ErrorType.Failure);
+        }
+
+        recorder.Requests.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_UnavailableAzureStillPersistsVisibleReportTurnAndSnapshot()
+    {
+        var recorder = new RecordingHandler();
+        AgentTurnResult result = await CreateAgent(recorder, azureConfigured: false).RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Phân tích top nhân viên",
+            ReportContext(),
+            CancellationToken.None);
+
+        result.ConversationId.Should().BeGreaterThan(0);
+        result.Narrative.Should().Contain("chưa phản hồi được");
+        recorder.Requests.Should().BeEmpty();
+        AiConversation conversation = await _db.AiConversations
+            .AsNoTracking()
+            .SingleAsync(x => x.Id == result.ConversationId);
+        conversation.Title.Should().Be("Phân tích top nhân viên");
+        conversation.MessageCount.Should().Be(2);
+        List<AiMessage> messages = await _db.AiMessages
+            .AsNoTracking()
+            .Where(x => x.ConversationId == result.ConversationId)
+            .OrderBy(x => x.SequenceNumber)
+            .ToListAsync();
+        messages.Select(x => x.Role).Should().Equal(AiMessageRole.User, AiMessageRole.Assistant);
+        messages[0].Content.Should().Be("Phân tích top nhân viên");
+        messages[0].ReportContextJson.Should().NotBeNull();
+        messages[1].Content.Should().Be(result.Narrative);
+    }
+
+    [Fact]
+    public async Task RunAsync_ReportConversationRejectsReplacementContextAndReplaysOriginalSnapshotBeyondHistoryCap()
     {
         (AiAnalysisPromptVersion oldGlobal, AiAnalysisPromptVersion oldReport) = await SeedActivePromptsAsync(
             "OLD_GLOBAL_MARKER",
@@ -173,6 +283,19 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
             Prompt("GLOBAL", null, "NEW_GLOBAL_MARKER", 2),
             Prompt("REPORT", "TOP_ORDER_STAFF_BY_ITEM", "NEW_REPORT_MARKER", 2));
         await _db.SaveChangesAsync();
+
+        Func<Task> replacement = async () => await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            conversation.Id,
+            "Thay dữ liệu báo cáo",
+            ReportContext(),
+            CancellationToken.None);
+        AgentRequestException replacementError =
+            (await replacement.Should().ThrowAsync<AgentRequestException>()).Which;
+        replacementError.Error.Code.Should().Be("ReportAnalysisContext.RequiresNewConversation");
+        replacementError.Error.Type.Should().Be(ErrorType.Validation);
+        recorder.Requests.Should().ContainSingle();
 
         await agent.RunAsync(
             _ownerId,
@@ -214,14 +337,15 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
         savedUsers.Skip(1).Should().OnlyContain(x => x.ReportContextJson == null);
     }
 
-    private AgentService CreateAgent(RecordingHandler recorder)
+    private AgentService CreateAgent(RecordingHandler recorder, bool azureConfigured = true)
     {
-        var values = new Dictionary<string, string?>
+        var values = new Dictionary<string, string?>();
+        if (azureConfigured)
         {
-            [ConfigCodes.AzureOpenAiEndpoint] = "https://ai.example.test",
-            [ConfigCodes.AzureOpenAiApiKey] = "test-key",
-            [ConfigCodes.AzureOpenAiDeployment] = "test-deployment",
-        };
+            values[ConfigCodes.AzureOpenAiEndpoint] = "https://ai.example.test";
+            values[ConfigCodes.AzureOpenAiApiKey] = "test-key";
+            values[ConfigCodes.AzureOpenAiDeployment] = "test-deployment";
+        }
         var client = new AzureChatCompletionClient(
             new HttpClient(recorder),
             new FakeConfig(values),
