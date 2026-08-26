@@ -52,9 +52,9 @@ internal sealed class ReportAnalysisContextNormalizer
     private static Result<NormalizedReportAnalysisContext> NormalizeArray(ReportAnalysisContext context)
     {
         JsonElement[] items = context.Data.EnumerateArray().Select(item => item.Clone()).ToArray();
-        int totalItems = items.Length;
+        int totalItems = CountRepresentedItems(context.Data);
         string exactJson = SerializeEnvelope(context, context.Data, false, totalItems, totalItems);
-        if (exactJson.Length <= ModelContextCharacterBudget)
+        if (IsWithinModelContextBudget(exactJson))
         {
             return new NormalizedReportAnalysisContext(exactJson, false, totalItems, totalItems);
         }
@@ -67,7 +67,7 @@ internal sealed class ReportAnalysisContextNormalizer
             int includedItems = low + ((high - low) / 2);
             JsonElement boundedData = JsonSerializer.SerializeToElement(items.AsSpan(0, includedItems).ToArray(), WebJson);
             string candidate = SerializeEnvelope(context, boundedData, includedItems < totalItems, totalItems, includedItems);
-            if (candidate.Length <= ModelContextCharacterBudget)
+            if (IsWithinModelContextBudget(candidate))
             {
                 bestJson = candidate;
                 low = includedItems + 1;
@@ -89,9 +89,9 @@ internal sealed class ReportAnalysisContextNormalizer
 
     private static Result<NormalizedReportAnalysisContext> NormalizeObject(ReportAnalysisContext context)
     {
-        int totalItems = CountArrayItems(context.Data);
+        int totalItems = CountRepresentedItems(context.Data);
         string exactJson = SerializeEnvelope(context, context.Data, false, totalItems, totalItems);
-        if (exactJson.Length <= ModelContextCharacterBudget)
+        if (IsWithinModelContextBudget(exactJson))
         {
             return new NormalizedReportAnalysisContext(exactJson, false, totalItems, totalItems);
         }
@@ -121,7 +121,7 @@ internal sealed class ReportAnalysisContextNormalizer
 
             JsonElement boundedElement = JsonSerializer.SerializeToElement(boundedData, WebJson);
             string candidate = SerializeEnvelope(context, boundedElement, true, totalItems, includedItems);
-            if (candidate.Length <= ModelContextCharacterBudget)
+            if (IsWithinModelContextBudget(candidate))
             {
                 return new NormalizedReportAnalysisContext(candidate, true, totalItems, includedItems);
             }
@@ -133,10 +133,10 @@ internal sealed class ReportAnalysisContextNormalizer
         && AiAnalysisPromptCatalog.IsValidReportType(context.ReportType)
         && context.Filters.ValueKind == JsonValueKind.Object
         && context.Data.ValueKind is JsonValueKind.Array or JsonValueKind.Object
-        && IsWithinDepth(context.Filters)
-        && IsWithinDepth(context.Data);
+        && IsWithinDepthLimit(context.Filters)
+        && IsWithinDepthLimit(context.Data);
 
-    private static bool IsWithinDepth(JsonElement element, int containerDepth = 0)
+    internal static bool IsWithinDepthLimit(JsonElement element, int containerDepth = 0)
     {
         if (element.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object))
         {
@@ -150,9 +150,22 @@ internal sealed class ReportAnalysisContextNormalizer
         }
 
         return element.ValueKind == JsonValueKind.Array
-            ? element.EnumerateArray().All(item => IsWithinDepth(item, nextDepth))
-            : element.EnumerateObject().All(property => IsWithinDepth(property.Value, nextDepth));
+            ? element.EnumerateArray().All(item => IsWithinDepthLimit(item, nextDepth))
+            : element.EnumerateObject().All(property => IsWithinDepthLimit(property.Value, nextDepth));
     }
+
+    internal static bool IsWithinModelContextBudget(string normalizedContextJson) =>
+        normalizedContextJson.Length <= ModelContextCharacterBudget;
+
+    internal static bool IsWithinModelContextBudget(JsonElement normalizedContext) =>
+        IsWithinModelContextBudget(normalizedContext.GetRawText());
+
+    internal static int CountRepresentedItems(JsonElement data) => data.ValueKind switch
+    {
+        JsonValueKind.Array => data.GetArrayLength(),
+        JsonValueKind.Object => CountArrayItems(data),
+        _ => -1,
+    };
 
     private static int CountArrayItems(JsonElement element) => element.ValueKind switch
     {

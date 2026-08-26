@@ -346,7 +346,11 @@ internal sealed class AgentService(
             || total != snapshot.TotalItems
             || !context.TryGetProperty("includedItems", out JsonElement includedItems)
             || !includedItems.TryGetInt32(out int included)
-            || included != snapshot.IncludedItems)
+            || included != snapshot.IncludedItems
+            || !ReportAnalysisContextNormalizer.IsWithinDepthLimit(filters)
+            || !ReportAnalysisContextNormalizer.IsWithinDepthLimit(data)
+            || !ReportAnalysisContextNormalizer.IsWithinModelContextBudget(context)
+            || ReportAnalysisContextNormalizer.CountRepresentedItems(data) != snapshot.IncludedItems)
         {
             return false;
         }

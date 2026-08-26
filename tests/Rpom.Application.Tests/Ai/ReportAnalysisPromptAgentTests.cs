@@ -218,6 +218,67 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RunAsync_StoredSnapshotRejectsDataThatDoesNotRepresentIncludedItemCount()
+    {
+        string snapshot = SnapshotJson(
+            JsonSerializer.SerializeToElement(new[] { new { itemId = 42 } }),
+            isTruncated: false,
+            totalItems: 0,
+            includedItems: 0);
+
+        await AssertStoredSnapshotRejectedAsync(snapshot);
+    }
+
+    [Fact]
+    public async Task RunAsync_StoredSnapshotRejectsObjectWhoseRecursiveItemCountDoesNotMatchMetadata()
+    {
+        string snapshot = SnapshotJson(
+            JsonSerializer.SerializeToElement(new
+            {
+                groups = new[]
+                {
+                    new { staff = new[] { new { id = 42 } } },
+                },
+            }),
+            isTruncated: false,
+            totalItems: 1,
+            includedItems: 1);
+
+        await AssertStoredSnapshotRejectedAsync(snapshot);
+    }
+
+    [Fact]
+    public async Task RunAsync_StoredSnapshotRejectsNormalizedEnvelopeOverModelBudget()
+    {
+        string snapshot = SnapshotJson(
+            JsonSerializer.SerializeToElement(new { summary = new string('x', 24_000) }),
+            isTruncated: false,
+            totalItems: 0,
+            includedItems: 0);
+
+        await AssertStoredSnapshotRejectedAsync(snapshot);
+    }
+
+    [Fact]
+    public async Task RunAsync_StoredSnapshotRejectsDataBeyondMaximumNestingDepth()
+    {
+        string nestedJson = "0";
+        for (int depth = 0; depth < 13; depth++)
+        {
+            nestedJson = $$"""{"level":{{nestedJson}}}""";
+        }
+
+        using JsonDocument nested = JsonDocument.Parse(nestedJson);
+        string snapshot = SnapshotJson(
+            nested.RootElement,
+            isTruncated: false,
+            totalItems: 0,
+            includedItems: 0);
+
+        await AssertStoredSnapshotRejectedAsync(snapshot);
+    }
+
+    [Fact]
     public async Task RunAsync_UnavailableAzureStillPersistsVisibleReportTurnAndSnapshot()
     {
         var recorder = new RecordingHandler();
@@ -421,6 +482,71 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
                 topStaff = new[] { new { staffName = "An", quantity = 6, percentageOfItemQuantity = 100 } },
             },
         }));
+
+    private async Task AssertStoredSnapshotRejectedAsync(string snapshot)
+    {
+        var conversation = new AiConversation
+        {
+            OwnerStaffId = _ownerId,
+            Title = "Report",
+            Status = AiConversationStatus.Active,
+            StartedAt = _now,
+            CreatedAt = _now,
+            UpdatedAt = _now,
+            MessageCount = 1,
+        };
+        _db.AiMessages.Add(new AiMessage
+        {
+            Conversation = conversation,
+            Role = AiMessageRole.User,
+            Content = "Phân tích báo cáo",
+            ReportContextJson = snapshot,
+            SequenceNumber = 1,
+            CreatedAt = _now,
+        });
+        await _db.SaveChangesAsync();
+        var recorder = new RecordingHandler();
+
+        Func<Task> act = async () => await CreateAgent(recorder).RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            conversation.Id,
+            "Hỏi tiếp",
+            null,
+            CancellationToken.None);
+
+        AgentRequestException exception = (await act.Should().ThrowAsync<AgentRequestException>()).Which;
+        exception.Error.Code.Should().Be("AiConversation.ReportSnapshotInvalid");
+        exception.Error.Type.Should().Be(ErrorType.Failure);
+        recorder.Requests.Should().BeEmpty();
+    }
+
+    private static string SnapshotJson(
+        JsonElement data,
+        bool isTruncated,
+        int totalItems,
+        int includedItems) =>
+        JsonSerializer.Serialize(new
+        {
+            ReportType = "TOP_ORDER_STAFF_BY_ITEM",
+            NormalizedContext = new
+            {
+                ReportType = "TOP_ORDER_STAFF_BY_ITEM",
+                Filters = new { },
+                SelectedItemId = (int?)null,
+                IsTruncated = isTruncated,
+                TotalItems = totalItems,
+                IncludedItems = includedItems,
+                Data = data,
+            },
+            IsTruncated = isTruncated,
+            TotalItems = totalItems,
+            IncludedItems = includedItems,
+            GlobalPromptVersionId = (long?)null,
+            GlobalPromptContent = "",
+            ReportPromptVersionId = (long?)null,
+            ReportPromptContent = "",
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
 
     private static JsonDocument ParseModelContext(string modelMessage)
     {
