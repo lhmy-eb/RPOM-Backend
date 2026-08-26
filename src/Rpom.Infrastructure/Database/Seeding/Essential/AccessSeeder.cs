@@ -105,6 +105,7 @@ public sealed class AccessSeeder(
             (Permissions.ReservationCreate, "Create reservation", PermissionGroups.Pos),
             (Permissions.ReservationSeat, "Seat a reservation (open tickets)", PermissionGroups.Pos),
             (Permissions.ReservationCancel, "Cancel reservation", PermissionGroups.Pos),
+            (Permissions.ReservationUpdate, "Update reservation", PermissionGroups.Pos),
             (Permissions.TicketList, "List all tickets across statuses", PermissionGroups.Pos),
             (Permissions.TicketAuditLog, "View ticket audit/history log", PermissionGroups.Pos),
 

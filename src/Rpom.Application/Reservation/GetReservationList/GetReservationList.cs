@@ -32,7 +32,8 @@ public static class GetReservationList
         DateTime TargetTime,
         string Status,
         string? Phase,
-        IReadOnlyList<int> TableIds);
+        IReadOnlyList<int> TableIds,
+        int Version);
 
     internal sealed class Handler(
         IDbContext db,
@@ -107,7 +108,8 @@ public static class GetReservationList
                     r.Status == ReservationStatus.Booked
                         ? ReservationWindow.Phase(r.TargetTime, pre, grace, now)
                         : null,
-                    idsMap.GetValueOrDefault(r.Id) ?? new List<int>()))
+                    idsMap.GetValueOrDefault(r.Id) ?? new List<int>(),
+                    r.Version))
                 .ToList();
 
             return Result.Success(new Response(items));

@@ -41,6 +41,7 @@ public static class Permissions
     public const string ReservationCreate = "reservation:create";
     public const string ReservationSeat = "reservation:seat";
     public const string ReservationCancel = "reservation:cancel";
+    public const string ReservationUpdate = "reservation:update";
     public const string NotificationView = "notification:view";
 
     // ============ POS — Ticket Management ============

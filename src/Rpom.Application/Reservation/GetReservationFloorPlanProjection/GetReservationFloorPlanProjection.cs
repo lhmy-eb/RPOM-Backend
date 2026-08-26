@@ -16,7 +16,12 @@ namespace Rpom.Application.Reservation.GetReservationFloorPlanProjection;
 /// </summary>
 public static class GetReservationFloorPlanProjection
 {
-    public sealed record Query(int CounterId, DateTime TargetTime) : IQuery<Response>;
+    // ExcludeReservationId: drops this reservation's own booked tables from the overlap set —
+    // used when editing a reservation, so its own held tables don't show as reserved-by-itself.
+    public sealed record Query(
+        int CounterId,
+        DateTime TargetTime,
+        long? ExcludeReservationId = null) : IQuery<Response>;
 
     public sealed record Response(
         int CounterId,
@@ -52,7 +57,9 @@ public static class GetReservationFloorPlanProjection
                 .ToListAsync(ct);
 
             var booked = await db.Reservations
-                .Where(r => r.CounterId == request.CounterId && r.Status == ReservationStatus.Booked)
+                .Where(r => r.CounterId == request.CounterId && r.Status == ReservationStatus.Booked
+                            && (!request.ExcludeReservationId.HasValue
+                                || r.Id != request.ExcludeReservationId.Value))
                 .Select(r => new
                 {
                     r.Id, r.CustomerName, r.CustomerPhone, r.GuestCount, r.TargetTime,

@@ -41,7 +41,7 @@ public static class RolePermissionDefaults
                 Permissions.CashDocumentCreateReceive, Permissions.CashDocumentCreatePayment,
                 Permissions.CashDocumentVoid, Permissions.CashDocumentView,
                 Permissions.ReservationView, Permissions.ReservationCreate,
-                Permissions.ReservationSeat, Permissions.ReservationCancel,
+                Permissions.ReservationSeat, Permissions.ReservationCancel, Permissions.ReservationUpdate,
                 Permissions.PrintTrigger, Permissions.PrintConfigManage,
                 Permissions.EInvoiceIssue,
                 Permissions.EInvoiceView, Permissions.EInvoiceUpdateBuyer,
@@ -60,7 +60,7 @@ public static class RolePermissionDefaults
                 Permissions.OrderItemCancelPending, Permissions.OrderItemRefundLine,
                 Permissions.OrderItemMarkDone,
                 Permissions.ReservationView, Permissions.ReservationCreate,
-                Permissions.ReservationSeat, Permissions.ReservationCancel,
+                Permissions.ReservationSeat, Permissions.ReservationCancel, Permissions.ReservationUpdate,
                 Permissions.NotificationView,
                 Permissions.ScheduleViewOwn, Permissions.SwapRequest
             },
