@@ -109,7 +109,6 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     // --- Area I: AI Operations Assistant ---
     public DbSet<AiConversation> AiConversations => Set<AiConversation>();
     public DbSet<AiMessage> AiMessages => Set<AiMessage>();
-    public DbSet<AiAnalysisPromptVersion> AiAnalysisPromptVersions => Set<AiAnalysisPromptVersion>();
     public DbSet<AiToolCallLog> AiToolCallLogs => Set<AiToolCallLog>();
     public DbSet<AiNotification> AiNotifications => Set<AiNotification>();
     public DbSet<RagDocumentChunk> RagDocumentChunks => Set<RagDocumentChunk>();

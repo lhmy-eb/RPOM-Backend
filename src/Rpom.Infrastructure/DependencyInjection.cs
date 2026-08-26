@@ -11,7 +11,6 @@ using Microsoft.IdentityModel.Tokens;
 using Quartz;
 using Rpom.Application;
 using Rpom.Application.Abstraction.Authentication;
-using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Authorization;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Configuration;
@@ -165,7 +164,6 @@ public static class DependencyInjection
         services.AddHttpClient<Ai.Chat.AzureChatCompletionClient>();
         services.AddHttpClient<Rpom.Application.Abstraction.Ai.IEmbeddingService, Ai.Chat.AzureEmbeddingClient>();
         services.AddScoped<Ai.Chat.AssistantToolDispatcher>();
-        services.AddScoped<IAiAnalysisPromptStore, Ai.Chat.AiAnalysisPromptStore>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.IAgentService, Ai.Chat.AgentService>();
         services.AddScoped<Rpom.Application.Abstraction.Ai.IRestaurantKnowledgeIndexer, Ai.Chat.RestaurantKnowledgeIndexer>();
         services.ConfigureOptions<Ai.ConfigureLockSuggestionJob>();
