@@ -95,9 +95,11 @@ Management routes:
 | `POST /api/erp/ai-analysis-prompts/{id}/restore` | Copy the selected historical row into a new active version. |
 
 Supported report codes are `REVENUE_SUMMARY`, `REVENUE`, `TICKET_LIST`, `ITEM_SALES`, `CATEGORY`,
-`ITEM`, `TOP_ORDER_STAFF_BY_ITEM`, `TOP_SELLERS`, `SHIFT`, `INGREDIENT`, and `STOCK_ALERT`. Invalid
-scope/report combinations return `AiAnalysisPrompt.InvalidScope`; an unknown restore id returns
-`AiAnalysisPrompt.NotFound`.
+`ITEM`, `TOP_ORDER_STAFF_BY_ITEM`, `TOP_SELLERS`, `SHIFT`, `INGREDIENT`, and `STOCK_ALERT`. At the
+handler layer, invalid history scope/report combinations return `AiAnalysisPrompt.InvalidScope`, and
+an unknown restore id returns `AiAnalysisPrompt.NotFound`. Invalid `PUT` scope, report type, null
+content, or content length is rejected earlier by the FluentValidation pipeline; clients must consume
+the returned validation entries instead of expecting `AiAnalysisPrompt.InvalidScope` from that route.
 
 `POST /api/ai/chat` accepts optional structured `reportContext` with `reportType`, object `filters`,
 optional integer `selectedItemId`, and array-or-object `data`. The serialized incoming context must
@@ -106,7 +108,11 @@ model envelope is capped at 24,000 characters. Oversized arrays keep the largest
 prefix that fits; oversized object reports remove whole nested array records from the end while
 preserving scalar summaries. The envelope records `isTruncated`, `totalItems`, and `includedItems`
 so the model must state the analyzed scope and must not infer whole-report totals from a subset.
-Malformed, unsupported, over-depth, or unbounded context returns `ReportAnalysisContext.Invalid`.
+After syntactically valid JSON has bound to `reportContext`, unsupported report/data shapes, limit or
+depth violations, and contexts that cannot be safely normalized return the stable application code
+`ReportAnalysisContext.Invalid`. Malformed JSON and JSON type-binding failures are rejected by the
+ASP.NET request-binding layer before report-context validation, so no application error code is
+promised for those failures.
 
 For a new report conversation, prompt composition is exactly: source-controlled core prompt,
 applicable server-owned fixed report profile, active global supplement, then active report
