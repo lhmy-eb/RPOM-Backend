@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using FluentAssertions;
 using MediatR;
 using Microsoft.AspNetCore.Authentication;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,6 +27,28 @@ namespace Rpom.Application.Tests.Ai;
 
 public sealed class ChatRequestBodyLimitTests
 {
+    [Fact]
+    public Task ChatEndpoint_MalformedJsonReturnsProblem400WithoutDispatch() =>
+        AssertRejectedBindingAsync("{", "application/json", HttpStatusCode.BadRequest);
+
+    [Fact]
+    public Task ChatEndpoint_EmptyJsonBodyReturnsProblem400WithoutDispatch() =>
+        AssertRejectedBindingAsync("", null, HttpStatusCode.BadRequest);
+
+    [Fact]
+    public Task ChatEndpoint_IncompatiblePropertyTypeReturnsProblem400WithoutDispatch() =>
+        AssertRejectedBindingAsync(
+            "{\"message\":{\"unexpected\":true}}",
+            "application/json",
+            HttpStatusCode.BadRequest);
+
+    [Fact]
+    public Task ChatEndpoint_WrongContentTypeReturnsProblem415WithoutDispatch() =>
+        AssertRejectedBindingAsync(
+            "{\"message\":\"hello\"}",
+            "text/plain",
+            HttpStatusCode.UnsupportedMediaType);
+
     [Fact]
     public async Task ChatEndpoint_AllowsCanonicalContextNear128kButRejectsOversizedWhitespaceAndEscapedBodies()
     {
@@ -104,6 +128,39 @@ public sealed class ChatRequestBodyLimitTests
         new SendChatMessageEndpoint().MapEndpoint(app);
         await app.StartAsync();
         return app;
+    }
+
+    private static async Task AssertRejectedBindingAsync(
+        string body,
+        string? contentType,
+        HttpStatusCode expectedStatus)
+    {
+        ISender sender = Substitute.For<ISender>();
+        await using WebApplication app = await StartAppAsync(sender);
+        using var client = new HttpClient { BaseAddress = new Uri(ServerAddress(app)) };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Test");
+
+        using HttpContent content = contentType is null
+            ? new ByteArrayContent([])
+            : new StringContent(body, Encoding.UTF8, contentType);
+        using HttpResponseMessage response = await client.PostAsync("/api/ai/chat", content);
+
+        response.StatusCode.Should().Be(expectedStatus);
+        response.Content.Headers.ContentType?.MediaType.Should().Be("application/problem+json");
+        string responseBody = await response.Content.ReadAsStringAsync();
+        responseBody.Should().NotContain("JsonException");
+        responseBody.Should().NotContain("NotSupportedException");
+        responseBody.Should().NotContain("InvalidOperationException");
+        responseBody.Should().NotContain("byte position");
+        ProblemDetails? problem = JsonSerializer.Deserialize<ProblemDetails>(
+            responseBody,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        problem.Should().NotBeNull();
+        problem!.Status.Should().Be((int)expectedStatus);
+        problem.Detail.Should().BeNull();
+        await sender.DidNotReceive().Send(
+            Arg.Any<SendChatMessage.Command>(),
+            Arg.Any<CancellationToken>());
     }
 
     private static Task<HttpResponseMessage> PostExpectingEarlyRejectionAsync(

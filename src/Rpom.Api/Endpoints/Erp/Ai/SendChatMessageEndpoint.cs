@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MediatR;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -43,6 +44,16 @@ internal sealed class SendChatMessageEndpoint : IEndpoint
             sizeFeature.MaxRequestBodySize = MaxRequestBodyBytes;
         }
 
+        if (context.Request.ContentLength is 0)
+        {
+            return BindingProblem(StatusCodes.Status400BadRequest);
+        }
+
+        if (!context.Request.HasJsonContentType())
+        {
+            return BindingProblem(StatusCodes.Status415UnsupportedMediaType);
+        }
+
         Request? req;
         try
         {
@@ -53,10 +64,29 @@ internal sealed class SendChatMessageEndpoint : IEndpoint
         {
             return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
         }
+        catch (BadHttpRequestException exception)
+            when (exception.StatusCode == StatusCodes.Status415UnsupportedMediaType)
+        {
+            return BindingProblem(StatusCodes.Status415UnsupportedMediaType);
+        }
+        catch (BadHttpRequestException exception)
+            when (exception.StatusCode == StatusCodes.Status400BadRequest)
+        {
+            return BindingProblem(StatusCodes.Status400BadRequest);
+        }
+        catch (JsonException)
+        {
+            return BindingProblem(StatusCodes.Status400BadRequest);
+        }
+        catch (Exception exception)
+            when (exception is NotSupportedException or InvalidOperationException)
+        {
+            return BindingProblem(StatusCodes.Status415UnsupportedMediaType);
+        }
 
         if (req is null)
         {
-            return TypedResults.BadRequest();
+            return BindingProblem(StatusCodes.Status400BadRequest);
         }
 
         var result = await sender.Send(
@@ -64,4 +94,7 @@ internal sealed class SendChatMessageEndpoint : IEndpoint
             ct);
         return result.MatchOk();
     }
+
+    private static IResult BindingProblem(int statusCode) =>
+        TypedResults.Problem(statusCode: statusCode);
 }
