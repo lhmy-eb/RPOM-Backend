@@ -272,6 +272,7 @@ public sealed class AccessSeeder(
             (Pages.NextErpAi, "Trợ lý AI", Modules.NextErp),
             (Pages.NextErpAiKnowledge, "Tri thức nghiệp vụ (AI)", Modules.NextErp),
             (Pages.NextErpAiMonitor, "Nhật ký AI", Modules.NextErp),
+            (Pages.NextErpAiAnalysisPrompts, "Cấu hình prompt phân tích AI", Modules.NextErp),
 
             (Pages.CashierFloorPlan, "Floor Plan", Modules.Cashier),
             (Pages.CashierTickets, "Tickets", Modules.Cashier),
