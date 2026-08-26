@@ -1,6 +1,9 @@
 using FluentAssertions;
+using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
@@ -33,7 +36,9 @@ public sealed class AiAnalysisPromptTests : IAsyncLifetime
         _options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseNpgsql(
                 _database.GetConnectionString(),
-                o => o.MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default).UseVector())
+                o => o.EnableRetryOnFailure()
+                    .MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default)
+                    .UseVector())
             .UseSnakeCaseNamingConvention()
             .Options;
         _db = new ApplicationDbContext(_options);
@@ -157,6 +162,22 @@ public sealed class AiAnalysisPromptTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SaveAndRestore_ThroughProductionCommandPipeline_JoinTheOuterTransaction()
+    {
+        await using ServiceProvider provider = BuildProductionPipelineProvider("owner");
+        await using AsyncServiceScope scope = provider.CreateAsyncScope();
+        ISender sender = scope.ServiceProvider.GetRequiredService<ISender>();
+
+        var saved = await sender.Send(new SavePrompt.Command("GLOBAL", null, "first"));
+        var restored = await sender.Send(new RestorePrompt.Command(saved.Value.Id));
+
+        saved.IsSuccess.Should().BeTrue();
+        restored.IsSuccess.Should().BeTrue();
+        restored.Value.RestoredFromId.Should().Be(saved.Value.Id);
+        restored.Value.VersionNumber.Should().Be(2);
+    }
+
+    [Fact]
     public async Task ConcurrentAppends_KeepOneActiveVersionAndUniqueVersionNumbers()
     {
         await using var firstDb = new ApplicationDbContext(_options);
@@ -204,4 +225,25 @@ public sealed class AiAnalysisPromptTests : IAsyncLifetime
         CreatedAt = now,
         UpdatedAt = now,
     };
+
+    private ServiceProvider BuildProductionPipelineProvider(string username)
+    {
+        var currentStaff = Staff(username);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<ApplicationDbContext>((_, options) => options
+            .UseNpgsql(
+                _database.GetConnectionString(),
+                o => o.EnableRetryOnFailure()
+                    .MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default)
+                    .UseVector())
+            .UseSnakeCaseNamingConvention());
+        services.AddScoped<Rpom.Application.Abstraction.Data.IDbContext>(
+            provider => provider.GetRequiredService<ApplicationDbContext>());
+        services.AddScoped<ICurrentStaff>(_ => currentStaff);
+        services.AddSingleton(Clock());
+        services.AddScoped<IAiAnalysisPromptStore, AiAnalysisPromptStore>();
+        services.AddApplication(new ConfigurationBuilder().Build());
+        return services.BuildServiceProvider();
+    }
 }

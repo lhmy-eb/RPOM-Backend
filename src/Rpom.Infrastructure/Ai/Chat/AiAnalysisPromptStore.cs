@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Domain.Ai;
@@ -19,7 +20,40 @@ internal sealed class AiAnalysisPromptStore(
         long? restoredFromId,
         CancellationToken ct)
     {
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (db.Database.CurrentTransaction is not null)
+        {
+            return await AppendWithinTransactionAsync(
+                scopeKey, scope, reportType, content, actorId, restoredFromId, ct);
+        }
+
+        IExecutionStrategy strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            try
+            {
+                AiAnalysisPromptVersion row = await AppendWithinTransactionAsync(
+                    scopeKey, scope, reportType, content, actorId, restoredFromId, ct);
+                await tx.CommitAsync(ct);
+                return row;
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+        });
+    }
+
+    private async Task<AiAnalysisPromptVersion> AppendWithinTransactionAsync(
+        string scopeKey,
+        string scope,
+        string? reportType,
+        string content,
+        int actorId,
+        long? restoredFromId,
+        CancellationToken ct)
+    {
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({scopeKey}, 0))", ct);
 
@@ -48,7 +82,6 @@ internal sealed class AiAnalysisPromptStore(
         };
         db.AiAnalysisPromptVersions.Add(row);
         await db.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
         return row;
     }
 }
