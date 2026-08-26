@@ -11,10 +11,13 @@ internal sealed class GetReservationFloorPlanProjectionEndpoint : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         app.MapGet("api/reservations/projection",
-                async (int counterId, DateTime targetTime, ISender sender, CancellationToken ct) =>
+                async (int counterId, DateTime targetTime, long? excludeReservationId, ISender sender,
+                    CancellationToken ct) =>
                 {
                     Result<GetReservationFloorPlanProjection.Response> result =
-                        await sender.Send(new GetReservationFloorPlanProjection.Query(counterId, targetTime), ct);
+                        await sender.Send(
+                            new GetReservationFloorPlanProjection.Query(counterId, targetTime, excludeReservationId),
+                            ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.ReservationView)
