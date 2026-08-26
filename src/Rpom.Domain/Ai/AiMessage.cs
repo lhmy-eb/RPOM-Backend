@@ -33,6 +33,12 @@ public class AiMessage : Entity
     /// </summary>
     public string? VisualizationsJson { get; set; }
 
+    /// <summary>
+    ///     Serialized report inputs used only to retain analysis provenance. This is internal
+    ///     context and is intentionally excluded from conversation responses.
+    /// </summary>
+    public string? ReportContextJson { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public virtual AiConversation Conversation { get; set; } = null!;

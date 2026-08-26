@@ -395,6 +395,84 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.ToTable("staff_account_permissions", "public");
                 });
 
+            modelBuilder.Entity("Rpom.Domain.Ai.AiAnalysisPromptVersion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("content");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<int>("CreatedByStaffId")
+                        .HasColumnType("integer")
+                        .HasColumnName("created_by_staff_id");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("ReportType")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("report_type");
+
+                    b.Property<long?>("RestoredFromId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("restored_from_id");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("ScopeKey")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("scope_key");
+
+                    b.Property<int>("VersionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("version_number");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_analysis_prompt_versions");
+
+                    b.HasIndex("CreatedByStaffId")
+                        .HasDatabaseName("ix_ai_analysis_prompt_versions_created_by_staff_id");
+
+                    b.HasIndex("RestoredFromId")
+                        .HasDatabaseName("ix_ai_analysis_prompt_versions_restored_from_id");
+
+                    b.HasIndex("ScopeKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_analysis_prompt_versions_scope_key")
+                        .HasFilter("is_active = true");
+
+                    b.HasIndex("ScopeKey", "VersionNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ix_ai_analysis_prompt_versions_scope_key_version_number");
+
+                    b.ToTable("ai_analysis_prompt_versions", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_analysis_prompt_scope", "scope IN ('GLOBAL','REPORT')");
+                        });
+                });
+
             modelBuilder.Entity("Rpom.Domain.Ai.AiConversation", b =>
                 {
                     b.Property<long>("Id")
@@ -490,6 +568,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("ReportContextJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("report_context_json");
 
                     b.Property<string>("Role")
                         .IsRequired()
@@ -6604,6 +6686,26 @@ namespace Rpom.Infrastructure.Database.Migrations
                     b.Navigation("Permission");
 
                     b.Navigation("StaffAccount");
+                });
+
+            modelBuilder.Entity("Rpom.Domain.Ai.AiAnalysisPromptVersion", b =>
+                {
+                    b.HasOne("Rpom.Domain.Access.StaffAccount", "CreatedByStaff")
+                        .WithMany()
+                        .HasForeignKey("CreatedByStaffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_analysis_prompt_versions_staff_accounts_created_by_staff");
+
+                    b.HasOne("Rpom.Domain.Ai.AiAnalysisPromptVersion", "RestoredFrom")
+                        .WithMany()
+                        .HasForeignKey("RestoredFromId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ai_analysis_prompt_versions_ai_analysis_prompt_versions_res");
+
+                    b.Navigation("CreatedByStaff");
+
+                    b.Navigation("RestoredFrom");
                 });
 
             modelBuilder.Entity("Rpom.Domain.Ai.AiConversation", b =>

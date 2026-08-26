@@ -13,6 +13,7 @@ internal sealed class AiMessageConfiguration : IEntityTypeConfiguration<AiMessag
         builder.Property(x => x.Role).IsRequired().HasMaxLength(20);
         builder.Property(x => x.Content).IsRequired().HasColumnType("text");
         builder.Property(x => x.VisualizationsJson).HasColumnType("text");
+        builder.Property(x => x.ReportContextJson).HasColumnType("jsonb");
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
 
         builder.ToTable(t => t.HasCheckConstraint(
