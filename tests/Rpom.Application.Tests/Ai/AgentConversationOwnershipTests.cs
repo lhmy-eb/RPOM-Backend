@@ -66,7 +66,8 @@ public sealed class AgentConversationOwnershipTests : IAsyncLifetime
 
         var recordingHandler = new RecordingHandler();
         AgentService agent = CreateAgent(recordingHandler, now);
-        AgentTurnResult result = await agent.RunAsync(2, new HashSet<string>(), victim.Id, "attacker message", CancellationToken.None);
+        AgentTurnResult result = await agent.RunAsync(
+            2, new HashSet<string>(), victim.Id, "attacker message", null, CancellationToken.None);
 
         result.ConversationId.Should().NotBe(victim.Id);
         AiConversation callerConversation = await _ctx.AiConversations.SingleAsync(c => c.Id == result.ConversationId);

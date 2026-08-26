@@ -1,9 +1,9 @@
 namespace Rpom.Application.Abstraction.Ai;
 
 /// <summary>
-///     Runs one assistant turn: takes the user's message (and optional existing conversation),
-///     drives the Azure tool-calling loop, and returns the grounded narrative plus any
-///     visualizations the model asked to render via presentReport.
+///     Runs one assistant turn. Manual chat drives the Azure tool-calling loop; report analysis
+///     uses its supplied snapshot without tools. Returns the grounded narrative plus any manual
+///     chat visualizations requested through presentReport.
 /// </summary>
 public interface IAgentService
 {
@@ -12,6 +12,7 @@ public interface IAgentService
         IReadOnlySet<string> effectivePermissions,
         long? conversationId,
         string userMessage,
+        ReportAnalysisContext? reportContext,
         CancellationToken ct);
 }
 

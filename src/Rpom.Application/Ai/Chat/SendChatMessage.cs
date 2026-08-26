@@ -7,7 +7,10 @@ namespace Rpom.Application.Ai.Chat;
 
 public static class SendChatMessage
 {
-    public sealed record Command(long? ConversationId, string Message) : ICommand<Response>;
+    public sealed record Command(
+        long? ConversationId,
+        string Message,
+        ReportAnalysisContext? ReportContext) : ICommand<Response>;
 
     public sealed record Response(
         long ConversationId, string Narrative, IReadOnlyList<AiVisualization> Visualizations);
@@ -22,6 +25,7 @@ public static class SendChatMessage
                 effectivePermissions,
                 c.ConversationId,
                 c.Message,
+                c.ReportContext,
                 ct);
             return Result.Success(new Response(r.ConversationId, r.Narrative, r.Visualizations));
         }

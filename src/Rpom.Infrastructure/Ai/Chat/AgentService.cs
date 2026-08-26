@@ -6,6 +6,7 @@ using Pgvector.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Ai.AnalysisPrompts;
 using Rpom.Domain.Ai;
 using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
 
@@ -17,17 +18,34 @@ internal sealed class AgentService(
     : IAgentService
 {
     private const int MaxRounds = 6;
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+    private static readonly ReportAnalysisContextNormalizer ReportContextNormalizer = new();
+    private static readonly ReportAnalysisPromptComposer ReportPromptComposer = new();
 
     public async Task<AgentTurnResult> RunAsync(
         int ownerStaffId,
         IReadOnlySet<string> effectivePermissions,
         long? conversationId,
         string userMessage,
+        ReportAnalysisContext? reportContext,
         CancellationToken ct)
     {
         DateTime now = clock.UtcNow;
         AiConversation convo = await LoadOrCreateConversationAsync(ownerStaffId, conversationId, now, ct);
         int seq = convo.MessageCount;
+        ReportAnalysisPromptSnapshot? reportSnapshot;
+        string? reportSnapshotJson = null;
+        if (reportContext is not null)
+        {
+            reportSnapshot = await CreateReportSnapshotAsync(reportContext, ct);
+            reportSnapshotJson = JsonSerializer.Serialize(reportSnapshot, WebJson);
+        }
+        else
+        {
+            reportSnapshot = await LoadReportSnapshotAsync(convo, ct);
+        }
+        bool isReportMode = reportSnapshot is not null;
+        bool replaysStoredReport = reportContext is null && reportSnapshot is not null;
 
         // Auto-title from the first user message of the session (once, not on every turn).
         if (convo.Title is null)
@@ -36,34 +54,66 @@ internal sealed class AgentService(
         }
 
         // System prompt carries today's date so the model resolves relative dates itself.
+        string corePrompt = AssistantTools.BuildSystemPrompt(now);
+        string systemPrompt = reportSnapshot is null
+            ? corePrompt
+            : ReportPromptComposer.ComposeSystemPrompt(
+                corePrompt,
+                reportSnapshot.ReportType,
+                reportSnapshot.GlobalPromptContent,
+                reportSnapshot.ReportPromptContent);
         var messages = new List<Msg>
         {
-            new() { Role = "system", Content = AssistantTools.BuildSystemPrompt(now) },
+            new() { Role = "system", Content = systemPrompt },
         };
 
         // Replay prior turns of THIS conversation (current session only) so follow-up questions
         // have context. Only USER/ASSISTANT text is persisted (tool traffic is not), so the replay
-        // is a clean alternating transcript. Cap to the most recent turns to bound token cost.
+        // is a clean alternating transcript. Bound it to the most recent turns, retaining the
+        // model-only report seed when the data-bearing first turn is older than that window.
         if (convo.Id != 0)
         {
             var history = await db.AiMessages
                 .Where(m => m.ConversationId == convo.Id
                     && (m.Role == AiMessageRole.User || m.Role == AiMessageRole.Assistant))
                 .OrderBy(m => m.SequenceNumber)
-                .Select(m => new { m.Role, m.Content })
+                .Select(m => new { m.Role, m.Content, m.SequenceNumber, m.ReportContextJson })
                 .ToListAsync(ct);
-            foreach (var h in history.TakeLast(20))
+
+            var replay = history.TakeLast(20).ToList();
+            if (replaysStoredReport)
             {
+                var reportSeed = history.FirstOrDefault(message => message.ReportContextJson != null);
+                if (reportSeed is not null && replay.All(message => message.SequenceNumber != reportSeed.SequenceNumber))
+                {
+                    replay.Insert(0, reportSeed);
+                }
+            }
+
+            bool reportDataReplayed = false;
+            foreach (var h in replay)
+            {
+                bool includeReportData = !reportDataReplayed
+                    && replaysStoredReport
+                    && h.ReportContextJson is not null;
                 messages.Add(new Msg
                 {
                     Role = h.Role == AiMessageRole.User ? "user" : "assistant",
-                    Content = h.Content,
+                    Content = includeReportData
+                        ? ModelFacingReportMessage(h.Content, reportSnapshot!)
+                        : h.Content,
                 });
+                reportDataReplayed |= includeReportData;
             }
         }
 
-        messages.Add(new Msg { Role = "user", Content = userMessage });
-        db.AiMessages.Add(NewMessage(convo, AiMessageRole.User, userMessage, ++seq, now));
+        string modelUserMessage = reportContext is not null && reportSnapshot is not null
+            ? ModelFacingReportMessage(userMessage, reportSnapshot)
+            : userMessage;
+        messages.Add(new Msg { Role = "user", Content = modelUserMessage });
+        AiMessage userDbMessage = NewMessage(convo, AiMessageRole.User, userMessage, ++seq, now);
+        userDbMessage.ReportContextJson = reportSnapshotJson;
+        db.AiMessages.Add(userDbMessage);
 
         var toolResults = new Dictionary<string, JsonElement>(); // resultId → data
         var visualizations = new List<AiVisualization>();
@@ -72,7 +122,10 @@ internal sealed class AgentService(
         int totalTokens = 0; // accumulated across all round trips of this turn
         for (int round = 0; round < MaxRounds; round++)
         {
-            ChatCompletion? completion = await client.CompleteAsync(messages, AssistantTools.Defs, ct);
+            ChatCompletion? completion = await client.CompleteAsync(
+                messages,
+                isReportMode ? null : AssistantTools.Defs,
+                ct);
             if (completion is null)
             {
                 return new AgentTurnResult(convo.Id,
@@ -83,7 +136,7 @@ internal sealed class AgentService(
             totalTokens += completion.TotalTokens;
 
             var calls = completion.Message.ToolCalls;
-            if (completion.FinishReason == "tool_calls" && calls is { Count: > 0 })
+            if (!isReportMode && completion.FinishReason == "tool_calls" && calls is { Count: > 0 })
             {
                 messages.Add(new Msg { Role = "assistant", Content = completion.Message.Content, ToolCalls = calls });
 
@@ -161,6 +214,85 @@ internal sealed class AgentService(
 
         return new AgentTurnResult(convo.Id, narrative, visualizations);
     }
+
+    private async Task<ReportAnalysisPromptSnapshot> CreateReportSnapshotAsync(
+        ReportAnalysisContext context,
+        CancellationToken ct)
+    {
+        var normalized = ReportContextNormalizer.Normalize(context);
+        if (normalized.IsFailure)
+        {
+            throw new ArgumentException(normalized.Error.Description, nameof(context));
+        }
+
+        string reportScopeKey = AiAnalysisPromptCatalog.ScopeKey(
+            AiAnalysisPromptCatalog.ReportScope,
+            context.ReportType);
+        var activePrompts = await db.AiAnalysisPromptVersions
+            .Where(x => x.IsActive
+                && (x.ScopeKey == AiAnalysisPromptCatalog.GlobalScope || x.ScopeKey == reportScopeKey))
+            .Select(x => new { x.Id, x.ScopeKey, x.Content })
+            .ToListAsync(ct);
+        var global = activePrompts.SingleOrDefault(x => x.ScopeKey == AiAnalysisPromptCatalog.GlobalScope);
+        var report = activePrompts.SingleOrDefault(x => x.ScopeKey == reportScopeKey);
+        using JsonDocument normalizedContext = JsonDocument.Parse(normalized.Value.Json);
+
+        return new ReportAnalysisPromptSnapshot(
+            context.ReportType,
+            normalizedContext.RootElement.Clone(),
+            normalized.Value.IsTruncated,
+            normalized.Value.TotalItems,
+            normalized.Value.IncludedItems,
+            global?.Id,
+            global?.Content ?? string.Empty,
+            report?.Id,
+            report?.Content ?? string.Empty);
+    }
+
+    private async Task<ReportAnalysisPromptSnapshot?> LoadReportSnapshotAsync(
+        AiConversation conversation,
+        CancellationToken ct)
+    {
+        if (conversation.Id == 0)
+        {
+            return null;
+        }
+
+        string? json = await db.AiMessages
+            .Where(message => message.ConversationId == conversation.Id
+                && message.Role == AiMessageRole.User
+                && message.ReportContextJson != null)
+            .OrderBy(message => message.SequenceNumber)
+            .Select(message => message.ReportContextJson)
+            .FirstOrDefaultAsync(ct);
+        if (json is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<ReportAnalysisPromptSnapshot>(json, WebJson);
+        }
+        catch (JsonException exception)
+        {
+            logger.LogWarning(
+                exception,
+                "Stored report context snapshot for AI conversation {ConversationId} is invalid",
+                conversation.Id);
+            return null;
+        }
+    }
+
+    private static string ModelFacingReportMessage(
+        string displayContent,
+        ReportAnalysisPromptSnapshot snapshot) =>
+        ReportPromptComposer.ComposeUserMessage(
+            displayContent,
+            snapshot.NormalizedContext.GetRawText(),
+            snapshot.IsTruncated,
+            snapshot.IncludedItems,
+            snapshot.TotalItems);
 
     /// <summary>Cosine-nearest RESTAURANT_KNOWLEDGE chunks for a query embedding. Public + static so
     /// it can be unit-tested against a Testcontainers pgvector DB without the LLM in the loop.</summary>

@@ -1,0 +1,341 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using FluentAssertions;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+using Rpom.Application.Abstraction.Ai;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.User;
+using Rpom.Application.Ai.Conversations.GetConversation;
+using Rpom.Application.Configuration;
+using Rpom.Domain.Access;
+using Rpom.Domain.Ai;
+using Rpom.Infrastructure.Ai.Chat;
+using Rpom.Infrastructure.Database;
+using Testcontainers.PostgreSql;
+
+namespace Rpom.Application.Tests.Ai;
+
+public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _database = new PostgreSqlBuilder()
+        .WithImage("pgvector/pgvector:pg17")
+        .Build();
+    private ApplicationDbContext _db = null!;
+    private readonly DateTime _now = new(2026, 8, 26, 8, 0, 0, DateTimeKind.Utc);
+    private int _ownerId;
+
+    public async Task InitializeAsync()
+    {
+        await _database.StartAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(_database.GetConnectionString(), npgsql => npgsql
+                .MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default)
+                .UseVector())
+            .UseSnakeCaseNamingConvention()
+            .Options;
+        _db = new ApplicationDbContext(options);
+        await _db.Database.MigrateAsync();
+        _ownerId = await SeedOwnerAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _db.DisposeAsync();
+        await _database.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task RunAsync_SelectsToolsOnlyForManualConversationMode()
+    {
+        var recorder = new RecordingHandler();
+        AgentService agent = CreateAgent(recorder);
+
+        await agent.RunAsync(_ownerId, new HashSet<string>(), null, "Hỏi thủ công", null, CancellationToken.None);
+        await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Phân tích báo cáo",
+            ReportContext(),
+            CancellationToken.None);
+
+        using JsonDocument manualRequest = JsonDocument.Parse(recorder.Requests[0]);
+        using JsonDocument reportRequest = JsonDocument.Parse(recorder.Requests[1]);
+        manualRequest.RootElement.GetProperty("tools").GetArrayLength().Should().BeGreaterThan(0);
+        reportRequest.RootElement.TryGetProperty("tools", out _).Should().BeFalse();
+        reportRequest.RootElement.TryGetProperty("tool_choice", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RunAsync_NewReportConversationPersistsSnapshotButProjectsOnlyDisplayContent()
+    {
+        (AiAnalysisPromptVersion global, AiAnalysisPromptVersion report) = await SeedActivePromptsAsync(
+            "GLOBAL_MARKER",
+            "REPORT_MARKER");
+        var recorder = new RecordingHandler();
+        AgentTurnResult result = await CreateAgent(recorder).RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Phân tích top nhân viên",
+            ReportContext(),
+            CancellationToken.None);
+
+        AiConversation conversation = await _db.AiConversations
+            .AsNoTracking()
+            .SingleAsync(x => x.Id == result.ConversationId);
+        AiMessage savedUser = await _db.AiMessages
+            .AsNoTracking()
+            .SingleAsync(x => x.ConversationId == result.ConversationId && x.Role == AiMessageRole.User);
+        conversation.Title.Should().Be("Phân tích top nhân viên");
+        conversation.Title.Should().NotContain("reportType");
+        savedUser.Content.Should().Be("Phân tích top nhân viên");
+        savedUser.ReportContextJson.Should().NotBeNull();
+        (await _db.AiMessages.AsNoTracking()
+                .Where(x => x.ConversationId == result.ConversationId)
+                .Select(x => x.Role)
+                .ToListAsync())
+            .Should().NotContain(AiMessageRole.System);
+
+        using JsonDocument snapshot = JsonDocument.Parse(savedUser.ReportContextJson!);
+        JsonElement snapshotRoot = snapshot.RootElement;
+        snapshotRoot.GetProperty("reportType").GetString().Should().Be("TOP_ORDER_STAFF_BY_ITEM");
+        snapshotRoot.GetProperty("globalPromptVersionId").GetInt64().Should().Be(global.Id);
+        snapshotRoot.GetProperty("reportPromptVersionId").GetInt64().Should().Be(report.Id);
+        snapshotRoot.GetProperty("globalPromptContent").GetString().Should().Be("GLOBAL_MARKER");
+        snapshotRoot.GetProperty("reportPromptContent").GetString().Should().Be("REPORT_MARKER");
+        snapshotRoot.GetProperty("normalizedContext").GetProperty("data")[0]
+            .GetProperty("itemName").GetString().Should().Be("Phở bò");
+
+        using JsonDocument request = JsonDocument.Parse(recorder.Requests.Single());
+        JsonElement messages = request.RootElement.GetProperty("messages");
+        string systemText = messages[0].GetProperty("content").GetString()!;
+        string modelUserText = messages[1].GetProperty("content").GetString()!;
+        systemText.IndexOf("SERVER_OWNED_REPORT_PROFILE", StringComparison.Ordinal).Should()
+            .BeLessThan(systemText.IndexOf("GLOBAL_MARKER", StringComparison.Ordinal));
+        systemText.IndexOf("GLOBAL_MARKER", StringComparison.Ordinal).Should()
+            .BeLessThan(systemText.IndexOf("REPORT_MARKER", StringComparison.Ordinal));
+        modelUserText.Should().Contain("Phân tích top nhân viên");
+        modelUserText.Should().Contain("\"reportType\":\"TOP_ORDER_STAFF_BY_ITEM\"");
+        using JsonDocument modelContext = ParseModelContext(modelUserText);
+        modelContext.RootElement.GetProperty("data")[0].GetProperty("itemName").GetString()
+            .Should().Be("Phở bò");
+
+        var currentStaff = Substitute.For<ICurrentStaff>();
+        currentStaff.StaffAccountId.Returns(_ownerId);
+        var projected = await new GetConversation.Handler(_db, currentStaff)
+            .Handle(new GetConversation.Query(result.ConversationId), CancellationToken.None);
+        projected.Value.Title.Should().Be("Phân tích top nhân viên");
+        projected.Value.Turns.Single(x => x.Role == AiMessageRole.User).Content
+            .Should().Be("Phân tích top nhân viên");
+        JsonSerializer.Serialize(projected.Value).Should().NotContain("reportContext");
+        JsonSerializer.Serialize(projected.Value).Should().NotContain("Phở bò");
+    }
+
+    [Fact]
+    public async Task RunAsync_ReportFollowUpReusesOriginalSnapshotAndReplaysDataBeyondHistoryCap()
+    {
+        (AiAnalysisPromptVersion oldGlobal, AiAnalysisPromptVersion oldReport) = await SeedActivePromptsAsync(
+            "OLD_GLOBAL_MARKER",
+            "OLD_REPORT_MARKER");
+        var recorder = new RecordingHandler();
+        AgentService agent = CreateAgent(recorder);
+        AgentTurnResult first = await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            null,
+            "Phân tích top nhân viên",
+            ReportContext(),
+            CancellationToken.None);
+
+        AiConversation conversation = await _db.AiConversations.SingleAsync(x => x.Id == first.ConversationId);
+        for (int sequence = 3; sequence <= 24; sequence++)
+        {
+            _db.AiMessages.Add(new AiMessage
+            {
+                ConversationId = conversation.Id,
+                Role = sequence % 2 == 1 ? AiMessageRole.User : AiMessageRole.Assistant,
+                Content = $"history-{sequence}",
+                SequenceNumber = sequence,
+                CreatedAt = _now,
+            });
+        }
+        conversation.MessageCount = 24;
+        oldGlobal.IsActive = false;
+        oldReport.IsActive = false;
+        _db.AiAnalysisPromptVersions.AddRange(
+            Prompt("GLOBAL", null, "NEW_GLOBAL_MARKER", 2),
+            Prompt("REPORT", "TOP_ORDER_STAFF_BY_ITEM", "NEW_REPORT_MARKER", 2));
+        await _db.SaveChangesAsync();
+
+        await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            conversation.Id,
+            "Món nào cần chú ý thêm?",
+            null,
+            CancellationToken.None);
+
+        using JsonDocument followUpRequest = JsonDocument.Parse(recorder.Requests[1]);
+        JsonElement root = followUpRequest.RootElement;
+        root.TryGetProperty("tools", out _).Should().BeFalse();
+        string systemText = root.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        systemText.Should().Contain("OLD_GLOBAL_MARKER");
+        systemText.Should().Contain("OLD_REPORT_MARKER");
+        systemText.Should().NotContain("NEW_GLOBAL_MARKER");
+        systemText.Should().NotContain("NEW_REPORT_MARKER");
+        string allModelMessages = string.Join(
+            "\n",
+            root.GetProperty("messages")
+                .EnumerateArray()
+                .Select(message => message.GetProperty("content").GetString()));
+        allModelMessages.Should().Contain("Phân tích top nhân viên");
+        allModelMessages.Should().Contain("Món nào cần chú ý thêm?");
+        string replayedReportMessage = root.GetProperty("messages")
+            .EnumerateArray()
+            .Select(message => message.GetProperty("content").GetString()!)
+            .Single(content => content.Contains("REPORT_DATA", StringComparison.Ordinal));
+        using JsonDocument replayedContext = ParseModelContext(replayedReportMessage);
+        replayedContext.RootElement.GetProperty("data")[0].GetProperty("itemName").GetString()
+            .Should().Be("Phở bò");
+
+        List<AiMessage> savedUsers = await _db.AiMessages
+            .AsNoTracking()
+            .Where(x => x.ConversationId == conversation.Id && x.Role == AiMessageRole.User)
+            .OrderBy(x => x.SequenceNumber)
+            .ToListAsync();
+        savedUsers[0].ReportContextJson.Should().NotBeNull();
+        savedUsers.Skip(1).Should().OnlyContain(x => x.ReportContextJson == null);
+    }
+
+    private AgentService CreateAgent(RecordingHandler recorder)
+    {
+        var values = new Dictionary<string, string?>
+        {
+            [ConfigCodes.AzureOpenAiEndpoint] = "https://ai.example.test",
+            [ConfigCodes.AzureOpenAiApiKey] = "test-key",
+            [ConfigCodes.AzureOpenAiDeployment] = "test-deployment",
+        };
+        var client = new AzureChatCompletionClient(
+            new HttpClient(recorder),
+            new FakeConfig(values),
+            NullLogger<AzureChatCompletionClient>.Instance);
+        var dispatcher = new AssistantToolDispatcher(
+            Substitute.For<ISender>(),
+            Substitute.For<IEmbeddingService>(),
+            _db);
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+        return new AgentService(client, _db, clock, dispatcher, NullLogger<AgentService>.Instance);
+    }
+
+    private async Task<int> SeedOwnerAsync()
+    {
+        var role = new Role
+        {
+            Code = "OWNER_TEST",
+            Name = "Owner",
+            IsSystemRole = true,
+            CreatedAt = _now,
+            UpdatedAt = _now,
+        };
+        var owner = new StaffAccount
+        {
+            Username = "report-owner",
+            FullName = "Report Owner",
+            PasswordHash = "hash",
+            Role = role,
+            IsActive = true,
+            CreatedAt = _now,
+            UpdatedAt = _now,
+        };
+        _db.Add(owner);
+        await _db.SaveChangesAsync();
+        return owner.Id;
+    }
+
+    private async Task<(AiAnalysisPromptVersion Global, AiAnalysisPromptVersion Report)> SeedActivePromptsAsync(
+        string globalContent,
+        string reportContent)
+    {
+        AiAnalysisPromptVersion global = Prompt("GLOBAL", null, globalContent, 1);
+        AiAnalysisPromptVersion report = Prompt("REPORT", "TOP_ORDER_STAFF_BY_ITEM", reportContent, 1);
+        _db.AiAnalysisPromptVersions.AddRange(global, report);
+        await _db.SaveChangesAsync();
+        return (global, report);
+    }
+
+    private AiAnalysisPromptVersion Prompt(string scope, string? reportType, string content, int version) => new()
+    {
+        ScopeKey = reportType is null ? scope : $"{scope}:{reportType}",
+        Scope = scope,
+        ReportType = reportType,
+        Content = content,
+        VersionNumber = version,
+        IsActive = true,
+        CreatedByStaffId = _ownerId,
+        CreatedAt = _now,
+    };
+
+    private static ReportAnalysisContext ReportContext() => new(
+        "TOP_ORDER_STAFF_BY_ITEM",
+        JsonSerializer.SerializeToElement(new { fromDate = "2026-08-01", toDate = "2026-08-26" }),
+        42,
+        JsonSerializer.SerializeToElement(new[]
+        {
+            new
+            {
+                itemId = 42,
+                itemName = "Phở bò",
+                totalQuantity = 6,
+                topStaff = new[] { new { staffName = "An", quantity = 6, percentageOfItemQuantity = 100 } },
+            },
+        }));
+
+    private static JsonDocument ParseModelContext(string modelMessage)
+    {
+        int jsonStart = modelMessage.IndexOf('{');
+        jsonStart.Should().BeGreaterThanOrEqualTo(0);
+        return JsonDocument.Parse(modelMessage[jsonStart..]);
+    }
+
+    private sealed class FakeConfig(Dictionary<string, string?> values) : IConfigValueService
+    {
+        public Task<string?> GetAsync(string code, CancellationToken ct = default) =>
+            Task.FromResult(values.GetValueOrDefault(code));
+
+        public Task<bool> ExistsAsync(string code, CancellationToken ct = default) =>
+            Task.FromResult(values.ContainsKey(code));
+
+        public Task<bool> SetAsync(
+            string code,
+            string? value,
+            int? updatedByStaffAccountId,
+            CancellationToken ct = default) => Task.FromResult(false);
+    }
+
+    private sealed class RecordingHandler : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Requests.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    """{"choices":[{"message":{"role":"assistant","content":"safe reply"},"finish_reason":"stop"}],"usage":{"total_tokens":1}}""",
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+        }
+    }
+}
