@@ -90,21 +90,30 @@ Management routes:
 |---|---|
 | `GET /api/erp/ai-analysis-prompts` | Active global version plus every supported report code and its active version. |
 | `PUT /api/erp/ai-analysis-prompts` | Save `{ scope, reportType?, content }` as the next append-only version. Use `reportType: null` for `GLOBAL`. |
-| `GET /api/erp/ai-analysis-prompts/history?scope=GLOBAL` | Global history, newest version first. |
-| `GET /api/erp/ai-analysis-prompts/history?scope=REPORT&reportType=<code>` | One report scope's history, newest version first. |
+| `GET /api/erp/ai-analysis-prompts/history?scope=GLOBAL&pageSize=20&beforeVersionNumber=<cursor>` | One global-history page, newest version first. |
+| `GET /api/erp/ai-analysis-prompts/history?scope=REPORT&reportType=<code>&pageSize=20&beforeVersionNumber=<cursor>` | One report-history page, newest version first. |
 | `POST /api/erp/ai-analysis-prompts/{id}/restore` | Copy the selected historical row into a new active version. |
 
 Supported report codes are `REVENUE_SUMMARY`, `REVENUE`, `TICKET_LIST`, `ITEM_SALES`, `CATEGORY`,
 `ITEM`, `TOP_ORDER_STAFF_BY_ITEM`, `TOP_SELLERS`, `SHIFT`, `INGREDIENT`, and `STOCK_ALERT`. At the
 handler layer, invalid history scope/report combinations return `AiAnalysisPrompt.InvalidScope`, and
-an unknown restore id returns `AiAnalysisPrompt.NotFound`. Invalid `PUT` scope, report type, null
+an unknown restore id returns `AiAnalysisPrompt.NotFound`. History returns
+`{ items, nextBeforeVersionNumber }`; `pageSize` defaults to 20 and must be from 1 through 50, while
+`beforeVersionNumber` is an optional positive, exclusive cursor. Pass the returned non-null cursor
+unchanged to load the next page. Invalid pagination returns `AiAnalysisPrompt.InvalidHistoryPage`.
+Invalid `PUT` scope, report type, null
 content, or content length is rejected earlier by the FluentValidation pipeline; clients must consume
 the returned validation entries instead of expecting `AiAnalysisPrompt.InvalidScope` from that route.
 
 `POST /api/ai/chat` accepts optional structured `reportContext` with `reportType`, object `filters`,
-optional integer `selectedItemId`, and array-or-object `data`. The serialized incoming context must
-be valid JSON, at most 128,000 characters, and at most 12 container levels deep. The normalized
-model envelope is capped at 24,000 characters. Oversized arrays keep the largest whole-record
+optional integer `selectedItemId`, and array-or-object `data`. The endpoint first enforces a
+256 KiB (262,144-byte) cap on the complete raw HTTP request body, including the JSON request
+envelope, encoding escapes, and insignificant whitespace; an over-limit body returns HTTP 413 before
+JSON binding or context cloning. After binding, the canonical serialized `reportContext` must be
+valid JSON, at most 128,000 characters, and at most 12 container levels deep. The larger raw-byte
+allowance is deliberately bounded while leaving room for the 128,000-character canonical context
+plus its request envelope and ordinary JSON escaping. The normalized model envelope is capped at
+24,000 characters. Oversized arrays keep the largest whole-record
 prefix that fits; oversized object reports remove whole nested array records from the end while
 preserving scalar summaries. The envelope records `isTruncated`, `totalItems`, and `includedItems`
 so the model must state the analyzed scope and must not infer whole-report totals from a subset.
@@ -128,6 +137,10 @@ Sending a replacement `reportContext` to an existing conversation returns
 Report analysis sends no tool definitions and therefore produces no tool calls or generated report
 visualizations; its supplied snapshot is the factual context. Manual chat (for example,
 `Doanh thu hôm nay`) keeps the normal permission-gated data tools and tool-call trace behavior.
+Provider transport failures, malformed success JSON, and provider-side timeouts degrade to the saved
+unavailable assistant response; caller cancellation still propagates. Provider work runs before a
+short retryable finalization transaction, whose per-turn identity prevents EF transaction retries
+from calling the provider again or duplicating the saved turn.
 
 ## Configuration
 
