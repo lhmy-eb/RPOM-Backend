@@ -158,7 +158,10 @@ internal sealed class ReportAnalysisContextNormalizer
         normalizedContextJson.Length <= ModelContextCharacterBudget;
 
     internal static bool IsWithinModelContextBudget(JsonElement normalizedContext) =>
-        IsWithinModelContextBudget(normalizedContext.GetRawText());
+        IsWithinModelContextBudget(SerializeNormalizedEnvelope(normalizedContext));
+
+    internal static string SerializeNormalizedEnvelope(JsonElement normalizedContext) =>
+        JsonSerializer.Serialize(normalizedContext, WebJson);
 
     internal static int CountRepresentedItems(JsonElement data) => data.ValueKind switch
     {

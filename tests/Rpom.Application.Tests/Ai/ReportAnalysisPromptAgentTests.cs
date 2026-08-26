@@ -24,6 +24,7 @@ namespace Rpom.Application.Tests.Ai;
 
 public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
 {
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private readonly PostgreSqlContainer _database = new PostgreSqlBuilder()
         .WithImage("pgvector/pgvector:pg17")
         .Build();
@@ -260,6 +261,39 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task RunAsync_StoredSnapshotAtExactModelBudgetSurvivesDatabaseRoundTrip()
+    {
+        string snapshot = SnapshotJsonWithCanonicalEnvelopeLength(24_000);
+        (AgentService agent, long conversationId, RecordingHandler recorder) =
+            await PrepareStoredSnapshotAsync(snapshot);
+
+        await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            conversationId,
+            "Hỏi tiếp",
+            null,
+            CancellationToken.None);
+
+        recorder.Requests.Should().ContainSingle();
+        using JsonDocument request = JsonDocument.Parse(recorder.Requests[0]);
+        string reportMessage = request.RootElement.GetProperty("messages")
+            .EnumerateArray()
+            .Select(message => message.GetProperty("content").GetString()!)
+            .Single(content => content.Contains("REPORT_DATA", StringComparison.Ordinal));
+        using JsonDocument modelContext = ParseModelContext(reportMessage);
+        modelContext.RootElement.GetRawText().Length.Should().Be(24_000);
+    }
+
+    [Fact]
+    public async Task RunAsync_StoredSnapshotOneCharacterOverModelBudgetIsRejected()
+    {
+        string snapshot = SnapshotJsonWithCanonicalEnvelopeLength(24_001);
+
+        await AssertStoredSnapshotRejectedAsync(snapshot);
+    }
+
+    [Fact]
     public async Task RunAsync_StoredSnapshotRejectsDataBeyondMaximumNestingDepth()
     {
         string nestedJson = "0";
@@ -485,6 +519,26 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
 
     private async Task AssertStoredSnapshotRejectedAsync(string snapshot)
     {
+        (AgentService agent, long conversationId, RecordingHandler recorder) =
+            await PrepareStoredSnapshotAsync(snapshot);
+
+        Func<Task> act = async () => await agent.RunAsync(
+            _ownerId,
+            new HashSet<string>(),
+            conversationId,
+            "Hỏi tiếp",
+            null,
+            CancellationToken.None);
+
+        AgentRequestException exception = (await act.Should().ThrowAsync<AgentRequestException>()).Which;
+        exception.Error.Code.Should().Be("AiConversation.ReportSnapshotInvalid");
+        exception.Error.Type.Should().Be(ErrorType.Failure);
+        recorder.Requests.Should().BeEmpty();
+    }
+
+    private async Task<(AgentService Agent, long ConversationId, RecordingHandler Recorder)>
+        PrepareStoredSnapshotAsync(string snapshot)
+    {
         var conversation = new AiConversation
         {
             OwnerStaffId = _ownerId,
@@ -507,18 +561,7 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
         await _db.SaveChangesAsync();
         var recorder = new RecordingHandler();
 
-        Func<Task> act = async () => await CreateAgent(recorder).RunAsync(
-            _ownerId,
-            new HashSet<string>(),
-            conversation.Id,
-            "Hỏi tiếp",
-            null,
-            CancellationToken.None);
-
-        AgentRequestException exception = (await act.Should().ThrowAsync<AgentRequestException>()).Which;
-        exception.Error.Code.Should().Be("AiConversation.ReportSnapshotInvalid");
-        exception.Error.Type.Should().Be(ErrorType.Failure);
-        recorder.Requests.Should().BeEmpty();
+        return (CreateAgent(recorder), conversation.Id, recorder);
     }
 
     private static string SnapshotJson(
@@ -546,7 +589,32 @@ public sealed class ReportAnalysisPromptAgentTests : IAsyncLifetime
             GlobalPromptContent = "",
             ReportPromptVersionId = (long?)null,
             ReportPromptContent = "",
-        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }, WebJson);
+
+    private static string SnapshotJsonWithCanonicalEnvelopeLength(int targetLength)
+    {
+        string baselineSnapshot = SnapshotJson(
+            JsonSerializer.SerializeToElement(new { summary = "" }, WebJson),
+            isTruncated: false,
+            totalItems: 0,
+            includedItems: 0);
+        using JsonDocument baseline = JsonDocument.Parse(baselineSnapshot);
+        int baselineLength = JsonSerializer.Serialize(
+            baseline.RootElement.GetProperty("normalizedContext"),
+            WebJson).Length;
+        int fillerLength = targetLength - baselineLength;
+        fillerLength.Should().BeGreaterThanOrEqualTo(0);
+
+        string snapshot = SnapshotJson(
+            JsonSerializer.SerializeToElement(new { summary = new string('x', fillerLength) }, WebJson),
+            isTruncated: false,
+            totalItems: 0,
+            includedItems: 0);
+        using JsonDocument exact = JsonDocument.Parse(snapshot);
+        JsonSerializer.Serialize(exact.RootElement.GetProperty("normalizedContext"), WebJson)
+            .Length.Should().Be(targetLength);
+        return snapshot;
+    }
 
     private static JsonDocument ParseModelContext(string modelMessage)
     {

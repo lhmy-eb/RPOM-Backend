@@ -367,7 +367,7 @@ internal sealed class AgentService(
         ReportAnalysisPromptSnapshot snapshot) =>
         ReportPromptComposer.ComposeUserMessage(
             displayContent,
-            snapshot.NormalizedContext.GetRawText(),
+            ReportAnalysisContextNormalizer.SerializeNormalizedEnvelope(snapshot.NormalizedContext),
             snapshot.IsTruncated,
             snapshot.IncludedItems,
             snapshot.TotalItems);
