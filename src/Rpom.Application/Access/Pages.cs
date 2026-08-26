@@ -48,7 +48,6 @@ public static class Pages
     public const string NextErpAi = "nexterp.ai";
     public const string NextErpAiKnowledge = "nexterp.ai_knowledge";
     public const string NextErpAiMonitor = "nexterp.ai_monitor";
-    public const string NextErpAiAnalysisPrompts = "nexterp.ai_analysis_prompts";
 
     // ============ Cashier ============
     public const string CashierFloorPlan = "cashier.floor_plan";

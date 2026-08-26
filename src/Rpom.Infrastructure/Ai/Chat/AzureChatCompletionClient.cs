@@ -41,39 +41,19 @@ internal sealed class AzureChatCompletionClient(
 
         using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body, options: Json) };
         req.Headers.TryAddWithoutValidation("api-key", apiKey);
-        try
+        using HttpResponseMessage resp = await http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode)
         {
-            using HttpResponseMessage resp = await http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode)
-            {
-                // Azure rejected the request (content filter, malformed input, quota, transient 5xx…).
-                // Log the status + body for diagnosis and degrade gracefully — never bubble a 500 to the user.
-                string errBody = await resp.Content.ReadAsStringAsync(ct);
-                logger.LogWarning("Azure chat-completions returned {Status}: {Body}",
-                    (int)resp.StatusCode, errBody.Length > 500 ? errBody[..500] : errBody);
-                return null;
-            }
-            ChatResponse? parsed = await resp.Content.ReadFromJsonAsync<ChatResponse>(Json, ct);
-            var choice = parsed?.Choices?.FirstOrDefault();
-            return choice is null
-                ? null
-                : new ChatCompletion(choice.Message, choice.FinishReason, parsed!.Usage?.TotalTokens ?? 0);
-        }
-        catch (OperationCanceledException exception) when (!ct.IsCancellationRequested)
-        {
-            logger.LogWarning(exception, "Azure chat-completions timed out");
+            // Azure rejected the request (content filter, malformed input, quota, transient 5xx…).
+            // Log the status + body for diagnosis and degrade gracefully — never bubble a 500 to the user.
+            string errBody = await resp.Content.ReadAsStringAsync(ct);
+            logger.LogWarning("Azure chat-completions returned {Status}: {Body}",
+                (int)resp.StatusCode, errBody.Length > 500 ? errBody[..500] : errBody);
             return null;
         }
-        catch (HttpRequestException exception)
-        {
-            logger.LogWarning(exception, "Azure chat-completions transport failed");
-            return null;
-        }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException)
-        {
-            logger.LogWarning(exception, "Azure chat-completions returned malformed JSON");
-            return null;
-        }
+        ChatResponse? parsed = await resp.Content.ReadFromJsonAsync<ChatResponse>(Json, ct);
+        var choice = parsed?.Choices?.FirstOrDefault();
+        return choice is null ? null : new ChatCompletion(choice.Message, choice.FinishReason, parsed!.Usage?.TotalTokens ?? 0);
     }
 
     // ── request/response DTOs (verified shape — mirrors LockSuggestionAdvisor) ──

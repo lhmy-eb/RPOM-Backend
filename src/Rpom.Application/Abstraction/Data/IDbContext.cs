@@ -113,7 +113,6 @@ public interface IDbContext
     // --- Area I: AI Operations Assistant ---
     DbSet<AiConversation> AiConversations { get; }
     DbSet<AiMessage> AiMessages { get; }
-    DbSet<AiAnalysisPromptVersion> AiAnalysisPromptVersions { get; }
     DbSet<AiToolCallLog> AiToolCallLogs { get; }
     DbSet<AiNotification> AiNotifications { get; }
     DbSet<RagDocumentChunk> RagDocumentChunks { get; }
