@@ -20,6 +20,7 @@ using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
+using OpenT = Rpom.Application.Cashier.OpenTicket.OpenTicket;
 using SplitT = Rpom.Application.Cashier.SplitTicket.SplitTicket;
 
 namespace Rpom.Application.Tests.Cashier;
@@ -160,6 +161,36 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
         (await _context.Tables.AsNoTracking()
             .Where(t => t.Id == _ownedTable).Select(t => t.Status).SingleAsync())
             .Should().Be(TableStatus.Available);
+    }
+
+    [Fact]
+    public async Task OpenTicket_IsRejected_WhenOnlyASplitTicketHoldsTheTable()
+    {
+        await SplitInPlaceAsync();
+
+        var ownerAssignments = await _context.TicketTableAssignments
+            .Where(a => a.TicketId == _ownerTicketId).ToListAsync();
+        _context.TicketTableAssignments.RemoveRange(ownerAssignments);
+        Ticket owner = await _context.Tickets.SingleAsync(t => t.Id == _ownerTicketId);
+        owner.Status = TicketStatus.Closed;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var handler = new OpenT.Handler(
+            _context,
+            CurrentStaff(),
+            Clock(),
+            OperationGuard(),
+            Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.Restaurant),
+            new PostgresTableRowLockService(_context),
+            TicketTableTestDoubles.AllowHold());
+
+        var result = await handler.Handle(
+            new OpenT.Command(_ownedTable, 2, null), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.TableAlreadyOwned");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

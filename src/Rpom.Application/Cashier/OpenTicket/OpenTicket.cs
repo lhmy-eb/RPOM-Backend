@@ -1,5 +1,6 @@
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Cashier;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
@@ -98,9 +99,17 @@ public static class OpenTicket
             }
 
             TicketTableMode mode = await modeService.GetModeAsync(ct);
-            if (mode == TicketTableMode.Restaurant && currentOwnerCount > 0)
+            if (mode == TicketTableMode.Restaurant)
             {
-                return Result.Failure<Response>(TicketErrors.TableAlreadyOwned);
+                // Phiếu tách giữ bàn dù không sở hữu bàn — chỉ hỏi thêm khi đang ở RESTAURANT
+                // để QUICK_SERVICE không phát sinh query thừa.
+                bool occupied = currentOwnerCount > 0
+                                || await SplitTicketRules.AnyResidentSplitTicketAsync(
+                                    db, request.TableId, ct);
+                if (occupied)
+                {
+                    return Result.Failure<Response>(TicketErrors.TableAlreadyOwned);
+                }
             }
 
             var drawer = await db.CashDrawerSessions
