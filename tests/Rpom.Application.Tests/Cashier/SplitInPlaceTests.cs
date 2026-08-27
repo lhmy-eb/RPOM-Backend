@@ -23,6 +23,7 @@ using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
 using FloorT = Rpom.Application.Cashier.GetFloorPlan.GetFloorPlan;
 using MergeT = Rpom.Application.Cashier.MergeTicket.MergeTicket;
+using OnTableT = Rpom.Application.Cashier.GetTicketsOnTable.GetTicketsOnTable;
 using OpenT = Rpom.Application.Cashier.OpenTicket.OpenTicket;
 using SplitT = Rpom.Application.Cashier.SplitTicket.SplitTicket;
 
@@ -404,6 +405,26 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
         reloaded.OpenTicketCount.Should().Be(1);
         reloaded.OwnershipRole.Should().Be("SPLIT");
         reloaded.LatestTicket!.TicketId.Should().Be(splitId);
+    }
+
+    [Fact]
+    public async Task TicketsOnTable_IncludeTheSplitTicketWithItsParent()
+    {
+        long splitId = await SplitInPlaceAsync();
+
+        var handler = new OnTableT.Handler(_context, Clock());
+        var result = await handler.Handle(new OnTableT.Query(_ownedTable), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Tickets.Should().HaveCount(2);
+
+        var split = result.Value.Tickets.Single(t => t.TicketId == splitId);
+        split.OwnershipRole.Should().Be("SPLIT");
+        split.SplitFromTicketId.Should().Be(_ownerTicketId);
+
+        var owner = result.Value.Tickets.Single(t => t.TicketId == _ownerTicketId);
+        owner.OwnershipRole.Should().Be("PRIMARY");
+        owner.SplitFromTicketId.Should().BeNull();
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
