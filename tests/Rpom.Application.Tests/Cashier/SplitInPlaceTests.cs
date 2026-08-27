@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using NSubstitute;
 using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Cashier;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Abstraction.Tables;
@@ -126,6 +127,39 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("TicketTable.TargetOccupied");
+    }
+
+    [Fact]
+    public async Task TableStaysOccupied_WhenOnlyASplitTicketRemains()
+    {
+        long splitId = await SplitInPlaceAsync();
+
+        // Simulate the owner closing: its assignments are removed, then status is refreshed.
+        var ownerAssignments = await _context.TicketTableAssignments
+            .Where(a => a.TicketId == _ownerTicketId).ToListAsync();
+        _context.TicketTableAssignments.RemoveRange(ownerAssignments);
+        Ticket owner = await _context.Tickets.SingleAsync(t => t.Id == _ownerTicketId);
+        owner.Status = TicketStatus.Closed;
+        await _context.SaveChangesAsync();
+
+        await TicketTableStatusSynchronizer.RefreshAsync(
+            _context, new[] { _ownedTable }, _now, CancellationToken.None);
+
+        (await _context.Tables.AsNoTracking()
+            .Where(t => t.Id == _ownedTable).Select(t => t.Status).SingleAsync())
+            .Should().Be(TableStatus.Occupied);
+
+        // Closing the split ticket too finally frees the table.
+        Ticket split = await _context.Tickets.SingleAsync(t => t.Id == splitId);
+        split.Status = TicketStatus.Closed;
+        await _context.SaveChangesAsync();
+
+        await TicketTableStatusSynchronizer.RefreshAsync(
+            _context, new[] { _ownedTable }, _now, CancellationToken.None);
+
+        (await _context.Tables.AsNoTracking()
+            .Where(t => t.Id == _ownedTable).Select(t => t.Status).SingleAsync())
+            .Should().Be(TableStatus.Available);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

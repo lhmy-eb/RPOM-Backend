@@ -25,6 +25,11 @@ public static class TicketTableStatusSynchronizer
                 .Distinct()
                 .ToListAsync(ct))
             .ToHashSet();
+
+        // Phiếu tách không có dòng assignment nhưng khách vẫn ngồi ở bàn — bàn chỉ trống khi
+        // MỌI phiếu trên nó đã đóng hoặc huỷ.
+        occupiedIds.UnionWith(await SplitTicketRules.SplitOccupiedTableIdsAsync(db, ids, ct));
+
         List<Table> tables = await db.Tables
             .Where(table => ids.Contains(table.Id))
             .ToListAsync(ct);
