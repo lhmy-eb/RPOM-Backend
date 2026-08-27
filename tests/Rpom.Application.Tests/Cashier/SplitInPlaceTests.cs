@@ -355,6 +355,23 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
             .Should().BeTrue();
     }
 
+    [Fact]
+    public async Task ModeSwitchToQuickService_IsBlocked_WhileASplitTicketIsOpen()
+    {
+        await SplitInPlaceAsync();
+
+        var guard = new Rpom.Application.Configuration.TicketTableModeTransitionGuard(_context);
+
+        Result result = await guard.ValidateAsync(
+            Rpom.Application.Configuration.ConfigCodes.TicketAllowMultipleOpenTicketsPerTable,
+            currentValue: "false",
+            targetValue: "true",
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Config.TicketTableModeConflict");
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private SplitT.Handler SplitHandler(IReservationHoldGuard? hold = null) => new(
