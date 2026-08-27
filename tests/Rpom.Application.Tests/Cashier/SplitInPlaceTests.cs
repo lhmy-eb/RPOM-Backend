@@ -21,6 +21,7 @@ using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
+using FloorT = Rpom.Application.Cashier.GetFloorPlan.GetFloorPlan;
 using MergeT = Rpom.Application.Cashier.MergeTicket.MergeTicket;
 using OpenT = Rpom.Application.Cashier.OpenTicket.OpenTicket;
 using SplitT = Rpom.Application.Cashier.SplitTicket.SplitTicket;
@@ -370,6 +371,39 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Config.TicketTableModeConflict");
+    }
+
+    [Fact]
+    public async Task FloorPlan_ListsTheSplitTicketOnItsTable()
+    {
+        long splitId = await SplitInPlaceAsync();
+        int counterId = await _context.Counters.Select(c => c.Id).SingleAsync();
+
+        var handler = new FloorT.Handler(
+            _context, Clock(), Substitute.For<IConfigValueService>(),
+            ModeService(TicketTableMode.Restaurant));
+
+        var result = await handler.Handle(new FloorT.Query(counterId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var table = result.Value.Areas.SelectMany(a => a.Tables).Single(t => t.TableId == _ownedTable);
+        table.Status.Should().Be("OCCUPIED");
+        table.OpenTicketCount.Should().Be(2);
+
+        // With the owner closed, the split ticket is the only thing left and must still show.
+        var ownerAssignments = await _context.TicketTableAssignments
+            .Where(a => a.TicketId == _ownerTicketId).ToListAsync();
+        _context.TicketTableAssignments.RemoveRange(ownerAssignments);
+        Ticket owner = await _context.Tickets.SingleAsync(t => t.Id == _ownerTicketId);
+        owner.Status = TicketStatus.Closed;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var after = await handler.Handle(new FloorT.Query(counterId), CancellationToken.None);
+        var reloaded = after.Value.Areas.SelectMany(a => a.Tables).Single(t => t.TableId == _ownedTable);
+        reloaded.OpenTicketCount.Should().Be(1);
+        reloaded.OwnershipRole.Should().Be("SPLIT");
+        reloaded.LatestTicket!.TicketId.Should().Be(splitId);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
