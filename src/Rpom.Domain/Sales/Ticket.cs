@@ -43,6 +43,13 @@ public class Ticket : Entity
     /// <summary>Order Staff who took the ticket. NULL for QR self-order (Guest actor).</summary>
     public int? WaiterStaffId { get; set; }
 
+    /// <summary>
+    ///     Set only on a ticket created by a RESTAURANT split-in-place operation: the id of the
+    ///     ticket it was split from. A ticket carrying this holds no TicketTableAssignment row and
+    ///     never acquires one. Immutable once set — it is provenance, never cleared.
+    /// </summary>
+    public long? SplitFromTicketId { get; set; }
+
     /// <summary>Manager who approved exceptions (reopen, discount over threshold). NULL when not needed.</summary>
     public int? ManagerStaffId { get; set; }
 

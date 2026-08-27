@@ -5426,6 +5426,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("shift_id");
 
+                    b.Property<long?>("SplitFromTicketId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("split_from_ticket_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -5519,6 +5523,10 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.HasIndex("ShiftId")
                         .HasDatabaseName("ix_tickets_shift_id");
+
+                    b.HasIndex("SplitFromTicketId")
+                        .HasDatabaseName("ix_ticket_split_from")
+                        .HasFilter("split_from_ticket_id IS NOT NULL");
 
                     b.HasIndex("Status")
                         .HasDatabaseName("ix_tickets_status");
@@ -7674,6 +7682,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_tickets_shifts_shift_id");
+
+                    b.HasOne("Rpom.Domain.Sales.Ticket", null)
+                        .WithMany()
+                        .HasForeignKey("SplitFromTicketId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tickets_tickets_split_from_ticket_id");
 
                     b.HasOne("Rpom.Domain.Restaurant.Table", "Table")
                         .WithMany()
