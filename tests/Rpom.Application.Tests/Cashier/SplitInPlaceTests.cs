@@ -21,6 +21,7 @@ using Rpom.Domain.Sales.CashDrawer;
 using Rpom.Infrastructure.Database;
 using Rpom.Infrastructure.Tables;
 using Testcontainers.PostgreSql;
+using MergeT = Rpom.Application.Cashier.MergeTicket.MergeTicket;
 using OpenT = Rpom.Application.Cashier.OpenTicket.OpenTicket;
 using SplitT = Rpom.Application.Cashier.SplitTicket.SplitTicket;
 
@@ -284,6 +285,76 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
             .Should().Be(_ownedTable);
     }
 
+    [Fact]
+    public async Task SplitTicket_MergesBackIntoItsParent()
+    {
+        long splitId = await SplitInPlaceAsync();
+
+        var result = await MergeHandler().Handle(
+            new MergeT.Command(splitId, _ownerTicketId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == splitId).Select(t => t.Status).SingleAsync())
+            .Should().Be(TicketStatus.Cancelled);
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == _ownerTicketId).Select(t => t.GuestCount).SingleAsync())
+            .Should().Be(4);
+        (await _context.TicketTableAssignments.AsNoTracking()
+            .SingleAsync(a => a.TableId == _ownedTable)).TicketId.Should().Be(_ownerTicketId);
+    }
+
+    [Fact]
+    public async Task SplitTicket_CannotMergeIntoAnUnrelatedTicket()
+    {
+        long splitId = await SplitInPlaceAsync();
+        long stranger = await SeedOwningTicketAsync(_emptyTable, "T-STRANGER");
+
+        var result = await MergeHandler().Handle(
+            new MergeT.Command(splitId, stranger), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.SplitTicketMergeMustTargetParent");
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == splitId).Select(t => t.Status).SingleAsync())
+            .Should().Be(TicketStatus.Open);
+    }
+
+    [Fact]
+    public async Task OwnerCannotMergeIntoItsSplitTicket()
+    {
+        long splitId = await SplitInPlaceAsync();
+
+        var result = await MergeHandler().Handle(
+            new MergeT.Command(_ownerTicketId, splitId), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.SplitTicketCannotBeMergeDestination");
+        (await _context.TicketTableAssignments.AsNoTracking()
+            .SingleAsync(a => a.TableId == _ownedTable)).TicketId.Should().Be(_ownerTicketId);
+    }
+
+    [Fact]
+    public async Task MergingOnTheSameTable_KeepsTheCashiersLock()
+    {
+        long splitId = await SplitInPlaceAsync();
+        _context.TableLocks.Add(new TableLock
+        {
+            TableId = _ownedTable, StaffAccountId = _staffId, StaffName = "Thu ngân",
+            AcquiredAt = _now, LastHeartbeatAt = _now
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var result = await MergeHandler().Handle(
+            new MergeT.Command(splitId, _ownerTicketId), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await _context.TableLocks.AsNoTracking()
+            .AnyAsync(l => l.TableId == _ownedTable && l.StaffAccountId == _staffId))
+            .Should().BeTrue();
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private SplitT.Handler SplitHandler(IReservationHoldGuard? hold = null) => new(
@@ -310,6 +381,41 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         _context.ChangeTracker.Clear();
         return result.Value.DestinationTicketId;
+    }
+
+    private MergeT.Handler MergeHandler() => new(
+        _context,
+        CurrentStaff(),
+        Clock(),
+        OperationGuard(),
+        Substitute.For<IConfigValueService>(),
+        Substitute.For<ITicketRecomputeService>(),
+        Substitute.For<IRefreshPaymentTotalsService>(),
+        Substitute.For<IVersionService>(),
+        ModeService(TicketTableMode.Restaurant),
+        new PostgresTableRowLockService(_context));
+
+    private async Task<long> SeedOwningTicketAsync(int tableId, string code)
+    {
+        Ticket owner = await _context.Tickets.AsNoTracking().SingleAsync(t => t.Id == _ownerTicketId);
+        var ticket = new Ticket
+        {
+            Code = code, TableId = tableId, AreaId = owner.AreaId, CounterId = owner.CounterId,
+            CashDrawerSessionId = owner.CashDrawerSessionId, ShiftId = owner.ShiftId,
+            GuestCount = 2, Status = TicketStatus.Open, OpenedAt = _now,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _context.Tickets.Add(ticket);
+        await _context.SaveChangesAsync();
+        _context.TicketTableAssignments.Add(new TicketTableAssignment
+        {
+            TicketId = ticket.Id, TableId = tableId, IsPrimary = true, AssignedAt = _now
+        });
+        Table table = await _context.Tables.SingleAsync(t => t.Id == tableId);
+        table.Status = TableStatus.Occupied;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        return ticket.Id;
     }
 
     private async Task SeedAsync()
@@ -344,7 +450,12 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
             Code = "PHO", Name = "Phở", BaseUom = uom, VatPercent = 8m,
             IsStockable = false, IsActive = true, CreatedAt = _now, UpdatedAt = _now
         };
-        _context.AddRange(role, staff, counter, area, owned, empty, shift, uom, item);
+        var mergeReason = new CancellationReason
+        {
+            Code = "MERGE", Name = "Gộp phiếu", IsActive = true,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _context.AddRange(role, staff, counter, area, owned, empty, shift, uom, item, mergeReason);
         await _context.SaveChangesAsync();
 
         var drawer = new CashDrawerSession
