@@ -252,6 +252,38 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
             .Should().Be(TableStatus.Occupied);
     }
 
+    [Fact]
+    public async Task SplitTicket_CannotClaimAnEmptyTableThroughTableManagement()
+    {
+        long splitId = await SplitInPlaceAsync();
+
+        var handler = new Rpom.Application.Cashier.SetTicketTables.SetTicketTables.Handler(
+            _context,
+            CurrentStaff(),
+            Clock(),
+            OperationGuard(),
+            ModeService(TicketTableMode.Restaurant),
+            new PostgresTableRowLockService(_context),
+            TicketTableTestDoubles.AllowHold(),
+            Substitute.For<IVersionService>(),
+            Substitute.For<ITicketRecomputeService>(),
+            Substitute.For<IConfigValueService>());
+
+        // Command(long TicketId, int PrimaryTableId, IReadOnlyList<int> TableIds)
+        var result = await handler.Handle(
+            new Rpom.Application.Cashier.SetTicketTables.SetTicketTables.Command(
+                splitId, _emptyTable, [_emptyTable]),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("TicketTable.SplitTicketCannotOwnTables");
+        (await _context.TicketTableAssignments.AsNoTracking()
+            .AnyAsync(a => a.TicketId == splitId)).Should().BeFalse();
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == splitId).Select(t => t.TableId).SingleAsync())
+            .Should().Be(_ownedTable);
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private SplitT.Handler SplitHandler(IReservationHoldGuard? hold = null) => new(
