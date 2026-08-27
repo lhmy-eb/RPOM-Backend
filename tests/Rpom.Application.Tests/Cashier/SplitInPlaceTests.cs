@@ -7,6 +7,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Cashier;
 using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Printing;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
@@ -191,6 +192,64 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Ticket.TableAlreadyOwned");
+    }
+
+    [Fact]
+    public async Task SplitTicket_RejectsRefundLine()
+    {
+        long splitId = await SplitInPlaceAsync();
+        int cartItemsBefore = await _context.CartItems.CountAsync();
+
+        var handler = new Rpom.Application.Cashier.AddRefundLine.AddRefundLine.Handler(
+            _context,
+            CurrentStaff(),
+            Clock(),
+            OperationGuard(),
+            Substitute.For<ICartRecomputeService>(),
+            Substitute.For<IVersionService>());
+
+        var result = await handler.Handle(
+            new Rpom.Application.Cashier.AddRefundLine.AddRefundLine.Command(
+                splitId, _orderItemId, 1m, 1, null),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.SplitTicketReadOnly");
+        (await _context.CartItems.CountAsync()).Should().Be(cartItemsBefore);
+    }
+
+    [Fact]
+    public async Task SplitTicket_ClosesAndRecordsTheRealTable()
+    {
+        long splitId = await SplitInPlaceAsync();
+
+        var handler = new Rpom.Application.Cashier.CloseTicket.CloseTicket.Handler(
+            _context,
+            CurrentStaff(),
+            Clock(),
+            OperationGuard(),
+            Substitute.For<IVersionService>(),
+            Substitute.For<IPrintJobEnqueuer>(),
+            Substitute.For<IConfigValueService>(),
+            new PostgresTableRowLockService(_context));
+
+        var result = await handler.Handle(
+            new Rpom.Application.Cashier.CloseTicket.CloseTicket.Command(splitId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        var invoice = await _context.TicketInvoices.AsNoTracking()
+            .SingleAsync(i => i.TicketId == splitId);
+        invoice.TableId.Should().Be(_ownedTable);
+        invoice.TableCode.Should().Be("A01");
+
+        // The owner is still open, so the table must not be released.
+        await TicketTableStatusSynchronizer.RefreshAsync(
+            _context, new[] { _ownedTable }, _now, CancellationToken.None);
+        (await _context.Tables.AsNoTracking()
+            .Where(t => t.Id == _ownedTable).Select(t => t.Status).SingleAsync())
+            .Should().Be(TableStatus.Occupied);
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────

@@ -85,7 +85,8 @@ public static class AddCartItem
                     t.AreaId,
                     t.Status,
                     t.ServiceChargePercent,
-                    t.ServiceChargeVatPercent
+                    t.ServiceChargeVatPercent,
+                    t.SplitFromTicketId
                 })
                 .FirstOrDefaultAsync(ct);
             if (ticket is null)
@@ -96,6 +97,11 @@ public static class AddCartItem
             if (ticket.Status != TicketStatus.Open)
             {
                 return Result.Failure<Response>(TicketErrors.NotOpen);
+            }
+
+            if (ticket.SplitFromTicketId is not null)
+            {
+                return Result.Failure<Response>(TicketErrors.SplitTicketReadOnly);
             }
 
             Result held = await guard.EnsureHeldAsync(ticket.TableId, currentStaff.StaffAccountId, ct);

@@ -50,7 +50,7 @@ public static class SendOrder
         {
             var ticket = await db.Tickets
                 .Where(t => t.Id == request.TicketId)
-                .Select(t => new { t.Id, t.TableId, t.AreaId, t.Status })
+                .Select(t => new { t.Id, t.TableId, t.AreaId, t.Status, t.SplitFromTicketId })
                 .FirstOrDefaultAsync(ct);
             if (ticket is null)
             {
@@ -60,6 +60,11 @@ public static class SendOrder
             if (ticket.Status != TicketStatus.Open)
             {
                 return Result.Failure<Response>(TicketErrors.NotOpen);
+            }
+
+            if (ticket.SplitFromTicketId is not null)
+            {
+                return Result.Failure<Response>(TicketErrors.SplitTicketReadOnly);
             }
 
             Result held = await guard.EnsureHeldAsync(ticket.TableId, currentStaff.StaffAccountId, ct);

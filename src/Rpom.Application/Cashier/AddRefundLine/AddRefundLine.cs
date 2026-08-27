@@ -56,10 +56,12 @@ public static class AddRefundLine
         {
             var ticket = await db.Tickets
                 .Where(t => t.Id == request.TicketId)
-                .Select(t => new { t.Id, t.TableId, t.Status })
+                .Select(t => new { t.Id, t.TableId, t.Status, t.SplitFromTicketId })
                 .FirstOrDefaultAsync(ct);
             if (ticket is null) return Result.Failure<Response>(TicketErrors.NotFound);
             if (ticket.Status != TicketStatus.Open) return Result.Failure<Response>(TicketErrors.NotOpen);
+            if (ticket.SplitFromTicketId is not null)
+                return Result.Failure<Response>(TicketErrors.SplitTicketReadOnly);
 
             Result held = await guard.EnsureHeldAsync(ticket.TableId, currentStaff.StaffAccountId, ct);
             if (held.IsFailure) return Result.Failure<Response>(held.Error);
