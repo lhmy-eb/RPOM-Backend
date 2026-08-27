@@ -15,6 +15,7 @@ using Rpom.Domain.Access;
 using Rpom.Domain.Common;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
+using Rpom.Domain.Reservation;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
 using Rpom.Domain.Sales.CashDrawer;
@@ -25,6 +26,7 @@ using FloorT = Rpom.Application.Cashier.GetFloorPlan.GetFloorPlan;
 using MergeT = Rpom.Application.Cashier.MergeTicket.MergeTicket;
 using OnTableT = Rpom.Application.Cashier.GetTicketsOnTable.GetTicketsOnTable;
 using OpenT = Rpom.Application.Cashier.OpenTicket.OpenTicket;
+using SeatT = Rpom.Application.Reservation.SeatReservation.SeatReservation;
 using SplitT = Rpom.Application.Cashier.SplitTicket.SplitTicket;
 
 namespace Rpom.Application.Tests.Cashier;
@@ -195,6 +197,62 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
 
         result.IsFailure.Should().BeTrue();
         result.Error.Code.Should().Be("Ticket.TableAlreadyOwned");
+    }
+
+    /// <summary>AC-27: checking a reservation in must not seat a new party on top of a resident split ticket.</summary>
+    [Fact]
+    public async Task SeatReservation_IsRejected_WhenOnlyASplitTicketHoldsTheTable()
+    {
+        await SplitInPlaceAsync();
+
+        var ownerAssignments = await _context.TicketTableAssignments
+            .Where(a => a.TicketId == _ownerTicketId).ToListAsync();
+        _context.TicketTableAssignments.RemoveRange(ownerAssignments);
+        Ticket owner = await _context.Tickets.SingleAsync(t => t.Id == _ownerTicketId);
+        owner.Status = TicketStatus.Closed;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        int counterId = await _context.Counters.Select(c => c.Id).SingleAsync();
+        var reservation = new Rpom.Domain.Reservation.Reservation
+        {
+            Code = "R-TEST",
+            CounterId = counterId,
+            CustomerName = "Khách",
+            CustomerPhone = "0900000000",
+            GuestCount = 2,
+            TargetTime = _now,
+            Status = ReservationStatus.Booked,
+            CreatedByStaffId = _staffId,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        };
+        _context.Reservations.Add(reservation);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var handler = new SeatT.Handler(
+            _context,
+            CurrentStaff(),
+            Clock(),
+            OperationGuard(),
+            Substitute.For<IConfigValueService>(),
+            Substitute.For<IVersionService>(),
+            ModeService(TicketTableMode.Restaurant),
+            new PostgresTableRowLockService(_context),
+            TicketTableTestDoubles.AllowHold());
+
+        var result = await handler.Handle(
+            new SeatT.Command(reservation.Id, _ownedTable, [new SeatT.SeatTable(_ownedTable, 2)]),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Reservation.SeatTableOccupied");
+        (await _context.Tickets.AsNoTracking().AnyAsync(t => t.ReservationId == reservation.Id))
+            .Should().BeFalse();
+        (await _context.TicketTableAssignments.AsNoTracking()
+            .AnyAsync(a => a.TableId == _ownedTable && a.TicketId != _ownerTicketId))
+            .Should().BeFalse();
     }
 
     [Fact]
