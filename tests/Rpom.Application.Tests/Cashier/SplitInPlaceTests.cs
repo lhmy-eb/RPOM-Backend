@@ -1,0 +1,278 @@
+using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Migrations;
+using NSubstitute;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Abstraction.Configuration;
+using Rpom.Application.Abstraction.Pricing;
+using Rpom.Application.Abstraction.Tables;
+using Rpom.Application.Abstraction.User;
+using Rpom.Application.Abstraction.Versioning;
+using Rpom.Domain.Access;
+using Rpom.Domain.Common;
+using Rpom.Domain.Menu;
+using Rpom.Domain.Operations;
+using Rpom.Domain.Restaurant;
+using Rpom.Domain.Sales;
+using Rpom.Domain.Sales.CashDrawer;
+using Rpom.Infrastructure.Database;
+using Rpom.Infrastructure.Tables;
+using Testcontainers.PostgreSql;
+using SplitT = Rpom.Application.Cashier.SplitTicket.SplitTicket;
+
+namespace Rpom.Application.Tests.Cashier;
+
+public sealed class SplitInPlaceTests : IAsyncLifetime
+{
+    private readonly PostgreSqlContainer _database =
+        new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
+
+    private ApplicationDbContext _context = null!;
+    private DateTime _now;
+    private int _staffId;
+    private int _ownedTable;
+    private int _emptyTable;
+    private long _ownerTicketId;
+    private long _orderItemId;
+
+    public async Task InitializeAsync()
+    {
+        await _database.StartAsync();
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseNpgsql(
+                _database.GetConnectionString(),
+                npgsqlOptions => npgsqlOptions
+                    .MigrationsHistoryTable(HistoryRepository.DefaultTableName, Schemas.Default)
+                    .UseVector())
+            .UseSnakeCaseNamingConvention()
+            .ConfigureWarnings(warnings => warnings.Ignore(RelationalEventId.PendingModelChangesWarning))
+            .Options;
+        _context = new ApplicationDbContext(options);
+        await _context.Database.MigrateAsync();
+        _now = DateTime.UtcNow;
+        await SeedAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _context.DisposeAsync();
+        await _database.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task SplitInPlace_CreatesUnownedTicketOnSameTable()
+    {
+        var result = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 1)]),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        long splitId = result.Value.DestinationTicketId;
+
+        Ticket split = await _context.Tickets.AsNoTracking().SingleAsync(t => t.Id == splitId);
+        split.TableId.Should().Be(_ownedTable);
+        split.SplitFromTicketId.Should().Be(_ownerTicketId);
+        split.GuestCount.Should().Be(1);
+
+        (await _context.TicketTableAssignments.AsNoTracking()
+            .AnyAsync(a => a.TicketId == splitId)).Should().BeFalse();
+
+        var ownerAssignment = await _context.TicketTableAssignments.AsNoTracking()
+            .SingleAsync(a => a.TicketId == _ownerTicketId);
+        ownerAssignment.TableId.Should().Be(_ownedTable);
+        ownerAssignment.IsPrimary.Should().BeTrue();
+
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == _ownerTicketId).Select(t => t.GuestCount).SingleAsync())
+            .Should().Be(3);
+    }
+
+    [Fact]
+    public async Task SplitInPlace_DoesNotConsultReservationHold()
+    {
+        var hold = Substitute.For<IReservationHoldGuard>();
+        hold.EnsureOwnershipIncreaseAllowedAsync(
+                Arg.Any<int>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(Rpom.Domain.Reservation.ReservationErrors.TableHeld));
+
+        var result = await SplitHandler(hold).Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 1)]),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await hold.DidNotReceiveWithAnyArgs()
+            .EnsureOwnershipIncreaseAllowedAsync(default, default, default);
+    }
+
+    [Fact]
+    public async Task SplitTicket_IsNotAValidSplitSource()
+    {
+        // Two moved guests so the split ticket can itself pass the guest-count rule and reach the
+        // destination-resolution branch, which is what this test is about.
+        long splitId = await SplitInPlaceAsync(movedGuests: 2);
+        long splitItemId = await _context.OrderItems.AsNoTracking()
+            .Where(oi => oi.TicketId == splitId).Select(oi => oi.Id).SingleAsync();
+
+        var result = await SplitHandler().Handle(
+            new SplitT.Command(
+                splitId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(splitItemId, 1)]),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("TicketTable.TargetOccupied");
+    }
+
+    // ── helpers ──────────────────────────────────────────────────────────────
+
+    private SplitT.Handler SplitHandler(IReservationHoldGuard? hold = null) => new(
+        _context,
+        CurrentStaff(),
+        Clock(),
+        OperationGuard(),
+        Substitute.For<IConfigValueService>(),
+        Substitute.For<ITicketRecomputeService>(),
+        Substitute.For<IRefreshPaymentTotalsService>(),
+        Substitute.For<IVersionService>(),
+        ModeService(TicketTableMode.Restaurant),
+        new PostgresTableRowLockService(_context),
+        hold ?? TicketTableTestDoubles.AllowHold());
+
+    /// <summary>Runs the real split handler so later tests exercise a genuine split ticket.</summary>
+    private async Task<long> SplitInPlaceAsync(decimal quantity = 1m, short movedGuests = 1)
+    {
+        var result = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, movedGuests,
+                [new SplitT.SplitItemInput(_orderItemId, quantity)]),
+            CancellationToken.None);
+        result.IsSuccess.Should().BeTrue();
+        _context.ChangeTracker.Clear();
+        return result.Value.DestinationTicketId;
+    }
+
+    private async Task SeedAsync()
+    {
+        var role = new Role
+        {
+            Code = "CASHIER", Name = "Cashier", IsSystemRole = true, IsActive = true,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        var staff = new StaffAccount
+        {
+            Username = "cashier", PasswordHash = "hash", FullName = "Thu ngân", Role = role,
+            IsActive = true, IsLocked = false, CreatedAt = _now, UpdatedAt = _now
+        };
+        var counter = new Counter { Name = "Q1", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        var area = new Area
+        {
+            Counter = counter, Name = "Khu A", IsActive = true,
+            ServiceChargePercent = 5m, ServiceChargeVatPercent = 8m,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        var owned = NewTable(area, "A01");
+        var empty = NewTable(area, "A02");
+        var shift = new Shift
+        {
+            Code = "S1", Name = "Sáng", BeginTime = new TimeOnly(0, 0), EndTime = new TimeOnly(23, 59),
+            IsActive = true, CreatedAt = _now, UpdatedAt = _now
+        };
+        var uom = new Uom { Code = "phan", Name = "Phần", IsActive = true, CreatedAt = _now, UpdatedAt = _now };
+        var item = new Item
+        {
+            Code = "PHO", Name = "Phở", BaseUom = uom, VatPercent = 8m,
+            IsStockable = false, IsActive = true, CreatedAt = _now, UpdatedAt = _now
+        };
+        _context.AddRange(role, staff, counter, area, owned, empty, shift, uom, item);
+        await _context.SaveChangesAsync();
+
+        var drawer = new CashDrawerSession
+        {
+            CounterId = counter.Id, ShiftId = shift.Id, OpenedByStaffAccountId = staff.Id,
+            Status = CashDrawerStatus.Open, OpeningCash = 0m, OpenedAt = _now,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _context.CashDrawerSessions.Add(drawer);
+        await _context.SaveChangesAsync();
+
+        var owner = new Ticket
+        {
+            Code = "T-OWNER", TableId = owned.Id, AreaId = area.Id, CounterId = counter.Id,
+            CashDrawerSessionId = drawer.Id, ShiftId = shift.Id, GuestCount = 4,
+            Status = TicketStatus.Open, OpenedAt = _now, CreatedAt = _now, UpdatedAt = _now
+        };
+        _context.Tickets.Add(owner);
+        await _context.SaveChangesAsync();
+
+        _context.TicketTableAssignments.Add(new TicketTableAssignment
+        {
+            TicketId = owner.Id, TableId = owned.Id, IsPrimary = true, AssignedAt = _now
+        });
+        var order = new Order
+        {
+            TicketId = owner.Id, OrderNumber = 1, Status = OrderStatus.Done, SentAt = _now,
+            CreatedByStaffId = staff.Id, CreatedAt = _now, UpdatedAt = _now
+        };
+        _context.Orders.Add(order);
+        await _context.SaveChangesAsync();
+
+        var orderItem = new OrderItem
+        {
+            OrderId = order.Id, TicketId = owner.Id, ItemId = item.Id, ItemCode = item.Code,
+            ItemName = item.Name, UomId = uom.Id, UomCode = uom.Code, UomName = uom.Name,
+            Quantity = 2, UnitPrice = 50_000m, LineSubtotal = 100_000m, LineTotal = 108_000m,
+            VatPercent = 8m, Status = OrderItemStatus.Done, SentAt = _now, DoneAt = _now,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        _context.OrderItems.Add(orderItem);
+        owned.Status = TableStatus.Occupied;
+        await _context.SaveChangesAsync();
+
+        _staffId = staff.Id;
+        _ownedTable = owned.Id;
+        _emptyTable = empty.Id;
+        _ownerTicketId = owner.Id;
+        _orderItemId = orderItem.Id;
+        _context.ChangeTracker.Clear();
+    }
+
+    private Table NewTable(Area area, string code) => new()
+    {
+        Area = area, Code = code, SeatCount = 4, Status = TableStatus.Available,
+        IsActive = true, CreatedAt = _now, UpdatedAt = _now
+    };
+
+    private ICurrentStaff CurrentStaff()
+    {
+        var staff = Substitute.For<ICurrentStaff>();
+        staff.StaffAccountId.Returns(_staffId);
+        return staff;
+    }
+
+    private IDateTimeProvider Clock()
+    {
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+        return clock;
+    }
+
+    private static ITicketTableModeService ModeService(TicketTableMode mode)
+    {
+        var service = Substitute.For<ITicketTableModeService>();
+        service.GetModeAsync(Arg.Any<CancellationToken>()).Returns(mode);
+        return service;
+    }
+
+    private static ITableOperationGuard OperationGuard()
+    {
+        var guard = Substitute.For<ITableOperationGuard>();
+        guard.EnsureHeldAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success());
+        return guard;
+    }
+}
