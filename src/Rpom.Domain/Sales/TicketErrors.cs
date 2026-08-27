@@ -128,4 +128,16 @@ public static class TicketErrors
     public static readonly Error SplitItemsNotAllDone = Error.Conflict(
         "Ticket.SplitItemsNotAllDone",
         "Chỉ được tách hoá đơn khi tất cả món đã hoàn thành (DONE).");
+
+    public static readonly Error SplitTicketReadOnly = Error.Conflict(
+        "Ticket.SplitTicketReadOnly",
+        "Phiếu tách không nhận thêm món hay dòng hoàn trả — chỉ thanh toán.");
+
+    public static readonly Error SplitTicketCannotBeMergeDestination = Error.Conflict(
+        "Ticket.SplitTicketCannotBeMergeDestination",
+        "Không thể gộp vào một phiếu tách. Hãy chọn phiếu chủ bàn làm đích.");
+
+    public static readonly Error SplitTicketMergeMustTargetParent = Error.Conflict(
+        "Ticket.SplitTicketMergeMustTargetParent",
+        "Phiếu tách chỉ gộp được về đúng phiếu đã tách ra nó, và phiếu đó phải đang mở.");
 }
