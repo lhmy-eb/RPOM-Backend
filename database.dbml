@@ -1,0 +1,1966 @@
+Table "__EFMigrationsHistory" {
+  "migration_id" varchar(150) [pk, not null]
+  "product_version" varchar(32) [not null]
+}
+
+Table "audit_logs" {
+  "id" int8 [pk, not null, increment]
+  "entity_type" varchar(50) [not null]
+  "entity_id" int8 [not null]
+  "action" varchar(30) [not null]
+  "actor_staff_account_id" int4
+  "actor_full_name" varchar(200)
+  "timestamp" timestamptz [not null, default: `now()`]
+  "summary" varchar(500)
+
+  Indexes {
+    (actor_staff_account_id, timestamp) [type: btree, name: "ix_audit_log_actor_time"]
+    (entity_type, entity_id, timestamp) [type: btree, name: "ix_audit_log_entity_time"]
+    timestamp [type: btree, name: "ix_audit_log_time"]
+  }
+}
+
+Table "cancellation_reasons" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(30) [unique, not null]
+  "name" varchar(100) [not null]
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "categories" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(50) [unique, not null]
+  "name" varchar(100) [not null]
+  "description" varchar(500)
+  "parent_id" int4
+  "path" varchar(500) [not null]
+  "level" int2 [not null, default: 0]
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    parent_id [type: btree, name: "ix_categories_parent_id"]
+    path [type: btree, name: "ix_category_path"]
+  }
+}
+
+Table "choice_categories" {
+  "id" int4 [pk, not null, increment]
+  "name" varchar(100) [unique, not null]
+  "note" varchar(200)
+  "min_choice" int2 [not null, default: 1]
+  "max_choice" int2
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "config_values" {
+  "code" varchar(100) [pk, not null]
+  "value" text
+  "description" varchar(500)
+  "updated_at" timestamptz [not null, default: `now()`]
+  "updated_by_staff_account_id" int4
+  "value_type" varchar(10) [not null]
+  "group" varchar(50) [not null, default: '']
+}
+
+Table "counters" {
+  "id" int4 [pk, not null, increment]
+  "name" varchar(100) [unique, not null]
+  "note" varchar(200)
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "denominations" {
+  "id" int4 [pk, not null, increment]
+  "face_value" numeric(18,2) [unique, not null]
+  "name" varchar(50) [not null]
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "discount_policies" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(150) [not null]
+  "description" varchar(500)
+  "discount_type" varchar(30) [not null, check: `(discount_type)::text = ANY ((ARRAY['TICKET_THRESHOLD'::character varying, 'QUANTITY_ITEM'::character varying])::text[])`]
+  "is_auto_apply" bool [not null, default: false]
+  "days_of_week" varchar(20)
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "domain_versions" {
+  "scope" varchar(50) [pk, not null]
+  "version" int8 [not null, default: 0]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "updated_by_source" varchar(100)
+}
+
+Table "kitchen_stations" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(100) [not null]
+  "description" varchar(200)
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "outbox_message_consumers" {
+  "outbox_message_id" uuid [not null]
+  "name" varchar(500) [not null]
+
+  Indexes {
+    (outbox_message_id, name) [pk, type: btree, name: "pk_outbox_message_consumers"]
+  }
+}
+
+Table "outbox_messages" {
+  "id" uuid [pk, not null]
+  "type" text [not null]
+  "content" jsonb [not null]
+  "occurred_on_utc" timestamptz [not null]
+  "processed_on_utc" timestamptz
+  "error" text
+}
+
+Table "payment_methods" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(100) [not null]
+  "description" varchar(200)
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "permission_groups" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(50) [unique, not null]
+  "name" varchar(100) [not null]
+  "description" varchar(500)
+  "display_order" int2 [not null, default: 0]
+}
+
+Table "price_tables" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(150) [not null]
+  "description" varchar(500)
+  "begin_date" date
+  "end_date" date
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "rag_document_chunks" {
+  "id" int8 [pk, not null, increment]
+  "source_type" varchar(30) [not null, check: `(source_type)::text = ANY ((ARRAY['GLOSSARY'::character varying, 'BUSINESS_RULE'::character varying, 'PROCESS_PLAYBOOK'::character varying, 'AI_SPEC'::character varying, 'RESTAURANT_KNOWLEDGE'::character varying])::text[])`]
+  "source_ref" varchar(200) [not null]
+  "chunk_text" text [not null]
+  "chunk_order" int4 [not null, default: 0]
+  "embedding" public.vector
+  "embedding_model" varchar(50)
+  "token_count" int4
+  "is_active" bool [not null, default: true]
+  "indexed_at" timestamptz [not null, default: `now()`]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "source_id" int8
+
+  Indexes {
+    embedding [type: hnsw, name: "ix_rag_document_chunk_embedding"]
+    (source_type, source_ref) [type: btree, name: "ix_rag_document_chunk_source"]
+    is_active [type: btree, name: "ix_rag_document_chunks_is_active"]
+    source_id [type: btree, name: "ix_rag_document_chunks_source_id"]
+    source_type [type: btree, name: "ix_rag_document_chunks_source_type"]
+  }
+}
+
+Table "roles" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(50) [unique, not null]
+  "name" varchar(100) [not null]
+  "description" varchar(500)
+  "is_system_role" bool [not null, default: false]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "shifts" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(100) [not null]
+  "begin_time" time [not null]
+  "end_time" time [not null]
+  "is_next_day" bool [not null, default: false]
+  "note" varchar(200)
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "uoms" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(50) [not null]
+  "description" varchar(200)
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "areas" {
+  "id" int4 [pk, not null, increment]
+  "counter_id" int4 [not null]
+  "name" varchar(50) [not null]
+  "description" varchar(200)
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "service_charge_percent" numeric(5,2) [not null, default: 0.0]
+  "service_charge_vat_percent" numeric(5,2) [not null, default: 0.0]
+
+  Indexes {
+    (counter_id, is_active) [type: btree, name: "ix_area_counter_active"]
+    counter_id [type: btree, name: "ix_areas_counter_id"]
+  }
+}
+
+Table "printers" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(20) [unique, not null]
+  "name" varchar(100) [not null]
+  "type" varchar(20) [not null, check: `(type)::text = ANY ((ARRAY['KITCHEN'::character varying, 'CASHIER'::character varying])::text[])`]
+  "kitchen_station_id" int4
+  "counter_id" int4
+  "ip_address" varchar(45)
+  "printer_name" varchar(100)
+  "print_copy" int2 [not null, default: 1]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    counter_id [type: btree, name: "ix_printer_counter"]
+    kitchen_station_id [type: btree, name: "ix_printer_kitchen_station"]
+    type [type: btree, name: "ix_printers_type"]
+  }
+}
+
+Table "permissions" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(100) [unique, not null]
+  "name" varchar(200) [not null]
+  "description" varchar(500)
+  "permission_group_id" int4 [not null]
+  "display_order" int2 [not null, default: 0]
+
+  Indexes {
+    permission_group_id [type: btree, name: "ix_permissions_permission_group_id"]
+  }
+}
+
+Table "price_variants" {
+  "id" int4 [pk, not null, increment]
+  "price_table_id" int4 [not null]
+  "code" varchar(20) [not null]
+  "name" varchar(100) [not null]
+  "description" varchar(500)
+  "begin_time" time
+  "end_time" time
+  "day_mask" int4
+  "applies_to_all_areas" bool [not null, default: true]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (price_table_id, code) [type: btree, unique, name: "ux_price_variant_table_code"]
+    (price_table_id, is_active) [type: btree, name: "ix_price_variant_active"]
+    price_table_id [type: btree, name: "ix_price_variants_price_table_id"]
+  }
+}
+
+Table "staff_accounts" {
+  "id" int4 [pk, not null, increment]
+  "username" varchar(50) [unique, not null]
+  "password_hash" varchar(255) [not null]
+  "full_name" varchar(200) [not null]
+  "phone" varchar(20)
+  "email" varchar(200)
+  "role_id" int4 [not null]
+  "is_active" bool [not null, default: true]
+  "is_locked" bool [not null, default: false]
+  "last_login_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (is_active, is_locked) [type: btree, name: "ix_staff_account_login"]
+    is_active [type: btree, name: "ix_staff_accounts_is_active"]
+    role_id [type: btree, name: "ix_staff_accounts_role_id"]
+  }
+}
+
+Table "items" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(50) [unique, not null]
+  "name" varchar(200) [not null]
+  "description" varchar(500)
+  "image_url" varchar(500)
+  "base_uom_id" int4 [not null]
+  "vat_percent" numeric(5,2) [not null, default: 0.0]
+  "is_stockable" bool [not null, default: false]
+  "has_recipe" bool [not null, default: false]
+  "low_stock_threshold" numeric(18,3)
+  "kitchen_station_id" int4
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "prep_minutes" int4
+
+  Indexes {
+    kitchen_station_id [type: btree, name: "ix_item_kitchen_station"]
+    is_stockable [type: btree, name: "ix_item_stockable"]
+    base_uom_id [type: btree, name: "ix_items_base_uom_id"]
+    is_active [type: btree, name: "ix_items_is_active"]
+  }
+}
+
+Table "area_menu_categories" {
+  "area_id" int4 [not null]
+  "category_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (area_id, category_id) [pk, type: btree, name: "pk_area_menu_categories"]
+    category_id [type: btree, name: "ix_area_menu_category_category"]
+  }
+}
+
+Table "tables" {
+  "id" int4 [pk, not null, increment]
+  "area_id" int4 [not null]
+  "code" varchar(20) [not null]
+  "seat_count" int4 [not null, default: 1]
+  "description" varchar(200)
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['AVAILABLE'::character varying, 'OCCUPIED'::character varying])::text[])`, default: 'AVAILABLE']
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (area_id, code) [type: btree, unique, name: "ux_table_area_code"]
+    (area_id, updated_at) [type: btree, name: "ix_table_area_updated"]
+    area_id [type: btree, name: "ix_tables_area_id"]
+  }
+}
+
+Table "price_variant_areas" {
+  "price_variant_id" int4 [not null]
+  "area_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (price_variant_id, area_id) [pk, type: btree, name: "pk_price_variant_areas"]
+    area_id [type: btree, name: "ix_price_variant_area_area"]
+  }
+}
+
+Table "ai_conversations" {
+  "id" int8 [pk, not null, increment]
+  "owner_staff_id" int4
+  "title" varchar(200)
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'ENDED'::character varying])::text[])`, default: 'ACTIVE']
+  "started_at" timestamptz [not null, default: `now()`]
+  "ended_at" timestamptz
+  "message_count" int4 [not null, default: 0]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (owner_staff_id, updated_at) [type: btree, name: "ix_ai_conversation_owner_updated"]
+    owner_staff_id [type: btree, name: "ix_ai_conversations_owner_staff_id"]
+    status [type: btree, name: "ix_ai_conversations_status"]
+  }
+}
+
+Table "ai_notifications" {
+  "id" int8 [pk, not null, increment]
+  "recipient_staff_id" int4 [not null]
+  "type" varchar(30) [not null, check: `(type)::text = ANY ((ARRAY['LOW_STOCK'::character varying, 'EOD_SUMMARY'::character varying])::text[])`]
+  "title" varchar(200) [not null]
+  "body" text [not null]
+  "ref_item_id" int4
+  "ref_counter_id" int4
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['UNREAD'::character varying, 'READ'::character varying, 'DISMISSED'::character varying, 'ARCHIVED'::character varying])::text[])`, default: 'UNREAD']
+  "read_at" timestamptz
+  "dismissed_at" timestamptz
+  "triggered_by_cron_at" timestamptz [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (recipient_staff_id, status, updated_at) [type: btree, name: "ix_ai_notification_recipient_status"]
+    ref_item_id [type: btree, name: "ix_ai_notification_ref_item"]
+    (type, created_at) [type: btree, name: "ix_ai_notification_type_time"]
+  }
+}
+
+Table "cash_drawer_sessions" {
+  "id" int8 [pk, not null, increment]
+  "counter_id" int4 [unique, not null]
+  "opened_by_staff_account_id" int4 [not null]
+  "opened_at" timestamptz [not null]
+  "opening_cash" numeric(18,2) [not null, default: 0.0]
+  "closed_by_staff_account_id" int4
+  "closed_at" timestamptz
+  "expected_closing_cash" numeric(18,2)
+  "actual_closing_cash" numeric(18,2)
+  "variance" numeric(18,2)
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['OPEN'::character varying, 'CLOSED'::character varying])::text[])`, default: 'OPEN']
+  "notes" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "version" int4 [not null, default: 0]
+  "shift_id" int4 [not null, default: 0]
+
+  Indexes {
+    (counter_id, status) [type: btree, name: "ix_cash_drawer_session_counter_status"]
+    closed_by_staff_account_id [type: btree, name: "ix_cash_drawer_sessions_closed_by_staff_account_id"]
+    opened_at [type: btree, name: "ix_cash_drawer_sessions_opened_at"]
+    opened_by_staff_account_id [type: btree, name: "ix_cash_drawer_sessions_opened_by_staff_account_id"]
+    shift_id [type: btree, name: "ix_cash_drawer_sessions_shift_id"]
+  }
+}
+
+Table "staff_account_permissions" {
+  "staff_account_id" int4 [not null]
+  "permission_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (staff_account_id, permission_id) [pk, type: btree, name: "pk_staff_account_permissions"]
+    permission_id [type: btree, name: "ix_staff_account_permission_permission_id"]
+  }
+}
+
+Table "bom_lines" {
+  "id" int4 [pk, not null, increment]
+  "sellable_item_id" int4 [not null]
+  "material_item_id" int4 [not null]
+  "quantity" numeric(18,5) [not null]
+  "uom_id" int4 [not null]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (sellable_item_id, material_item_id) [type: btree, unique, name: "ux_bom_line_recipe"]
+    material_item_id [type: btree, name: "ix_bom_lines_material_item_id"]
+    sellable_item_id [type: btree, name: "ix_bom_lines_sellable_item_id"]
+    uom_id [type: btree, name: "ix_bom_lines_uom_id"]
+  }
+}
+
+Table "discount_policy_conditions" {
+  "id" int4 [pk, not null, increment]
+  "discount_policy_id" int4 [not null]
+  "threshold_amount" numeric(18,2)
+  "item_id" int4
+  "quantity_threshold" numeric(18,3)
+  "area_id" int4
+  "apply_type" varchar(10) [not null, check: `(apply_type)::text = ANY ((ARRAY['PERCENT'::character varying, 'FIXED'::character varying])::text[])`]
+  "discount_value" numeric(18,2) [not null]
+  "display_order" int2 [not null, default: 0]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    area_id [type: btree, name: "ix_discount_policy_condition_area"]
+    item_id [type: btree, name: "ix_discount_policy_condition_item"]
+    discount_policy_id [type: btree, name: "ix_discount_policy_conditions_discount_policy_id"]
+  }
+}
+
+Table "item_categories" {
+  "item_id" int4 [not null]
+  "category_id" int4 [not null]
+  "is_main" bool [not null, default: false]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (item_id, category_id) [pk, type: btree, name: "pk_item_categories"]
+    category_id [type: btree, name: "ix_item_category_category"]
+    (item_id, is_main) [type: btree, name: "ix_item_category_item_main"]
+  }
+}
+
+Table "item_stocks" {
+  "item_id" int4 [pk, not null]
+  "current_qty" numeric(22,5) [not null, default: 0.0]
+  "reserved_qty" numeric(22,5) [not null, default: 0.0]
+  "last_movement_at" timestamptz
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    current_qty [type: btree, name: "ix_item_stock_qty"]
+    updated_at [type: btree, name: "ix_item_stock_updated"]
+  }
+}
+
+Table "item_uom_conversions" {
+  "id" int4 [pk, not null, increment]
+  "item_id" int4 [not null]
+  "uom_id" int4 [not null]
+  "factor_to_base" numeric(18,8) [not null]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (item_id, uom_id) [type: btree, unique, name: "ux_item_uom_conversion"]
+    item_id [type: btree, name: "ix_item_uom_conversions_item_id"]
+    uom_id [type: btree, name: "ix_item_uom_conversions_uom_id"]
+  }
+}
+
+Table "modifiers" {
+  "choice_category_id" int4 [not null]
+  "item_id" int4 [not null]
+  "extra_price" numeric(18,2) [not null, default: 0.0]
+  "min_per_modifier" int4 [not null, default: 0]
+  "max_per_modifier" int4 [not null, default: 1]
+  "display_order" int2 [not null, default: 0]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (choice_category_id, item_id) [pk, type: btree, name: "pk_modifiers"]
+    item_id [type: btree, name: "ix_modifier_item"]
+  }
+}
+
+Table "price_entries" {
+  "id" int4 [pk, not null, increment]
+  "price_variant_id" int4 [not null]
+  "item_id" int4 [not null]
+  "price" numeric(18,2) [not null]
+  "is_vat_included" bool [not null, default: false]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (price_variant_id, item_id) [type: btree, unique, name: "ux_price_entry_variant_item"]
+    item_id [type: btree, name: "ix_price_entries_item_id"]
+    price_variant_id [type: btree, name: "ix_price_entries_price_variant_id"]
+  }
+}
+
+Table "set_menus" {
+  "item_id" int4 [pk, not null]
+  "description" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "stock_movements" {
+  "id" int8 [pk, not null, increment]
+  "item_id" int4 [not null]
+  "movement_type" varchar(20) [not null, check: `(movement_type)::text = ANY ((ARRAY['STOCK_IN'::character varying, 'ADJUST_IN'::character varying, 'ADJUST_OUT'::character varying, 'DEDUCT'::character varying, 'RETURN_IN'::character varying])::text[])`]
+  "qty_in_base" numeric(22,5) [not null]
+  "balance_after" numeric(22,5) [not null]
+  "reference_type" varchar(30) [check: `(reference_type IS NULL) OR ((reference_type)::text = ANY ((ARRAY['ORDER_DISH'::character varying, 'MANUAL'::character varying, 'ORDER_RETURN'::character varying, 'ORDER_RETURN_COMPONENT'::character varying])::text[]))`]
+  "reference_id" int8
+  "reason" varchar(500)
+  "created_by_staff_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (item_id, created_at) [type: btree, name: "ix_stock_movement_item_time"]
+    (reference_type, reference_id) [type: btree, name: "ix_stock_movement_ref"]
+    created_at [type: btree, name: "ix_stock_movement_time"]
+    created_by_staff_id [type: btree, name: "ix_stock_movements_created_by_staff_id"]
+    movement_type [type: btree, name: "ix_stock_movements_movement_type"]
+  }
+}
+
+Table "ai_messages" {
+  "id" int8 [pk, not null, increment]
+  "conversation_id" int8 [not null]
+  "role" varchar(20) [not null, check: `(role)::text = ANY ((ARRAY['USER'::character varying, 'ASSISTANT'::character varying, 'TOOL_CALL'::character varying, 'SYSTEM'::character varying])::text[])`]
+  "content" text [not null]
+  "sequence_number" int4 [not null]
+  "token_count" int4
+  "created_at" timestamptz [not null, default: `now()`]
+  "visualizations_json" text
+
+  Indexes {
+    (conversation_id, sequence_number) [type: btree, unique, name: "ux_ai_message_conv_seq"]
+    conversation_id [type: btree, name: "ix_ai_messages_conversation_id"]
+  }
+}
+
+Table "cash_drawer_cash_counts" {
+  "id" int4 [pk, not null, increment]
+  "cash_drawer_session_id" int8 [not null]
+  "denomination_id" int4 [not null]
+  "phase" varchar(10) [not null, check: `(phase)::text = ANY ((ARRAY['OPENING'::character varying, 'CLOSING'::character varying])::text[])`]
+  "quantity" int4 [not null, default: 0]
+  "subtotal" numeric(18,2) [not null, default: 0.0]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (cash_drawer_session_id, phase, denomination_id) [type: btree, unique, name: "ux_cash_drawer_cash_count"]
+    (cash_drawer_session_id, phase) [type: btree, name: "ix_cash_drawer_cash_count_session_phase"]
+    denomination_id [type: btree, name: "ix_cash_drawer_cash_counts_denomination_id"]
+  }
+}
+
+Table "tickets" {
+  "id" int8 [pk, not null, increment]
+  "code" varchar(30) [unique, not null]
+  "table_id" int4 [not null]
+  "area_id" int4 [not null]
+  "counter_id" int4 [not null]
+  "cash_drawer_session_id" int8 [not null]
+  "shift_id" int4 [not null]
+  "guest_count" int2 [not null, default: 1]
+  "waiter_staff_id" int4
+  "manager_staff_id" int4
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['OPEN'::character varying, 'CLOSED'::character varying, 'CANCELLED'::character varying])::text[])`, default: 'OPEN']
+  "opened_at" timestamptz [not null, default: `now()`]
+  "closed_at" timestamptz
+  "cancelled_at" timestamptz
+  "cancellation_reason_id" int4
+  "cancellation_note" varchar(500)
+  "subtotal" numeric(18,2) [not null, default: 0.0]
+  "discount_policy_id" int4
+  "discount_amount" numeric(18,2) [not null, default: 0.0]
+  "service_charge_percent" numeric(5,2) [not null, default: 0.0]
+  "service_charge_amount" numeric(18,2) [not null, default: 0.0]
+  "vat_percent" numeric(5,2) [not null, default: 0.0]
+  "vat_amount" numeric(18,2) [not null, default: 0.0]
+  "total_amount" numeric(18,2) [not null, default: 0.0]
+  "paid_amount" numeric(18,2) [not null, default: 0.0]
+  "change_amount" numeric(18,2) [not null, default: 0.0]
+  "guest_qr_token" varchar(20) [unique]
+  "guest_qr_generated_at" timestamptz
+  "notes" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "version" int4 [not null, default: 0]
+  "discount_percent" numeric(9,6) [not null, default: 0.0]
+  "line_discount_total" numeric(18,2) [not null, default: 0.0]
+  "refund_amount" numeric(18,2) [not null, default: 0.0]
+  "rounding_adjustment" numeric(18,2) [not null, default: 0.0]
+  "service_charge_vat_percent" numeric(5,2) [not null, default: 0.0]
+  "ticket_discount_total" numeric(18,2) [not null, default: 0.0]
+  "reservation_id" int8
+  "is_discount_manual" bool [not null, default: false]
+  "buyer_address" varchar(500)
+  "buyer_cccd" varchar(20)
+  "buyer_customer_name" varchar(200)
+  "buyer_email" varchar(200)
+  "buyer_phone_number" varchar(20)
+  "buyer_tax_code" varchar(20)
+  "buyer_type" varchar(20) [not null, default: 'INDIVIDUAL']
+
+  Indexes {
+    (area_id, status) [type: btree, name: "ix_ticket_area_status"]
+    (counter_id, status, updated_at) [type: btree, name: "ix_ticket_counter_active"]
+    reservation_id [type: btree, name: "ix_ticket_reservation_id"]
+    cancellation_reason_id [type: btree, name: "ix_tickets_cancellation_reason_id"]
+    cash_drawer_session_id [type: btree, name: "ix_tickets_cash_drawer_session_id"]
+    discount_policy_id [type: btree, name: "ix_tickets_discount_policy_id"]
+    manager_staff_id [type: btree, name: "ix_tickets_manager_staff_id"]
+    shift_id [type: btree, name: "ix_tickets_shift_id"]
+    status [type: btree, name: "ix_tickets_status"]
+    table_id [type: btree, name: "ix_tickets_table_id"]
+    waiter_staff_id [type: btree, name: "ix_tickets_waiter_staff_id"]
+  }
+}
+
+Table "set_menu_details" {
+  "id" int4 [pk, not null, increment]
+  "set_menu_item_id" int4 [not null]
+  "detail_type" varchar(20) [not null, check: `(detail_type)::text = ANY ((ARRAY['COMPONENT'::character varying, 'CHOICE_CATEGORY'::character varying])::text[])`]
+  "component_item_id" int4
+  "choice_category_id" int4
+  "quantity" numeric(18,3)
+  "is_fixed" bool
+  "display_order" int2 [not null, default: 0]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    choice_category_id [type: btree, name: "ix_set_menu_detail_choice_category"]
+    component_item_id [type: btree, name: "ix_set_menu_detail_component"]
+    (set_menu_item_id, display_order) [type: btree, name: "ix_set_menu_detail_order"]
+    set_menu_item_id [type: btree, name: "ix_set_menu_details_set_menu_item_id"]
+  }
+}
+
+Table "ai_tool_call_logs" {
+  "id" int8 [pk, not null, increment]
+  "message_id" int8 [not null]
+  "tool_name" varchar(100) [not null]
+  "input_json" jsonb [not null]
+  "output_json" jsonb
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['SUCCESS'::character varying, 'ERROR'::character varying, 'TIMEOUT'::character varying, 'REJECTED_PERMISSION'::character varying])::text[])`, default: 'SUCCESS']
+  "error_message" varchar(500)
+  "latency_ms" int4
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    status [type: btree, name: "ix_ai_tool_call_log_status"]
+    (tool_name, created_at) [type: btree, name: "ix_ai_tool_call_log_tool_time"]
+    message_id [type: btree, name: "ix_ai_tool_call_logs_message_id"]
+  }
+}
+
+Table "e_invoices" {
+  "ticket_id" int8 [pk, not null]
+  "customer_name" varchar(200) [not null]
+  "tax_code" varchar(20)
+  "address" varchar(500)
+  "email" varchar(200)
+  "issued_at" timestamptz
+  "external_invoice_number" varchar(50)
+  "notes" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "buyer_type" varchar(20) [not null, default: 'INDIVIDUAL']
+  "cccd" varchar(20)
+  "invoice_guid" varchar(40)
+  "invoice_number" int4
+  "invoice_series" varchar(10)
+  "last_error" varchar(500)
+  "lookup_code" varchar(20)
+  "mcqt" varchar(30)
+  "phone_number" varchar(20)
+  "published_at" timestamptz
+  "retry_count" int4 [not null, default: 0]
+  "scheduled_publish_at" timestamptz
+  "status" varchar(20) [not null, default: 'PENDING']
+  "version" int4 [not null, default: 0]
+
+  Indexes {
+    (status, scheduled_publish_at) [type: btree, name: "ix_e_invoices_status_scheduled_publish_at"]
+  }
+}
+
+Table "orders" {
+  "id" int8 [pk, not null, increment]
+  "ticket_id" int8 [not null]
+  "order_number" int2 [not null]
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['DRAFT'::character varying, 'SENT'::character varying, 'PROCESSING'::character varying, 'DONE'::character varying, 'DELETED'::character varying])::text[])`, default: 'DRAFT']
+  "sent_at" timestamptz
+  "created_by_staff_id" int4
+  "notes" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "version" int4 [not null, default: 0]
+
+  Indexes {
+    (ticket_id, order_number) [type: btree, unique, name: "ux_order_ticket_sequence"]
+    (status, updated_at) [type: btree, name: "ix_order_status_updated"]
+    created_by_staff_id [type: btree, name: "ix_orders_created_by_staff_id"]
+    ticket_id [type: btree, name: "ix_orders_ticket_id"]
+  }
+}
+
+Table "reservations" {
+  "id" int8 [pk, not null, increment]
+  "code" varchar(30) [unique, not null]
+  "counter_id" int4 [not null]
+  "customer_name" varchar(200) [not null]
+  "customer_phone" varchar(20) [not null]
+  "guest_count" int2 [not null, default: 1]
+  "note" varchar(500)
+  "target_time" timestamptz [not null]
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['BOOKED'::character varying, 'ARRIVED'::character varying, 'CANCELLED'::character varying, 'NOT_ARRIVED'::character varying])::text[])`, default: 'BOOKED']
+  "arrived_at" timestamptz
+  "cancelled_at" timestamptz
+  "cancellation_reason_id" int4
+  "cancellation_note" varchar(500)
+  "created_by_staff_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "version" int4 [not null, default: 0]
+
+  Indexes {
+    (counter_id, status, target_time) [type: btree, name: "ix_reservation_counter_status_target_time"]
+    customer_phone [type: btree, name: "ix_reservation_phone"]
+    updated_at [type: btree, name: "ix_reservation_updated_at"]
+    cancellation_reason_id [type: btree, name: "ix_reservations_cancellation_reason_id"]
+    created_by_staff_id [type: btree, name: "ix_reservations_created_by_staff_id"]
+  }
+}
+
+Table "ticket_item_sums" {
+  "id" int8 [pk, not null, increment]
+  "ticket_id" int8 [not null]
+  "item_id" int4 [not null]
+  "item_code" varchar(50) [not null]
+  "item_name" varchar(200) [not null]
+  "uom_id" int4 [not null]
+  "uom_code" varchar(20) [not null]
+  "uom_name" varchar(50) [not null]
+  "unit_price" numeric(18,2) [not null]
+  "ticket_discount_percent" numeric(9,6) [not null, default: 0.0]
+  "choice_price_per_unit" numeric(18,2) [not null, default: 0.0]
+  "vat_percent" numeric(5,2) [not null, default: 0.0]
+  "service_charge_percent" numeric(5,2) [not null, default: 0.0]
+  "total_quantity" numeric(22,3) [not null, default: 0.0]
+  "total_service_charge" numeric(22,2) [not null, default: 0.0]
+  "total_line_subtotal" numeric(22,2) [not null, default: 0.0]
+  "total_discount" numeric(22,2) [not null, default: 0.0]
+  "total_vat" numeric(22,2) [not null, default: 0.0]
+  "total_amount" numeric(22,2) [not null, default: 0.0]
+  "max_order_item_id" int8 [not null]
+  "display_order" int4 [not null, default: 0]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "line_discount_percent" numeric(9,6) [not null, default: 0.0]
+  "service_charge_vat_percent" numeric(5,2) [not null, default: 0.0]
+
+  Indexes {
+    (ticket_id, item_id, uom_id, unit_price, choice_price_per_unit, line_discount_percent, ticket_discount_percent, vat_percent, service_charge_percent, service_charge_vat_percent) [type: btree, unique, name: "ux_ticket_item_sum_bucket"]
+    (ticket_id, display_order) [type: btree, name: "ix_ticket_item_sum_render"]
+    item_id [type: btree, name: "ix_ticket_item_sums_item_id"]
+    ticket_id [type: btree, name: "ix_ticket_item_sums_ticket_id"]
+    uom_id [type: btree, name: "ix_ticket_item_sums_uom_id"]
+  }
+}
+
+Table "ticket_payment_details" {
+  "id" int8 [pk, not null, increment]
+  "ticket_id" int8 [not null]
+  "payment_method_id" int4 [not null]
+  "amount" numeric(18,2) [not null]
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['PENDING'::character varying, 'SUCCESS'::character varying, 'CANCELLED'::character varying, 'DELETED'::character varying])::text[])`, default: 'PENDING']
+  "processed_at" timestamptz
+  "processed_by_staff_id" int4 [not null]
+  "transaction_ref" varchar(100)
+  "notes" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "parent_payment_detail_id" int8
+  "expires_at" timestamptz
+  "pos_terminal_id" int4
+
+  Indexes {
+    (ticket_id, transaction_ref) [type: btree, unique, name: "ux_ticket_payment_detail_tx_ref"]
+    (ticket_id, status) [type: btree, name: "ix_ticket_payment_detail_ticket_status"]
+    parent_payment_detail_id [type: btree, name: "ix_ticket_payment_details_parent_payment_detail_id"]
+    payment_method_id [type: btree, name: "ix_ticket_payment_details_payment_method_id"]
+    pos_terminal_id [type: btree, name: "ix_ticket_payment_details_pos_terminal_id"]
+    processed_by_staff_id [type: btree, name: "ix_ticket_payment_details_processed_by_staff_id"]
+    status [type: btree, name: "ix_ticket_payment_details_status"]
+    ticket_id [type: btree, name: "ix_ticket_payment_details_ticket_id"]
+  }
+}
+
+Table "cart_items" {
+  "id" int8 [pk, not null, increment]
+  "order_id" int8 [not null]
+  "item_id" int4 [not null]
+  "item_code" varchar(50) [not null]
+  "item_name" varchar(200) [not null]
+  "uom_id" int4 [not null]
+  "uom_code" varchar(20) [not null]
+  "uom_name" varchar(50) [not null]
+  "quantity" numeric(18,3) [not null, default: 1.0]
+  "unit_price" numeric(18,2) [not null]
+  "line_total" numeric(18,2) [not null, default: 0.0]
+  "notes" varchar(300)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "choice_price_per_unit" numeric(18,2) [not null, default: 0.0]
+  "line_subtotal" numeric(18,2) [not null, default: 0.0]
+  "service_charge_amount" numeric(18,2) [not null, default: 0.0]
+  "service_charge_percent" numeric(5,2) [not null, default: 0.0]
+  "service_charge_vat_percent" numeric(5,2) [not null, default: 0.0]
+  "vat_amount" numeric(18,2) [not null, default: 0.0]
+  "vat_item_amount" numeric(18,2) [not null, default: 0.0]
+  "vat_percent" numeric(5,2) [not null, default: 0.0]
+  "vat_sc_amount" numeric(18,2) [not null, default: 0.0]
+  "cancellation_note" varchar(500)
+  "cancellation_reason_id" int4
+  "original_order_item_id" int8
+
+  Indexes {
+    item_id [type: btree, name: "ix_cart_items_item_id"]
+    order_id [type: btree, name: "ix_cart_items_order_id"]
+    uom_id [type: btree, name: "ix_cart_items_uom_id"]
+  }
+}
+
+Table "order_items" {
+  "id" int8 [pk, not null, increment]
+  "order_id" int8 [not null]
+  "ticket_id" int8 [not null]
+  "item_id" int4 [not null]
+  "item_code" varchar(50) [not null]
+  "item_name" varchar(200) [not null]
+  "uom_id" int4 [not null]
+  "uom_code" varchar(20) [not null]
+  "uom_name" varchar(50) [not null]
+  "quantity" numeric(18,3) [not null, default: 1.0]
+  "unit_price" numeric(18,2) [not null]
+  "line_total" numeric(18,2) [not null, default: 0.0]
+  "kitchen_station_id" int4
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'DONE'::character varying, 'CANCELLED'::character varying])::text[])`, default: 'PENDING']
+  "sent_at" timestamptz [not null, default: `now()`]
+  "start_cook_at" timestamptz
+  "ready_at" timestamptz
+  "done_at" timestamptz
+  "cancelled_at" timestamptz
+  "cancellation_reason_id" int4
+  "cancellation_note" varchar(500)
+  "cancelled_by_staff_id" int4
+  "original_order_item_id" int8
+  "notes" varchar(500)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "version" int4 [not null, default: 0]
+  "choice_price_per_unit" numeric(18,2) [not null, default: 0.0]
+  "line_discount_amount" numeric(18,2) [not null, default: 0.0]
+  "line_discount_percent" numeric(9,6) [not null, default: 0.0]
+  "line_subtotal" numeric(18,2) [not null, default: 0.0]
+  "service_charge_amount" numeric(18,2) [not null, default: 0.0]
+  "service_charge_percent" numeric(5,2) [not null, default: 0.0]
+  "service_charge_vat_percent" numeric(5,2) [not null, default: 0.0]
+  "ticket_discount_amount" numeric(18,2) [not null, default: 0.0]
+  "ticket_discount_percent" numeric(9,6) [not null, default: 0.0]
+  "total_discount_amount" numeric(18,2) [not null, default: 0.0]
+  "vat_amount" numeric(18,2) [not null, default: 0.0]
+  "vat_item_amount" numeric(18,2) [not null, default: 0.0]
+  "vat_percent" numeric(5,2) [not null, default: 0.0]
+  "vat_sc_amount" numeric(18,2) [not null, default: 0.0]
+  "is_rushed" bool [not null, default: false]
+  "is_late" bool [not null, default: false]
+  "late_minutes" int4
+
+  Indexes {
+    (kitchen_station_id, status, updated_at) [type: btree, name: "ix_order_item_kds"]
+    original_order_item_id [type: btree, name: "ix_order_item_original"]
+    (ticket_id, status) [type: btree, name: "ix_order_item_ticket_status"]
+    cancellation_reason_id [type: btree, name: "ix_order_items_cancellation_reason_id"]
+    cancelled_by_staff_id [type: btree, name: "ix_order_items_cancelled_by_staff_id"]
+    item_id [type: btree, name: "ix_order_items_item_id"]
+    order_id [type: btree, name: "ix_order_items_order_id"]
+    status [type: btree, name: "ix_order_items_status"]
+    ticket_id [type: btree, name: "ix_order_items_ticket_id"]
+    uom_id [type: btree, name: "ix_order_items_uom_id"]
+  }
+}
+
+Table "cart_item_details" {
+  "id" int4 [pk, not null, increment]
+  "cart_item_id" int8 [not null]
+  "choice_category_id" int4
+  "item_id" int4 [not null]
+  "item_name" varchar(200) [not null]
+  "component_type" varchar(20) [not null, check: `(component_type)::text = ANY ((ARRAY['MAIN_COMPONENT'::character varying, 'MODIFIER'::character varying])::text[])`]
+  "quantity" numeric(18,3) [not null, default: 1.0]
+  "extra_price" numeric(18,2) [not null, default: 0.0]
+  "notes" varchar(300)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (cart_item_id, component_type) [type: btree, name: "ix_cart_item_detail_item_type"]
+    cart_item_id [type: btree, name: "ix_cart_item_details_cart_item_id"]
+    choice_category_id [type: btree, name: "ix_cart_item_details_choice_category_id"]
+    item_id [type: btree, name: "ix_cart_item_details_item_id"]
+  }
+}
+
+Table "order_item_details" {
+  "id" int4 [pk, not null, increment]
+  "order_item_id" int8 [not null]
+  "choice_category_id" int4
+  "item_id" int4 [not null]
+  "item_name" varchar(200) [not null]
+  "component_type" varchar(20) [not null, check: `(component_type)::text = ANY ((ARRAY['MAIN_COMPONENT'::character varying, 'MODIFIER'::character varying])::text[])`]
+  "quantity" numeric(18,3) [not null, default: 1.0]
+  "extra_price" numeric(18,2) [not null, default: 0.0]
+  "notes" varchar(300)
+  "created_at" timestamptz [not null, default: `now()`]
+  "done_at" timestamptz
+  "kitchen_station_id" int4
+  "ready_at" timestamptz
+  "start_cook_at" timestamptz
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['PENDING'::character varying, 'PROCESSING'::character varying, 'READY'::character varying, 'DONE'::character varying, 'CANCELLED'::character varying])::text[])`, default: 'PENDING']
+  "updated_at" timestamptz [not null, default: `now()`]
+  "is_late" bool [not null, default: false]
+  "late_minutes" int4
+
+  Indexes {
+    (kitchen_station_id, status) [type: btree, name: "ix_order_item_detail_station_status"]
+    choice_category_id [type: btree, name: "ix_order_item_details_choice_category_id"]
+    item_id [type: btree, name: "ix_order_item_details_item_id"]
+    order_item_id [type: btree, name: "ix_order_item_details_order_item_id"]
+  }
+}
+
+Table "payment_transactions" {
+  "id" int8 [pk, not null, increment]
+  "gateway" varchar(50) [not null, default: 'SEPAY']
+  "gateway_transaction_id" int8 [unique, not null]
+  "bank_brand" varchar(50)
+  "account_number" varchar(50)
+  "sub_account" varchar(50)
+  "transfer_type" varchar(10) [not null]
+  "transfer_amount" numeric(18,2) [not null]
+  "accumulated" numeric(18,2) [not null, default: 0.0]
+  "code" varchar(100)
+  "content" varchar(1000)
+  "reference_code" varchar(100)
+  "description" varchar(1000)
+  "transaction_date" timestamptz [not null]
+  "raw_payload" text
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['MATCHED'::character varying, 'UNMATCHED'::character varying, 'MISMATCH'::character varying, 'DUPLICATE'::character varying, 'IGNORED'::character varying])::text[])`, default: 'UNMATCHED']
+  "matched_reference_code" varchar(100)
+  "matched_payment_detail_id" int8
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    matched_payment_detail_id [type: btree, name: "ix_payment_transactions_matched_payment_detail_id"]
+    status [type: btree, name: "ix_payment_transactions_status"]
+  }
+}
+
+Table "rounding_configs" {
+  "key_code" varchar(50) [pk, not null]
+  "digits" int2 [not null]
+  "description" varchar(200)
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "table_locks" {
+  "table_id" int4 [pk, not null]
+  "staff_account_id" int4 [not null]
+  "staff_name" varchar(150) [not null]
+  "acquired_at" timestamptz [not null]
+  "last_heartbeat_at" timestamptz [not null]
+
+  Indexes {
+    staff_account_id [type: btree, name: "ix_table_lock_staff"]
+  }
+}
+
+Table "staff_notifications" {
+  "id" int8 [pk, not null, increment]
+  "counter_id" int4 [not null]
+  "type" varchar(40) [not null]
+  "title" varchar(200) [not null]
+  "body" varchar(1000) [not null]
+  "ref_item_id" int4
+  "created_by_staff_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+  "area_id" int4
+
+  Indexes {
+    (counter_id, created_at) [type: btree, name: "ix_staff_notification_counter_created"]
+    area_id [type: btree, name: "ix_staff_notifications_area_id"]
+  }
+}
+
+Table "item_area_locks" {
+  "item_id" int4 [not null]
+  "area_id" int4 [not null]
+  "locked_by_staff_id" int4 [not null]
+  "note" varchar(200)
+  "locked_at" timestamptz [not null, default: `now()`]
+  "is_ingredient_lock" bool [not null, default: false]
+  "applies_to_set_menu" bool [not null, default: false]
+
+  Indexes {
+    (item_id, area_id) [pk, type: btree, name: "pk_item_area_locks"]
+    area_id [type: btree, name: "ix_item_area_lock_area"]
+  }
+}
+
+Table "notification_read_states" {
+  "staff_account_id" int4 [not null]
+  "counter_id" int4 [not null]
+  "last_read_notification_id" int8 [not null]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (staff_account_id, counter_id) [pk, type: btree, name: "pk_notification_read_states"]
+    counter_id [type: btree, name: "ix_notification_read_states_counter_id"]
+  }
+}
+
+Table "customer_displays" {
+  "id" int4 [pk, not null, increment]
+  "pos_terminal_id" int4 [unique, not null]
+  "name" varchar(100) [not null]
+  "device_token" varchar(64) [unique, not null]
+  "activated_at" timestamptz
+  "idle_media_url" varchar(500)
+  "last_seen_at" timestamptz
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+  "activated_client_id" varchar(64)
+}
+
+Table "pos_terminals" {
+  "id" int4 [pk, not null, increment]
+  "name" varchar(100) [not null]
+  "device_token" varchar(64) [unique, not null]
+  "last_seen_at" timestamptz
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "modules" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(50) [unique, not null]
+  "name" varchar(200) [not null]
+  "display_order" int2 [not null, default: 0]
+}
+
+Table "pages" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(100) [unique, not null]
+  "name" varchar(200) [not null]
+  "module_id" int4 [not null]
+  "display_order" int2 [not null, default: 0]
+
+  Indexes {
+    module_id [type: btree, name: "ix_pages_module_id"]
+  }
+}
+
+Table "staff_account_page_accesses" {
+  "staff_account_id" int4 [not null]
+  "page_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (staff_account_id, page_id) [pk, type: btree, name: "pk_staff_account_page_accesses"]
+    page_id [type: btree, name: "ix_staff_account_page_access_page_id"]
+  }
+}
+
+Table "ticket_invoices" {
+  "id" int8 [pk, not null, increment]
+  "ticket_id" int8 [unique, not null]
+  "ticket_code" varchar(30) [not null]
+  "counter_id" int4 [not null]
+  "area_id" int4 [not null]
+  "shift_id" int4 [not null]
+  "table_id" int4 [not null]
+  "table_code" varchar(20) [not null]
+  "guest_count" int2 [not null]
+  "waiter_staff_id" int4
+  "waiter_name" varchar(100)
+  "closed_by_staff_id" int4
+  "closed_by_name" varchar(100)
+  "subtotal" numeric(18,2) [not null]
+  "discount_amount" numeric(18,2) [not null, default: 0.0]
+  "discount_percent" numeric(9,6) [not null, default: 0.0]
+  "service_charge_amount" numeric(18,2) [not null, default: 0.0]
+  "service_charge_percent" numeric(5,2) [not null, default: 0.0]
+  "vat_amount" numeric(18,2) [not null, default: 0.0]
+  "total_amount" numeric(18,2) [not null]
+  "rounding_adjustment" numeric(18,2) [not null, default: 0.0]
+  "paid_amount" numeric(18,2) [not null, default: 0.0]
+  "refund_amount" numeric(18,2) [not null, default: 0.0]
+  "change_amount" numeric(18,2) [not null, default: 0.0]
+  "opened_at" timestamptz [not null]
+  "closed_at" timestamptz [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    closed_at [type: btree, name: "ix_ticket_invoices_closed_at"]
+    (counter_id, closed_at) [type: btree, name: "ix_ticket_invoices_counter_id_closed_at"]
+    (shift_id, closed_at) [type: btree, name: "ix_ticket_invoices_shift_id_closed_at"]
+  }
+}
+
+Table "ticket_invoice_lines" {
+  "id" int8 [pk, not null, increment]
+  "ticket_invoice_id" int8 [not null]
+  "item_id" int4 [not null]
+  "item_code" varchar(50) [not null]
+  "item_name" varchar(200) [not null]
+  "uom_code" varchar(20) [not null]
+  "uom_name" varchar(50) [not null]
+  "unit_price" numeric(18,2) [not null]
+  "choice_price_per_unit" numeric(18,2) [not null, default: 0.0]
+  "quantity" numeric(18,4) [not null]
+  "vat_percent" numeric(5,2) [not null, default: 0.0]
+  "service_charge_percent" numeric(5,2) [not null, default: 0.0]
+  "service_charge_vat_percent" numeric(5,2) [not null, default: 0.0]
+  "line_discount_percent" numeric(9,6) [not null, default: 0.0]
+  "ticket_discount_percent" numeric(9,6) [not null, default: 0.0]
+  "line_subtotal" numeric(18,2) [not null]
+  "total_discount" numeric(18,2) [not null, default: 0.0]
+  "service_charge_amount" numeric(18,2) [not null, default: 0.0]
+  "vat_amount" numeric(18,2) [not null, default: 0.0]
+  "total_amount" numeric(18,2) [not null]
+  "display_order" int4 [not null, default: 0]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    ticket_invoice_id [type: btree, name: "ix_ticket_invoice_lines_ticket_invoice_id"]
+  }
+}
+
+Table "reservation_tables" {
+  "reservation_id" int8 [not null]
+  "table_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (reservation_id, table_id) [pk, type: btree, name: "pk_reservation_tables"]
+    table_id [type: btree, name: "ix_reservation_table_table_id"]
+  }
+}
+
+Table "kitchen_order_pins" {
+  "kitchen_station_id" int4 [not null]
+  "order_id" int8 [not null]
+  "pinned_at" timestamptz [not null, default: `now()`]
+  "pinned_by_staff_id" int4 [not null]
+
+  Indexes {
+    (kitchen_station_id, order_id) [pk, type: btree, name: "pk_kitchen_order_pins"]
+    kitchen_station_id [type: btree, name: "ix_kitchen_order_pin_station"]
+    order_id [type: btree, name: "ix_kitchen_order_pins_order_id"]
+  }
+}
+
+Table "print_configs" {
+  "id" int4 [pk, not null, increment]
+  "counter_id" int4
+  "kitchen_station_id" int4
+  "print_type" varchar(20) [not null, check: `(print_type)::text = ANY ((ARRAY['TAM_TINH'::character varying, 'KET_THUC'::character varying, 'BEP'::character varying, 'KIEM_MON'::character varying])::text[])`]
+  "printer_name" varchar(100) [not null]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Checks {
+    `(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)` [name: 'ck_print_config_scope']
+  }
+
+  Indexes {
+    (counter_id, print_type) [type: btree, unique, name: "ux_print_config_counter_type"]
+    (kitchen_station_id, print_type) [type: btree, unique, name: "ux_print_config_kitchen_type"]
+  }
+}
+
+Table "print_jobs" {
+  "id" int8 [pk, not null, increment]
+  "print_type" varchar(20) [not null, check: `(print_type)::text = ANY ((ARRAY['TAM_TINH'::character varying, 'KET_THUC'::character varying, 'BEP'::character varying, 'KIEM_MON'::character varying])::text[])`]
+  "entity_type" varchar(20) [not null]
+  "entity_id" int8 [not null]
+  "printer_name" varchar(100) [not null]
+  "counter_id" int4
+  "kitchen_station_id" int4
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['PENDING'::character varying, 'PRINTED'::character varying, 'FAILED'::character varying])::text[])`, default: 'PENDING']
+  "error_message" varchar(1000)
+  "created_at" timestamptz [not null, default: `now()`]
+  "printed_at" timestamptz
+
+  Checks {
+    `(counter_id IS NOT NULL) <> (kitchen_station_id IS NOT NULL)` [name: 'ck_print_job_scope']
+  }
+
+  Indexes {
+    (status, counter_id, created_at) [type: btree, name: "ix_print_job_poll_counter"]
+    (status, kitchen_station_id, created_at) [type: btree, name: "ix_print_job_poll_kitchen"]
+    counter_id [type: btree, name: "ix_print_jobs_counter_id"]
+    kitchen_station_id [type: btree, name: "ix_print_jobs_kitchen_station_id"]
+  }
+}
+
+Table "ingredient_locks" {
+  "item_id" int4 [pk, not null]
+  "locked_by_staff_id" int4 [not null]
+  "note" varchar(200)
+  "locked_at" timestamptz [not null, default: `now()`]
+}
+
+Table "kitchen_notification_read_states" {
+  "staff_account_id" int4 [pk, not null]
+  "last_read_notification_id" int8 [not null]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "kitchen_notifications" {
+  "id" int8 [pk, not null, increment]
+  "type" varchar(40) [not null]
+  "title" varchar(200) [not null]
+  "body" varchar(1000) [not null]
+  "ref_item_id" int4
+  "created_by_kitchen_station_id" int4
+  "created_by_staff_id" int4 [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+}
+
+Table "document_types" {
+  "id" int4 [pk, not null, increment]
+  "code" varchar(30) [unique, not null]
+  "name" varchar(100) [not null]
+  "direction" varchar(10) [not null, check: `(direction)::text = ANY ((ARRAY['RECEIVE'::character varying, 'PAYMENT'::character varying])::text[])`]
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "documents" {
+  "id" int8 [pk, not null, increment]
+  "code" varchar(30) [unique, not null]
+  "document_type_id" int4 [not null]
+  "direction" varchar(10) [not null, check: `(direction)::text = ANY ((ARRAY['RECEIVE'::character varying, 'PAYMENT'::character varying])::text[])`]
+  "document_date" date [not null]
+  "description" varchar(500)
+  "status" varchar(10) [not null, check: `(status)::text = ANY ((ARRAY['ACTIVE'::character varying, 'VOIDED'::character varying])::text[])`, default: 'ACTIVE']
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (direction, document_date) [type: btree, name: "ix_documents_direction_document_date"]
+    document_type_id [type: btree, name: "ix_documents_document_type_id"]
+  }
+}
+
+Table "payments" {
+  "document_id" int8 [pk, not null]
+  "cash_drawer_session_id" int8 [not null]
+  "counter_id" int4 [not null]
+  "amount" numeric(18,2) [not null, check: `amount > (0)::numeric`]
+  "payee_name" varchar(200)
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    cash_drawer_session_id [type: btree, name: "ix_payments_cash_drawer_session_id"]
+  }
+}
+
+Table "receives" {
+  "document_id" int8 [pk, not null]
+  "cash_drawer_session_id" int8 [not null]
+  "counter_id" int4 [not null]
+  "amount" numeric(18,2) [not null, check: `amount > (0)::numeric`]
+  "payer_name" varchar(200)
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    cash_drawer_session_id [type: btree, name: "ix_receives_cash_drawer_session_id"]
+  }
+}
+
+Table "schedule_templates" {
+  "id" int4 [pk, not null, increment]
+  "name" varchar(200) [not null]
+  "description" varchar(500)
+  "is_active" bool [not null, default: true]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "schedule_template_lines" {
+  "id" int4 [pk, not null, increment]
+  "schedule_template_id" int4 [not null]
+  "day_of_week" int2 [not null]
+  "shift_id" int4 [not null]
+  "role_id" int4 [not null]
+  "required_count" int4 [not null]
+
+  Indexes {
+    (schedule_template_id, day_of_week, shift_id, role_id) [type: btree, unique, name: "ix_schedule_template_lines_schedule_template_id_day_of_week_sh"]
+    role_id [type: btree, name: "ix_schedule_template_lines_role_id"]
+    shift_id [type: btree, name: "ix_schedule_template_lines_shift_id"]
+  }
+}
+
+Table "schedules" {
+  "id" int4 [pk, not null, increment]
+  "week_start_date" date [unique, not null]
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['DRAFT'::character varying, 'PUBLISHED'::character varying, 'DELETED'::character varying])::text[])`, default: 'DRAFT']
+  "source_template_id" int4
+  "generation_type" varchar(10) [not null]
+  "published_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+Table "schedule_assignments" {
+  "id" int4 [pk, not null, increment]
+  "schedule_id" int4 [not null]
+  "work_date" date [not null]
+  "shift_id" int4 [not null]
+  "role_id" int4 [not null]
+  "staff_account_id" int4
+  "version" int4 [not null, default: 0]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    role_id [type: btree, name: "ix_schedule_assignments_role_id"]
+    schedule_id [type: btree, name: "ix_schedule_assignments_schedule_id"]
+    shift_id [type: btree, name: "ix_schedule_assignments_shift_id"]
+    (staff_account_id, work_date) [type: btree, name: "ix_schedule_assignments_staff_account_id_work_date"]
+  }
+}
+
+Table "shift_swap_requests" {
+  "id" int4 [pk, not null, increment]
+  "requester_staff_account_id" int4 [not null]
+  "requester_assignment_id" int4 [not null]
+  "requester_assignment_version" int4 [not null]
+  "target_assignment_id" int4 [not null]
+  "target_staff_account_id" int4 [not null]
+  "target_assignment_version" int4 [not null]
+  "earliest_shift_start_at" timestamptz [not null]
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['PENDING'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'CANCELLED'::character varying, 'EXPIRED'::character varying])::text[])`, default: 'PENDING']
+  "reviewed_by_staff_account_id" int4
+  "review_note" varchar(500)
+  "reviewed_at" timestamptz
+  "escalation_email_sent_at" timestamptz
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    requester_assignment_id [type: btree, name: "ix_shift_swap_requests_requester_assignment_id"]
+    requester_staff_account_id [type: btree, name: "ix_shift_swap_requests_requester_staff_account_id"]
+    status [type: btree, name: "ix_shift_swap_requests_status"]
+    (status, earliest_shift_start_at) [type: btree, name: "ix_shift_swap_requests_status_earliest_shift_start_at"]
+    target_assignment_id [type: btree, name: "ix_shift_swap_requests_target_assignment_id"]
+    target_staff_account_id [type: btree, name: "ix_shift_swap_requests_target_staff_account_id"]
+  }
+}
+
+Table "ai_restaurant_contexts" {
+  "id" int4 [pk, not null, increment]
+  "content" text [not null]
+  "updated_by_staff_id" int4
+  "updated_at" timestamptz [not null, default: `now()`]
+  "is_active" bool [not null, default: true]
+
+  Indexes {
+    is_active [type: btree, name: "ix_ai_restaurant_contexts_is_active"]
+    updated_by_staff_id [type: btree, name: "ix_ai_restaurant_contexts_updated_by_staff_id"]
+  }
+}
+
+Table "lock_suggestions" {
+  "id" int8 [pk, not null, increment]
+  "status" varchar(20) [not null, check: `(status)::text = ANY ((ARRAY['PENDING'::character varying, 'READY'::character varying, 'APPROVED'::character varying, 'REJECTED'::character varying, 'EXPIRED'::character varying, 'SUPERSEDED'::character varying])::text[])`, default: 'PENDING']
+  "superseded_by_id" int8
+  "horizon_until" timestamptz [not null]
+  "horizon_source" varchar(20) [not null, check: `(horizon_source)::text = ANY ((ARRAY['CONTEXT'::character varying, 'DEFAULT'::character varying])::text[])`, default: 'DEFAULT']
+  "horizon_basis" varchar(500) [not null]
+  "or_projected_gain" numeric(18,2) [not null]
+  "llm_verdict" varchar(20) [check: `(llm_verdict IS NULL) OR ((llm_verdict)::text = ANY ((ARRAY['ACCEPT'::character varying, 'MODIFY'::character varying, 'REJECT'::character varying])::text[]))`]
+  "llm_projected_gain" numeric(18,2)
+  "llm_reasoning" text
+  "is_below_or_baseline" bool [not null]
+  "ai_conversation_id" int8
+  "ai_model" varchar(100)
+  "ai_latency_ms" int4
+  "ai_token_count" int4
+  "created_at" timestamptz [not null, default: `now()`]
+  "expires_at" timestamptz [not null]
+  "reviewed_at" timestamptz
+  "reviewed_by_staff_id" int4
+
+  Indexes {
+    ai_conversation_id [type: btree, name: "ix_lock_suggestions_ai_conversation_id"]
+    reviewed_by_staff_id [type: btree, name: "ix_lock_suggestions_reviewed_by_staff_id"]
+    status [type: btree, name: "ix_lock_suggestions_status"]
+    superseded_by_id [type: btree, name: "ix_lock_suggestions_superseded_by_id"]
+  }
+}
+
+Table "lock_suggestion_ingredients" {
+  "id" int8 [pk, not null, increment]
+  "lock_suggestion_id" int8 [not null]
+  "ingredient_id" int4 [not null]
+  "usable_qty" numeric(18,3) [not null]
+  "required_qty" numeric(18,3) [not null]
+  "shortfall_qty" numeric(18,3) [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (lock_suggestion_id, ingredient_id) [type: btree, unique, name: "ux_lock_suggestion_ingredient"]
+    ingredient_id [type: btree, name: "ix_lock_suggestion_ingredients_ingredient_id"]
+  }
+}
+
+Table "lock_suggestion_items" {
+  "id" int8 [pk, not null, increment]
+  "lock_suggestion_id" int8 [not null]
+  "item_id" int4 [not null]
+  "primary_ingredient_id" int4 [not null]
+  "value_density" numeric(18,2) [not null]
+  "projected_consumption" numeric(18,3) [not null]
+  "revenue_share" numeric(9,6) [not null]
+  "in_or_recommendation" bool [not null]
+  "in_llm_recommendation" bool [not null]
+  "ai_reason" varchar(1000)
+  "is_approved" bool
+  "sort_order" int4 [not null, default: 0]
+  "created_at" timestamptz [not null, default: `now()`]
+
+  Indexes {
+    item_id [type: btree, name: "ix_lock_suggestion_items_item_id"]
+    lock_suggestion_id [type: btree, name: "ix_lock_suggestion_items_lock_suggestion_id"]
+    primary_ingredient_id [type: btree, name: "ix_lock_suggestion_items_primary_ingredient_id"]
+  }
+}
+
+Table "restaurant_knowledge" {
+  "id" int8 [pk, not null, increment]
+  "title" varchar(200) [not null]
+  "content" text [not null]
+  "is_active" bool [not null]
+  "created_at" timestamptz [not null, default: `now()`]
+  "updated_at" timestamptz [not null, default: `now()`]
+}
+
+// =============================================================================
+// Table groups — domain grouping used when rendering the diagram on dbdiagram.io
+// Every table belongs to exactly one group.
+// =============================================================================
+
+TableGroup "system" [color: #64748b] {
+  "__EFMigrationsHistory"
+  "domain_versions"
+  "outbox_messages"
+  "outbox_message_consumers"
+  "audit_logs"
+  "config_values"
+  "rounding_configs"
+}
+
+TableGroup "access_control" [color: #dc2626] {
+  "roles"
+  "permission_groups"
+  "permissions"
+  "staff_accounts"
+  "staff_account_permissions"
+  "modules"
+  "pages"
+  "staff_account_page_accesses"
+}
+
+TableGroup "restaurant_setup" [color: #0891b2] {
+  "counters"
+  "areas"
+  "tables"
+  "shifts"
+  "kitchen_stations"
+  "printers"
+  "pos_terminals"
+  "customer_displays"
+}
+
+TableGroup "menu_catalog" [color: #16a34a] {
+  "categories"
+  "items"
+  "uoms"
+  "item_categories"
+  "item_uom_conversions"
+  "choice_categories"
+  "modifiers"
+  "set_menus"
+  "set_menu_details"
+  "area_menu_categories"
+}
+
+TableGroup "pricing_discount" [color: #ca8a04] {
+  "price_tables"
+  "price_variants"
+  "price_variant_areas"
+  "price_entries"
+  "discount_policies"
+  "discount_policy_conditions"
+}
+
+TableGroup "inventory" [color: #7c3aed] {
+  "item_stocks"
+  "stock_movements"
+  "bom_lines"
+  "ingredient_locks"
+  "item_area_locks"
+}
+
+TableGroup "sales_operation" [color: #2563eb] {
+  "tickets"
+  "orders"
+  "cart_items"
+  "cart_item_details"
+  "order_items"
+  "order_item_details"
+  "ticket_item_sums"
+  "table_locks"
+  "cancellation_reasons"
+}
+
+TableGroup "payment_cash" [color: #059669] {
+  "payment_methods"
+  "ticket_payment_details"
+  "payment_transactions"
+  "cash_drawer_sessions"
+  "cash_drawer_cash_counts"
+  "denominations"
+  "document_types"
+  "documents"
+  "payments"
+  "receives"
+}
+
+TableGroup "invoicing" [color: #be185d] {
+  "e_invoices"
+  "ticket_invoices"
+  "ticket_invoice_lines"
+}
+
+TableGroup "kitchen_printing" [color: #ea580c] {
+  "kitchen_order_pins"
+  "kitchen_notifications"
+  "kitchen_notification_read_states"
+  "print_configs"
+  "print_jobs"
+}
+
+TableGroup "notification" [color: #db2777] {
+  "staff_notifications"
+  "notification_read_states"
+}
+
+TableGroup "reservation" [color: #0d9488] {
+  "reservations"
+  "reservation_tables"
+}
+
+TableGroup "staff_scheduling" [color: #4f46e5] {
+  "schedule_templates"
+  "schedule_template_lines"
+  "schedules"
+  "schedule_assignments"
+  "shift_swap_requests"
+}
+
+TableGroup "ai_assistant" [color: #9333ea] {
+  "ai_conversations"
+  "ai_messages"
+  "ai_tool_call_logs"
+  "ai_notifications"
+  "ai_restaurant_contexts"
+  "rag_document_chunks"
+  "restaurant_knowledge"
+  "lock_suggestions"
+  "lock_suggestion_items"
+  "lock_suggestion_ingredients"
+}
+
+Ref "fk_ai_conversations_staff_accounts_owner_staff_id":"staff_accounts"."id" ?<? "ai_conversations"."owner_staff_id" [delete: restrict]
+
+Ref "fk_ai_messages_ai_conversations_conversation_id":"ai_conversations"."id" <? "ai_messages"."conversation_id" [delete: cascade]
+
+Ref "fk_ai_notifications_staff_accounts_recipient_staff_id":"staff_accounts"."id" <? "ai_notifications"."recipient_staff_id" [delete: restrict]
+
+Ref "fk_ai_restaurant_contexts_staff_accounts_updated_by_staff_id":"staff_accounts"."id" ?<? "ai_restaurant_contexts"."updated_by_staff_id" [delete: restrict]
+
+Ref "fk_ai_tool_call_logs_ai_messages_message_id":"ai_messages"."id" <? "ai_tool_call_logs"."message_id" [delete: cascade]
+
+Ref "fk_area_menu_categories_areas_area_id":"areas"."id" <? "area_menu_categories"."area_id" [delete: cascade]
+
+Ref "fk_area_menu_categories_categories_category_id":"categories"."id" <? "area_menu_categories"."category_id" [delete: cascade]
+
+Ref "fk_areas_counters_counter_id":"counters"."id" <? "areas"."counter_id" [delete: restrict]
+
+Ref "fk_bom_lines_items_material_item_id":"items"."id" <? "bom_lines"."material_item_id" [delete: restrict]
+
+Ref "fk_bom_lines_items_sellable_item_id":"items"."id" <? "bom_lines"."sellable_item_id" [delete: restrict]
+
+Ref "fk_bom_lines_uoms_uom_id":"uoms"."id" <? "bom_lines"."uom_id" [delete: restrict]
+
+Ref "fk_cart_item_details_cart_items_cart_item_id":"cart_items"."id" <? "cart_item_details"."cart_item_id" [delete: cascade]
+
+Ref "fk_cart_item_details_choice_categories_choice_category_id":"choice_categories"."id" ?<? "cart_item_details"."choice_category_id" [delete: restrict]
+
+Ref "fk_cart_item_details_items_item_id":"items"."id" <? "cart_item_details"."item_id" [delete: restrict]
+
+Ref "fk_cart_items_items_item_id":"items"."id" <? "cart_items"."item_id" [delete: restrict]
+
+Ref "fk_cart_items_orders_order_id":"orders"."id" <? "cart_items"."order_id" [delete: cascade]
+
+Ref "fk_cart_items_uoms_uom_id":"uoms"."id" <? "cart_items"."uom_id" [delete: restrict]
+
+Ref "fk_cash_drawer_cash_counts_cash_drawer_sessions_cash_drawer_se":"cash_drawer_sessions"."id" <? "cash_drawer_cash_counts"."cash_drawer_session_id" [delete: cascade]
+
+Ref "fk_cash_drawer_cash_counts_denominations_denomination_id":"denominations"."id" <? "cash_drawer_cash_counts"."denomination_id" [delete: restrict]
+
+Ref "fk_cash_drawer_sessions_counters_counter_id":"counters"."id" <? "cash_drawer_sessions"."counter_id" [delete: restrict]
+
+Ref "fk_cash_drawer_sessions_shifts_shift_id":"shifts"."id" <? "cash_drawer_sessions"."shift_id" [delete: restrict]
+
+Ref "fk_cash_drawer_sessions_staff_accounts_closed_by_staff_account":"staff_accounts"."id" ?<? "cash_drawer_sessions"."closed_by_staff_account_id" [delete: restrict]
+
+Ref "fk_cash_drawer_sessions_staff_accounts_opened_by_staff_account":"staff_accounts"."id" <? "cash_drawer_sessions"."opened_by_staff_account_id" [delete: restrict]
+
+Ref "fk_categories_categories_parent_id":"categories"."id" ?<? "categories"."parent_id" [delete: restrict]
+
+Ref "fk_customer_displays_pos_terminals_pos_terminal_id":"pos_terminals"."id" <? "customer_displays"."pos_terminal_id" [delete: cascade]
+
+Ref "fk_discount_policy_conditions_areas_area_id":"areas"."id" ?<? "discount_policy_conditions"."area_id" [delete: restrict]
+
+Ref "fk_discount_policy_conditions_discount_policies_discount_polic":"discount_policies"."id" <? "discount_policy_conditions"."discount_policy_id" [delete: cascade]
+
+Ref "fk_discount_policy_conditions_items_item_id":"items"."id" ?<? "discount_policy_conditions"."item_id" [delete: restrict]
+
+Ref "fk_documents_document_types_document_type_id":"document_types"."id" <? "documents"."document_type_id" [delete: restrict]
+
+Ref "fk_e_invoices_tickets_ticket_id":"tickets"."id" <? "e_invoices"."ticket_id" [delete: cascade]
+
+Ref "fk_ingredient_locks_items_item_id":"items"."id" <? "ingredient_locks"."item_id" [delete: cascade]
+
+Ref "fk_item_area_locks_areas_area_id":"areas"."id" <? "item_area_locks"."area_id" [delete: cascade]
+
+Ref "fk_item_area_locks_items_item_id":"items"."id" <? "item_area_locks"."item_id" [delete: cascade]
+
+Ref "fk_item_categories_categories_category_id":"categories"."id" <? "item_categories"."category_id" [delete: restrict]
+
+Ref "fk_item_categories_items_item_id":"items"."id" <? "item_categories"."item_id" [delete: cascade]
+
+Ref "fk_item_stocks_items_item_id":"items"."id" <? "item_stocks"."item_id" [delete: cascade]
+
+Ref "fk_item_uom_conversions_items_item_id":"items"."id" <? "item_uom_conversions"."item_id" [delete: cascade]
+
+Ref "fk_item_uom_conversions_uoms_uom_id":"uoms"."id" <? "item_uom_conversions"."uom_id" [delete: restrict]
+
+Ref "fk_items_kitchen_stations_kitchen_station_id":"kitchen_stations"."id" ?<? "items"."kitchen_station_id" [delete: set null]
+
+Ref "fk_items_uoms_base_uom_id":"uoms"."id" <? "items"."base_uom_id" [delete: restrict]
+
+Ref "fk_kitchen_notification_read_states_staff_accounts_staff_accou":"staff_accounts"."id" <? "kitchen_notification_read_states"."staff_account_id" [delete: cascade]
+
+Ref "fk_kitchen_order_pins_kitchen_stations_kitchen_station_id":"kitchen_stations"."id" <? "kitchen_order_pins"."kitchen_station_id" [delete: cascade]
+
+Ref "fk_kitchen_order_pins_orders_order_id":"orders"."id" <? "kitchen_order_pins"."order_id" [delete: cascade]
+
+Ref "fk_lock_suggestion_ingredients_items_ingredient_id":"items"."id" <? "lock_suggestion_ingredients"."ingredient_id" [delete: restrict]
+
+Ref "fk_lock_suggestion_ingredients_lock_suggestions_lock_suggestio":"lock_suggestions"."id" <? "lock_suggestion_ingredients"."lock_suggestion_id" [delete: cascade]
+
+Ref "fk_lock_suggestion_items_items_item_id":"items"."id" <? "lock_suggestion_items"."item_id" [delete: restrict]
+
+Ref "fk_lock_suggestion_items_items_primary_ingredient_id":"items"."id" <? "lock_suggestion_items"."primary_ingredient_id" [delete: restrict]
+
+Ref "fk_lock_suggestion_items_lock_suggestions_lock_suggestion_id":"lock_suggestions"."id" <? "lock_suggestion_items"."lock_suggestion_id" [delete: cascade]
+
+Ref "fk_lock_suggestions_ai_conversations_ai_conversation_id":"ai_conversations"."id" ?<? "lock_suggestions"."ai_conversation_id" [delete: restrict]
+
+Ref "fk_lock_suggestions_lock_suggestions_superseded_by_id":"lock_suggestions"."id" ?<? "lock_suggestions"."superseded_by_id" [delete: restrict]
+
+Ref "fk_lock_suggestions_staff_accounts_reviewed_by_staff_id":"staff_accounts"."id" ?<? "lock_suggestions"."reviewed_by_staff_id" [delete: restrict]
+
+Ref "fk_modifiers_choice_categories_choice_category_id":"choice_categories"."id" <? "modifiers"."choice_category_id" [delete: cascade]
+
+Ref "fk_modifiers_items_item_id":"items"."id" <? "modifiers"."item_id" [delete: restrict]
+
+Ref "fk_notification_read_states_counters_counter_id":"counters"."id" <? "notification_read_states"."counter_id" [delete: cascade]
+
+Ref "fk_notification_read_states_staff_accounts_staff_account_id":"staff_accounts"."id" <? "notification_read_states"."staff_account_id" [delete: cascade]
+
+Ref "fk_order_item_details_choice_categories_choice_category_id":"choice_categories"."id" ?<? "order_item_details"."choice_category_id" [delete: restrict]
+
+Ref "fk_order_item_details_items_item_id":"items"."id" <? "order_item_details"."item_id" [delete: restrict]
+
+Ref "fk_order_item_details_kitchen_stations_kitchen_station_id":"kitchen_stations"."id" ?<? "order_item_details"."kitchen_station_id" [delete: set null]
+
+Ref "fk_order_item_details_order_items_order_item_id":"order_items"."id" <? "order_item_details"."order_item_id" [delete: cascade]
+
+Ref "fk_order_items_cancellation_reasons_cancellation_reason_id":"cancellation_reasons"."id" ?<? "order_items"."cancellation_reason_id" [delete: restrict]
+
+Ref "fk_order_items_items_item_id":"items"."id" <? "order_items"."item_id" [delete: restrict]
+
+Ref "fk_order_items_kitchen_stations_kitchen_station_id":"kitchen_stations"."id" ?<? "order_items"."kitchen_station_id" [delete: set null]
+
+Ref "fk_order_items_order_items_original_order_item_id":"order_items"."id" ?<? "order_items"."original_order_item_id" [delete: restrict]
+
+Ref "fk_order_items_orders_order_id":"orders"."id" <? "order_items"."order_id" [delete: cascade]
+
+Ref "fk_order_items_staff_accounts_cancelled_by_staff_id":"staff_accounts"."id" ?<? "order_items"."cancelled_by_staff_id" [delete: restrict]
+
+Ref "fk_order_items_tickets_ticket_id":"tickets"."id" <? "order_items"."ticket_id" [delete: restrict]
+
+Ref "fk_order_items_uoms_uom_id":"uoms"."id" <? "order_items"."uom_id" [delete: restrict]
+
+Ref "fk_orders_staff_accounts_created_by_staff_id":"staff_accounts"."id" ?<? "orders"."created_by_staff_id" [delete: restrict]
+
+Ref "fk_orders_tickets_ticket_id":"tickets"."id" <? "orders"."ticket_id" [delete: cascade]
+
+Ref "fk_pages_modules_module_id":"modules"."id" <? "pages"."module_id" [delete: cascade]
+
+Ref "fk_payment_transactions_ticket_payment_details_matched_payment":"ticket_payment_details"."id" ?<? "payment_transactions"."matched_payment_detail_id" [delete: set null]
+
+Ref "fk_payments_cash_drawer_sessions_cash_drawer_session_id":"cash_drawer_sessions"."id" <? "payments"."cash_drawer_session_id" [delete: restrict]
+
+Ref "fk_payments_documents_document_id":"documents"."id" <? "payments"."document_id" [delete: cascade]
+
+Ref "fk_permissions_permission_groups_permission_group_id":"permission_groups"."id" <? "permissions"."permission_group_id" [delete: restrict]
+
+Ref "fk_price_entries_items_item_id":"items"."id" <? "price_entries"."item_id" [delete: cascade]
+
+Ref "fk_price_entries_price_variants_price_variant_id":"price_variants"."id" <? "price_entries"."price_variant_id" [delete: cascade]
+
+Ref "fk_price_variant_areas_areas_area_id":"areas"."id" <? "price_variant_areas"."area_id" [delete: cascade]
+
+Ref "fk_price_variant_areas_price_variants_price_variant_id":"price_variants"."id" <? "price_variant_areas"."price_variant_id" [delete: cascade]
+
+Ref "fk_price_variants_price_tables_price_table_id":"price_tables"."id" <? "price_variants"."price_table_id" [delete: cascade]
+
+Ref "fk_print_configs_counters_counter_id":"counters"."id" ?<? "print_configs"."counter_id" [delete: restrict]
+
+Ref "fk_print_configs_kitchen_stations_kitchen_station_id":"kitchen_stations"."id" ?<? "print_configs"."kitchen_station_id" [delete: restrict]
+
+Ref "fk_print_jobs_counters_counter_id":"counters"."id" ?<? "print_jobs"."counter_id" [delete: restrict]
+
+Ref "fk_print_jobs_kitchen_stations_kitchen_station_id":"kitchen_stations"."id" ?<? "print_jobs"."kitchen_station_id" [delete: restrict]
+
+Ref "fk_printers_counters_counter_id":"counters"."id" ?<? "printers"."counter_id" [delete: restrict]
+
+Ref "fk_printers_kitchen_stations_kitchen_station_id":"kitchen_stations"."id" ?<? "printers"."kitchen_station_id" [delete: restrict]
+
+Ref "fk_receives_cash_drawer_sessions_cash_drawer_session_id":"cash_drawer_sessions"."id" <? "receives"."cash_drawer_session_id" [delete: restrict]
+
+Ref "fk_receives_documents_document_id":"documents"."id" <? "receives"."document_id" [delete: cascade]
+
+Ref "fk_reservation_tables_reservations_reservation_id":"reservations"."id" <? "reservation_tables"."reservation_id" [delete: cascade]
+
+Ref "fk_reservation_tables_tables_table_id":"tables"."id" <? "reservation_tables"."table_id" [delete: restrict]
+
+Ref "fk_reservations_cancellation_reasons_cancellation_reason_id":"cancellation_reasons"."id" ?<? "reservations"."cancellation_reason_id" [delete: restrict]
+
+Ref "fk_reservations_counters_counter_id":"counters"."id" <? "reservations"."counter_id" [delete: restrict]
+
+Ref "fk_reservations_staff_accounts_created_by_staff_id":"staff_accounts"."id" <? "reservations"."created_by_staff_id" [delete: restrict]
+
+Ref "fk_schedule_assignments_roles_role_id":"roles"."id" <? "schedule_assignments"."role_id" [delete: restrict]
+
+Ref "fk_schedule_assignments_schedules_schedule_id":"schedules"."id" <? "schedule_assignments"."schedule_id" [delete: cascade]
+
+Ref "fk_schedule_assignments_shifts_shift_id":"shifts"."id" <? "schedule_assignments"."shift_id" [delete: restrict]
+
+Ref "fk_schedule_assignments_staff_accounts_staff_account_id":"staff_accounts"."id" ?<? "schedule_assignments"."staff_account_id" [delete: restrict]
+
+Ref "fk_schedule_template_lines_roles_role_id":"roles"."id" <? "schedule_template_lines"."role_id" [delete: restrict]
+
+Ref "fk_schedule_template_lines_schedule_templates_schedule_templat":"schedule_templates"."id" <? "schedule_template_lines"."schedule_template_id" [delete: cascade]
+
+Ref "fk_schedule_template_lines_shifts_shift_id":"shifts"."id" <? "schedule_template_lines"."shift_id" [delete: restrict]
+
+Ref "fk_set_menu_details_choice_categories_choice_category_id":"choice_categories"."id" ?<? "set_menu_details"."choice_category_id" [delete: restrict]
+
+Ref "fk_set_menu_details_items_component_item_id":"items"."id" ?<? "set_menu_details"."component_item_id" [delete: restrict]
+
+Ref "fk_set_menu_details_set_menus_set_menu_item_id":"set_menus"."item_id" <? "set_menu_details"."set_menu_item_id" [delete: cascade]
+
+Ref "fk_set_menus_items_item_id":"items"."id" <? "set_menus"."item_id" [delete: cascade]
+
+Ref "fk_shift_swap_requests_schedule_assignments_requester_assignme":"schedule_assignments"."id" <? "shift_swap_requests"."requester_assignment_id" [delete: restrict]
+
+Ref "fk_shift_swap_requests_schedule_assignments_target_assignment_":"schedule_assignments"."id" <? "shift_swap_requests"."target_assignment_id" [delete: restrict]
+
+Ref "fk_shift_swap_requests_staff_accounts_requester_staff_account_":"staff_accounts"."id" <? "shift_swap_requests"."requester_staff_account_id" [delete: restrict]
+
+Ref "fk_shift_swap_requests_staff_accounts_target_staff_account_id":"staff_accounts"."id" <? "shift_swap_requests"."target_staff_account_id" [delete: restrict]
+
+Ref "fk_staff_account_page_accesses_pages_page_id":"pages"."id" <? "staff_account_page_accesses"."page_id" [delete: cascade]
+
+Ref "fk_staff_account_page_accesses_staff_accounts_staff_account_id":"staff_accounts"."id" <? "staff_account_page_accesses"."staff_account_id" [delete: cascade]
+
+Ref "fk_staff_account_permissions_permissions_permission_id":"permissions"."id" <? "staff_account_permissions"."permission_id" [delete: cascade]
+
+Ref "fk_staff_account_permissions_staff_accounts_staff_account_id":"staff_accounts"."id" <? "staff_account_permissions"."staff_account_id" [delete: cascade]
+
+Ref "fk_staff_accounts_roles_role_id":"roles"."id" <? "staff_accounts"."role_id" [delete: restrict]
+
+Ref "fk_staff_notifications_areas_area_id":"areas"."id" ?<? "staff_notifications"."area_id" [delete: set null]
+
+Ref "fk_staff_notifications_counters_counter_id":"counters"."id" <? "staff_notifications"."counter_id" [delete: cascade]
+
+Ref "fk_stock_movements_items_item_id":"items"."id" <? "stock_movements"."item_id" [delete: restrict]
+
+Ref "fk_stock_movements_staff_accounts_created_by_staff_id":"staff_accounts"."id" <? "stock_movements"."created_by_staff_id" [delete: restrict]
+
+Ref "fk_table_locks_tables_table_id":"tables"."id" <? "table_locks"."table_id" [delete: cascade]
+
+Ref "fk_tables_areas_area_id":"areas"."id" <? "tables"."area_id" [delete: restrict]
+
+Ref "fk_ticket_invoice_lines_ticket_invoices_ticket_invoice_id":"ticket_invoices"."id" <? "ticket_invoice_lines"."ticket_invoice_id" [delete: cascade]
+
+Ref "fk_ticket_invoices_tickets_ticket_id":"tickets"."id" <? "ticket_invoices"."ticket_id" [delete: restrict]
+
+Ref "fk_ticket_item_sums_items_item_id":"items"."id" <? "ticket_item_sums"."item_id" [delete: restrict]
+
+Ref "fk_ticket_item_sums_tickets_ticket_id":"tickets"."id" <? "ticket_item_sums"."ticket_id" [delete: cascade]
+
+Ref "fk_ticket_item_sums_uoms_uom_id":"uoms"."id" <? "ticket_item_sums"."uom_id" [delete: restrict]
+
+Ref "fk_ticket_payment_details_payment_methods_payment_method_id":"payment_methods"."id" <? "ticket_payment_details"."payment_method_id" [delete: restrict]
+
+Ref "fk_ticket_payment_details_pos_terminals_pos_terminal_id":"pos_terminals"."id" ?<? "ticket_payment_details"."pos_terminal_id" [delete: set null]
+
+Ref "fk_ticket_payment_details_staff_accounts_processed_by_staff_id":"staff_accounts"."id" <? "ticket_payment_details"."processed_by_staff_id" [delete: restrict]
+
+Ref "fk_ticket_payment_details_ticket_payment_details_parent_paymen":"ticket_payment_details"."id" ?<? "ticket_payment_details"."parent_payment_detail_id" [delete: restrict]
+
+Ref "fk_ticket_payment_details_tickets_ticket_id":"tickets"."id" <? "ticket_payment_details"."ticket_id" [delete: cascade]
+
+Ref "fk_tickets_areas_area_id":"areas"."id" <? "tickets"."area_id" [delete: restrict]
+
+Ref "fk_tickets_cancellation_reasons_cancellation_reason_id":"cancellation_reasons"."id" ?<? "tickets"."cancellation_reason_id" [delete: restrict]
+
+Ref "fk_tickets_cash_drawer_sessions_cash_drawer_session_id":"cash_drawer_sessions"."id" <? "tickets"."cash_drawer_session_id" [delete: restrict]
+
+Ref "fk_tickets_counters_counter_id":"counters"."id" <? "tickets"."counter_id" [delete: restrict]
+
+Ref "fk_tickets_discount_policies_discount_policy_id":"discount_policies"."id" ?<? "tickets"."discount_policy_id" [delete: restrict]
+
+Ref "fk_tickets_reservations_reservation_id":"reservations"."id" ?<? "tickets"."reservation_id" [delete: restrict]
+
+Ref "fk_tickets_shifts_shift_id":"shifts"."id" <? "tickets"."shift_id" [delete: restrict]
+
+Ref "fk_tickets_staff_accounts_manager_staff_id":"staff_accounts"."id" ?<? "tickets"."manager_staff_id" [delete: restrict]
+
+Ref "fk_tickets_staff_accounts_waiter_staff_id":"staff_accounts"."id" ?<? "tickets"."waiter_staff_id" [delete: restrict]
+
+Ref "fk_tickets_tables_table_id":"tables"."id" <? "tickets"."table_id" [delete: restrict]

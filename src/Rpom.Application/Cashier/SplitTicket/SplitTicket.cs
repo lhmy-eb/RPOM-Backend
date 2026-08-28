@@ -206,13 +206,46 @@ public static class SplitTicket
 
             if (items.Count != requestedIds.Count)
                 return Result.Failure<Response>(TicketErrors.SplitItemInvalid);
+
+            // Hoàn trả không sửa dòng gốc — nó là dòng riêng, số lượng âm, trỏ về gốc qua
+            // OriginalOrderItemId. Số lượng tách được là số RÒNG (gốc trừ đã trả); tính theo số
+            // thô sẽ cho tách cả phần khách đã trả lại.
+            List<OrderItem> refundLines = await db.OrderItems
+                .Where(o => o.TicketId == source.Id
+                            && o.OriginalOrderItemId != null
+                            && requestedIds.Contains(o.OriginalOrderItemId.Value)
+                            && o.Status != OrderItemStatus.Cancelled)
+                .ToListAsync(ct);
+            Dictionary<long, decimal> refundedByItemId = refundLines
+                .GroupBy(o => o.OriginalOrderItemId!.Value)
+                .ToDictionary(g => g.Key, g => -g.Sum(o => o.Quantity));
+            var netById = new Dictionary<long, decimal>();
+
+            // Hoàn trả còn ở dạng CartItem DRAFT (chưa gửi bếp) cũng trỏ về dòng gốc. Tách lúc này
+            // sẽ đẩy dòng gốc sang phiếu mới và bỏ lại draft mồ côi ở phiếu nguồn — gửi draft đó
+            // sau sẽ sinh dòng âm cho món không còn nằm ở đấy.
+            bool hasPendingRefund = await db.CartItems
+                .Join(db.Orders, ci => ci.OrderId, o => o.Id, (ci, o) => new { ci, o })
+                .AnyAsync(x => x.o.TicketId == source.Id
+                               && x.o.Status == OrderStatus.Draft
+                               && x.ci.OriginalOrderItemId != null
+                               && requestedIds.Contains(x.ci.OriginalOrderItemId.Value), ct);
+            if (hasPendingRefund)
+                return Result.Failure<Response>(TicketErrors.SplitItemHasPendingRefund);
+
             foreach (var oi in items)
             {
                 if (oi.TicketId != source.Id
                     || oi.Status == OrderItemStatus.Cancelled
-                    || oi.Quantity <= 0)
+                    || oi.Quantity <= 0
+                    || oi.OriginalOrderItemId is not null)
                     return Result.Failure<Response>(TicketErrors.SplitItemInvalid);
-                if (moveById[oi.Id] > oi.Quantity)
+
+                decimal net = oi.Quantity - refundedByItemId.GetValueOrDefault(oi.Id);
+                netById[oi.Id] = net;
+                if (net <= 0)
+                    return Result.Failure<Response>(TicketErrors.SplitItemFullyRefunded);
+                if (moveById[oi.Id] > net)
                     return Result.Failure<Response>(TicketErrors.SplitQuantityExceeds);
             }
 
@@ -391,7 +424,12 @@ public static class SplitTicket
             }
 
             // The order source is affected (check for emptiness after splitting).
-            var affectedSourceOrderIds = items.Select(i => i.OrderId).Distinct().ToList();
+            // Đợt của dòng hoàn trả có thể khác đợt của dòng gốc; nếu dòng hoàn trả chuyển đi
+            // thì đợt cũ cũng có thể rỗng, nên phải xét luôn.
+            var affectedSourceOrderIds = items.Select(i => i.OrderId)
+                .Concat(refundLines.Select(r => r.OrderId))
+                .Distinct()
+                .ToList();
 
             // Create a separate order on the destination ticket to contain the item being transferred
             short maxDestOrderNo = await db.Orders
@@ -417,12 +455,21 @@ public static class SplitTicket
                 decimal m = moveById[oi.Id];
                 movedStatuses.Add(oi.Status);
 
-                if (m >= oi.Quantity)
+                if (m >= netById[oi.Id])
                 {
-                    // Chuyển toàn bộ dòng: re-parent sang đợt nhận của đích.
+                    // Chuyển hết phần còn lại: re-parent cả dòng gốc VÀ các dòng hoàn trả của nó,
+                    // để dòng âm không bị bỏ lại mồ côi ở phiếu nguồn và OriginalOrderItemId
+                    // không trỏ chéo hai hoá đơn.
                     oi.Order = splitOrder;
                     oi.Ticket = dest;
                     oi.UpdatedAt = now;
+
+                    foreach (OrderItem refund in refundLines.Where(r => r.OriginalOrderItemId == oi.Id))
+                    {
+                        refund.Order = splitOrder;
+                        refund.Ticket = dest;
+                        refund.UpdatedAt = now;
+                    }
                 }
                 else
                 {

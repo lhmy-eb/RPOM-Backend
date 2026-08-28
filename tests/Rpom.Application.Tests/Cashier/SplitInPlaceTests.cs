@@ -501,6 +501,95 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
         hold ?? TicketTableTestDoubles.AllowHold());
 
     /// <summary>Runs the real split handler so later tests exercise a genuine split ticket.</summary>
+    [Fact]
+    public async Task FullyRefundedItem_CannotBeSplit()
+    {
+        await SeedRefundLineAsync(quantity: -2m);   // seed line has quantity 2 → net 0
+
+        var result = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 1)]),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.SplitItemFullyRefunded");
+    }
+
+    [Fact]
+    public async Task PartlyRefundedItem_CapsAtNetQuantity()
+    {
+        await SeedRefundLineAsync(quantity: -1m);   // 2 ordered, 1 returned → net 1
+
+        var result = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 2)]),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.SplitQuantityExceeds");
+    }
+
+    [Fact]
+    public async Task TakingTheWholeRemainder_CarriesTheRefundLineAcross()
+    {
+        long refundId = await SeedRefundLineAsync(quantity: -1m);   // net 1
+
+        var result = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 1)]),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        long splitId = result.Value.DestinationTicketId;
+
+        // Both the ordered line and its refund move, so the source keeps no orphaned negative
+        // line and the refund quota stays attached to the items it belongs to.
+        (await _context.OrderItems.AsNoTracking()
+            .Where(o => o.Id == _orderItemId).Select(o => o.TicketId).SingleAsync())
+            .Should().Be(splitId);
+        (await _context.OrderItems.AsNoTracking()
+            .Where(o => o.Id == refundId).Select(o => o.TicketId).SingleAsync())
+            .Should().Be(splitId);
+        (await _context.OrderItems.AsNoTracking()
+            .AnyAsync(o => o.TicketId == _ownerTicketId)).Should().BeFalse();
+    }
+
+    /// <summary>Adds a returned line against the seeded order item. Quantity must be negative.</summary>
+    private async Task<long> SeedRefundLineAsync(decimal quantity)
+    {
+        OrderItem original = await _context.OrderItems.AsNoTracking()
+            .SingleAsync(o => o.Id == _orderItemId);
+        var refund = new OrderItem
+        {
+            OrderId = original.OrderId,
+            TicketId = original.TicketId,
+            ItemId = original.ItemId,
+            ItemCode = original.ItemCode,
+            ItemName = original.ItemName,
+            UomId = original.UomId,
+            UomCode = original.UomCode,
+            UomName = original.UomName,
+            OriginalOrderItemId = original.Id,
+            Quantity = quantity,
+            UnitPrice = original.UnitPrice,
+            LineSubtotal = quantity * original.UnitPrice,
+            LineTotal = quantity * original.UnitPrice,
+            VatPercent = original.VatPercent,
+            Status = OrderItemStatus.Done,
+            SentAt = _now,
+            DoneAt = _now,
+            CreatedAt = _now,
+            UpdatedAt = _now,
+        };
+        _context.OrderItems.Add(refund);
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+        return refund.Id;
+    }
+
     private async Task<long> SplitInPlaceAsync(decimal quantity = 1m, short movedGuests = 1)
     {
         var result = await SplitHandler().Handle(
