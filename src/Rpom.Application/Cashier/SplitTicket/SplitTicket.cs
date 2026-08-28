@@ -211,7 +211,8 @@ public static class SplitTicket
             // OriginalOrderItemId. Số lượng tách được là số RÒNG (gốc trừ đã trả); tính theo số
             // thô sẽ cho tách cả phần khách đã trả lại.
             List<OrderItem> refundLines = await db.OrderItems
-                .Where(o => o.OriginalOrderItemId != null
+                .Where(o => o.TicketId == source.Id
+                            && o.OriginalOrderItemId != null
                             && requestedIds.Contains(o.OriginalOrderItemId.Value)
                             && o.Status != OrderItemStatus.Cancelled)
                 .ToListAsync(ct);
@@ -219,6 +220,18 @@ public static class SplitTicket
                 .GroupBy(o => o.OriginalOrderItemId!.Value)
                 .ToDictionary(g => g.Key, g => -g.Sum(o => o.Quantity));
             var netById = new Dictionary<long, decimal>();
+
+            // Hoàn trả còn ở dạng CartItem DRAFT (chưa gửi bếp) cũng trỏ về dòng gốc. Tách lúc này
+            // sẽ đẩy dòng gốc sang phiếu mới và bỏ lại draft mồ côi ở phiếu nguồn — gửi draft đó
+            // sau sẽ sinh dòng âm cho món không còn nằm ở đấy.
+            bool hasPendingRefund = await db.CartItems
+                .Join(db.Orders, ci => ci.OrderId, o => o.Id, (ci, o) => new { ci, o })
+                .AnyAsync(x => x.o.TicketId == source.Id
+                               && x.o.Status == OrderStatus.Draft
+                               && x.ci.OriginalOrderItemId != null
+                               && requestedIds.Contains(x.ci.OriginalOrderItemId.Value), ct);
+            if (hasPendingRefund)
+                return Result.Failure<Response>(TicketErrors.SplitItemHasPendingRefund);
 
             foreach (var oi in items)
             {
@@ -411,7 +424,12 @@ public static class SplitTicket
             }
 
             // The order source is affected (check for emptiness after splitting).
-            var affectedSourceOrderIds = items.Select(i => i.OrderId).Distinct().ToList();
+            // Đợt của dòng hoàn trả có thể khác đợt của dòng gốc; nếu dòng hoàn trả chuyển đi
+            // thì đợt cũ cũng có thể rỗng, nên phải xét luôn.
+            var affectedSourceOrderIds = items.Select(i => i.OrderId)
+                .Concat(refundLines.Select(r => r.OrderId))
+                .Distinct()
+                .ToList();
 
             // Create a separate order on the destination ticket to contain the item being transferred
             short maxDestOrderNo = await db.Orders
