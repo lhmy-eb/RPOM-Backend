@@ -129,6 +129,10 @@ public static class TicketErrors
         "Ticket.SplitItemsNotAllDone",
         "Chỉ được tách hoá đơn khi tất cả món đã hoàn thành (DONE).");
 
+    public static readonly Error SplitItemFullyRefunded = Error.Conflict(
+        "Ticket.SplitItemFullyRefunded",
+        "Món đã được trả hết — không còn số lượng nào để tách.");
+
     public static readonly Error SplitTicketReadOnly = Error.Conflict(
         "Ticket.SplitTicketReadOnly",
         "Phiếu tách không nhận thêm món hay dòng hoàn trả — chỉ thanh toán.");
