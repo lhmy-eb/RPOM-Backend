@@ -43,4 +43,8 @@ public static class TicketTableErrors
     public static readonly Error AssignmentNotFound = Error.NotFound(
         "TicketTable.AssignmentNotFound",
         "Bàn không thuộc phiếu này.");
+
+    public static readonly Error SplitTicketCannotOwnTables = Error.Conflict(
+        "TicketTable.SplitTicketCannotOwnTables",
+        "Phiếu tách không sở hữu bàn nên không quản lý bàn được.");
 }

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Domain.Common;
 using Rpom.Domain.Configuration;
+using Rpom.Domain.Sales;
 
 namespace Rpom.Application.Configuration;
 
@@ -31,8 +32,12 @@ public sealed class TicketTableModeTransitionGuard(IDbContext dbContext)
 
         bool hasConflict = targetAllowsMultiple
             ? await dbContext.TicketTableAssignments
-                .GroupBy(x => x.TicketId)
-                .AnyAsync(group => group.Count() > 1, ct)
+                  .GroupBy(x => x.TicketId)
+                  .AnyAsync(group => group.Count() > 1, ct)
+              // Phiếu tách chỉ tồn tại ở RESTAURANT và không có assignment nên vô hình với phép
+              // group ở trên — phải hỏi riêng, nếu không sẽ đổi được mode lúc còn phiếu chưa trả tiền.
+              || await dbContext.Tickets
+                  .AnyAsync(t => t.Status == TicketStatus.Open && t.SplitFromTicketId != null, ct)
             : await dbContext.TicketTableAssignments
                 .GroupBy(x => x.TableId)
                 .AnyAsync(group => group.Count() > 1, ct);

@@ -137,6 +137,10 @@ public static class SplitTicket
                     .Select(x => x.TableId)
                     .ToListAsync(ct)
                 : [sourceDiscovery.TableId];
+            // Phiếu tách không có TicketTableAssignment nào (bàn của nó chỉ đến từ Ticket.TableId).
+            // Không fallback ở đây thì tập "expected" rỗng còn TicketTableOwnershipLockSet lại tự
+            // fallback ra bàn hiện tại cho "current" → luôn lệch, luôn báo TableOwnershipChanged.
+            if (sourceTableIds.Count == 0) sourceTableIds.Add(sourceDiscovery.TableId);
             int[] affectedTableIds = sourceTableIds
                 .Append(destinationPhysicalTableId)
                 .Distinct()
@@ -236,9 +240,10 @@ public static class SplitTicket
                     .ToListAsync(ct);
                 TicketTableAssignment? sourceTarget = targetAssignments
                     .FirstOrDefault(x => x.TicketId == source.Id);
-                if (sourceTarget?.IsPrimary == true)
-                    return Result.Failure<Response>(TicketErrors.SplitRestaurantTargetInvalid);
-                if (sourceTarget is null && targetAssignments.Count > 0)
+                // Bàn đích là bàn chính của chính phiếu nguồn → tách tại chỗ: phiếu mới ở lại
+                // đúng bàn này và KHÔNG nhận quyền sở hữu bàn.
+                bool splitInPlace = sourceTarget?.IsPrimary == true;
+                if (!splitInPlace && sourceTarget is null && targetAssignments.Count > 0)
                     return Result.Failure<Response>(TicketTableErrors.TargetOccupied);
 
                 if (sourceTarget is null)
@@ -267,6 +272,7 @@ public static class SplitTicket
                     ShiftId = drawer.ShiftId,
                     GuestCount = movedGuests,
                     WaiterStaffId = staffId,
+                    SplitFromTicketId = splitInPlace ? source.Id : null,
                     Status = TicketStatus.Open,
                     OpenedAt = now,
                     ServiceChargePercent = tableInfo.ServiceChargePercent,
@@ -281,15 +287,19 @@ public static class SplitTicket
                 dest.Code = $"TK-{now:yyyyMMdd}-{dest.Id}";
                 destCreated = true;
 
-                if (sourceTarget is not null)
-                    db.TicketTableAssignments.Remove(sourceTarget);
-                db.TicketTableAssignments.Add(new TicketTableAssignment
+                if (!splitInPlace)
                 {
-                    TicketId = dest.Id,
-                    TableId = tableInfo.Id,
-                    IsPrimary = true,
-                    AssignedAt = now
-                });
+                    // Bàn đích rời phiếu nguồn (nếu đang là bàn phụ) và về tay phiếu mới.
+                    if (sourceTarget is not null)
+                        db.TicketTableAssignments.Remove(sourceTarget);
+                    db.TicketTableAssignments.Add(new TicketTableAssignment
+                    {
+                        TicketId = dest.Id,
+                        TableId = tableInfo.Id,
+                        IsPrimary = true,
+                        AssignedAt = now
+                    });
+                }
 
                 Table destTableRow = await db.Tables.FirstAsync(t => t.Id == tableInfo.Id, ct);
                 destTableRow.Status = TableStatus.Occupied;

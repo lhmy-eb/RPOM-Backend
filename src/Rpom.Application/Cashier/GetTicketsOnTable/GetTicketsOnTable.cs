@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Cashier;
 using Rpom.Domain.Common;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Sales;
@@ -42,7 +43,8 @@ public static class GetTicketsOnTable
         bool HasUnsentItems,
         bool HasPendingPayment,
         bool HasGuestQrToken,
-        string Status);
+        string Status,
+        long? SplitFromTicketId);
 
     internal sealed class Handler(IDbContext db, IDateTimeProvider clock)
         : IQueryHandler<Query, Response>
@@ -63,15 +65,15 @@ public static class GetTicketsOnTable
             // 1. Load open tickets on this table as a lightweight intermediate list (scalar
             //    columns + waiter name). Deeply-nested correlated subqueries are avoided here;
             //    the per-ticket counts/flags are computed via separate aggregate queries below.
-            var tickets = await db.TicketTableAssignments
+            var owned = await db.TicketTableAssignments
                 .Where(row => row.TableId == table.Id && row.Ticket.Status == TicketStatus.Open)
-                .OrderByDescending(row => row.Ticket.OpenedAt)
                 .Select(row => new
                 {
                     Id = row.Ticket.Id,
                     Code = row.Ticket.Code,
                     PrimaryTableId = row.Ticket.TableId,
-                    row.IsPrimary,
+                    Role = row.IsPrimary ? "PRIMARY" : "SECONDARY",
+                    row.Ticket.SplitFromTicketId,
                     row.Ticket.GuestCount,
                     row.Ticket.WaiterStaffId,
                     WaiterName = row.Ticket.WaiterStaff != null ? row.Ticket.WaiterStaff.FullName : null,
@@ -86,6 +88,36 @@ public static class GetTicketsOnTable
                     row.Ticket.Status
                 })
                 .ToListAsync(ct);
+
+            // Phiếu tách không có dòng assignment nhưng khách vẫn ngồi ở bàn — không union thì
+            // picker sẽ thiếu phiếu tách, thu ngân không thể chọn để thanh toán.
+            var splits = await SplitTicketRules
+                .ResidentSplitTickets(db, new[] { table.Id })
+                .Select(ticket => new
+                {
+                    Id = ticket.Id,
+                    Code = ticket.Code,
+                    PrimaryTableId = ticket.TableId,
+                    Role = "SPLIT",
+                    ticket.SplitFromTicketId,
+                    ticket.GuestCount,
+                    ticket.WaiterStaffId,
+                    WaiterName = ticket.WaiterStaff != null ? ticket.WaiterStaff.FullName : null,
+                    ticket.OpenedAt,
+                    ticket.Subtotal,
+                    ticket.DiscountAmount,
+                    ticket.ServiceChargeAmount,
+                    ticket.VatAmount,
+                    ticket.TotalAmount,
+                    ticket.PaidAmount,
+                    HasGuestQrToken = ticket.GuestQrToken != null,
+                    ticket.Status
+                })
+                .ToListAsync(ct);
+
+            var tickets = owned.Concat(splits)
+                .OrderByDescending(t => t.OpenedAt)
+                .ToList();
             var ticketIds = tickets.Select(t => t.Id).ToList();
 
             if (ticketIds.Count == 0)
@@ -134,7 +166,7 @@ public static class GetTicketsOnTable
                     t.Id,
                     t.Code,
                     t.PrimaryTableId,
-                    t.IsPrimary ? "PRIMARY" : "SECONDARY",
+                    t.Role,
                     t.GuestCount,
                     t.WaiterStaffId,
                     t.WaiterName,
@@ -153,7 +185,8 @@ public static class GetTicketsOnTable
                     cartCount > 0,
                     pendingPaymentSet.Contains(t.Id),
                     t.HasGuestQrToken,
-                    t.Status);
+                    t.Status,
+                    t.SplitFromTicketId);
             }).ToList();
 
             return Result.Success(new Response(

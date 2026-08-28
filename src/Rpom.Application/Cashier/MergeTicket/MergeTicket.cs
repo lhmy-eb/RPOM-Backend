@@ -123,6 +123,20 @@ public static class MergeTicket
             if (source.AreaId != dest.AreaId)
                 return Result.Failure<Response>(TicketErrors.MergeDifferentArea);
 
+            // Phiếu tách chỉ hoàn tác được về đúng phiếu đã sinh ra nó. Gộp sang phiếu khác sẽ dời
+            // tiền của nhóm khách sang bàn khác và bỏ rơi bàn gốc (nguồn không có assignment nên
+            // synchronizer nhận tập rỗng và không tính lại trạng thái bàn).
+            if (source.SplitFromTicketId is not null
+                && (dest.Id != source.SplitFromTicketId.Value || dest.Status != TicketStatus.Open))
+            {
+                return Result.Failure<Response>(TicketErrors.SplitTicketMergeMustTargetParent);
+            }
+
+            if (dest.SplitFromTicketId is not null)
+            {
+                return Result.Failure<Response>(TicketErrors.SplitTicketCannotBeMergeDestination);
+            }
+
             // Cash Drawer Session is OPEN (same area ==> same counter)
             bool drawerOpen = await db.CashDrawerSessions
                 .AnyAsync(d => d.CounterId == dest.CounterId && d.Status == CashDrawerStatus.Open, ct);
@@ -354,11 +368,17 @@ public static class MergeTicket
             }
 
             // Nhả khoá thao tác của bàn nguồn (ticket nguồn đã CANCELLED, không thao tác tiếp).
-            // Giữ lại khoá bàn đích vì cashier còn làm việc trên hoá đơn đích.
-            TableLock? sourceLock = await db.TableLocks
-                .FirstOrDefaultAsync(l => l.TableId == source.TableId && l.StaffAccountId == staffId, ct);
-            if (sourceLock is not null)
-                db.TableLocks.Remove(sourceLock);
+            // Giữ lại khoá bàn đích vì cashier còn làm việc trên hoá đơn đích. Khi nguồn và đích
+            // dùng chung một bàn (gộp phiếu cùng bàn, hoặc hoàn tác tách tại chỗ) thì nhả khoá sẽ
+            // cướp mất khoá mà cashier còn đang cần cho phiếu đích.
+            if (source.TableId != dest.TableId)
+            {
+                TableLock? sourceLock = await db.TableLocks
+                    .FirstOrDefaultAsync(
+                        l => l.TableId == source.TableId && l.StaffAccountId == staffId, ct);
+                if (sourceLock is not null)
+                    db.TableLocks.Remove(sourceLock);
+            }
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(s => s.Id == staffId, ct);
             db.AuditLogs.Add(new AuditLog
@@ -385,7 +405,13 @@ public static class MergeTicket
             try
             {
                 await db.SaveChangesAsync(ct);
-                await TicketTableStatusSynchronizer.RefreshAsync(db, sourceAssignmentTableIds, now, ct);
+                // Hợp thêm bàn của nguồn: no-op với phiếu có sở hữu bàn (bàn chính đã nằm trong
+                // danh sách), và là đường duy nhất để bàn của một phiếu tách được tính lại.
+                await TicketTableStatusSynchronizer.RefreshAsync(
+                    db,
+                    sourceAssignmentTableIds.Append(source.TableId).Distinct(),
+                    now,
+                    ct);
             }
             catch (DbUpdateConcurrencyException)
             {

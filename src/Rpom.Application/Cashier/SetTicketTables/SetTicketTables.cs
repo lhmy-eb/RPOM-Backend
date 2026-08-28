@@ -89,7 +89,8 @@ public static class SetTicketTables
                     ticket.TableId,
                     ticket.AreaId,
                     ticket.CounterId,
-                    ticket.Status
+                    ticket.Status,
+                    ticket.SplitFromTicketId
                 })
                 .FirstOrDefaultAsync(ct);
             if (discoveredTicket is null)
@@ -103,6 +104,12 @@ public static class SetTicketTables
             if (await modeService.GetModeAsync(ct) != TicketTableMode.Restaurant)
             {
                 return Result.Failure<Response>(TicketTableErrors.RestaurantModeRequired);
+            }
+            // Phiếu tách không sở hữu bàn — chặn TRƯỚC fallback bên dưới, vì fallback đó quy
+            // phiếu không có assignment về [Ticket.TableId] và sẽ hiểu nhầm là nó sở hữu bàn.
+            if (discoveredTicket.SplitFromTicketId is not null)
+            {
+                return Result.Failure<Response>(TicketTableErrors.SplitTicketCannotOwnTables);
             }
 
             int[] discoveredTableIds = await db.TicketTableAssignments

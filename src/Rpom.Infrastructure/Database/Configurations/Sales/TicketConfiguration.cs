@@ -71,6 +71,16 @@ internal sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
             .HasForeignKey(x => x.TableId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        builder.HasOne<Ticket>()
+            .WithMany()
+            .HasForeignKey(x => x.SplitFromTicketId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => x.SplitFromTicketId)
+            .HasFilter("split_from_ticket_id IS NOT NULL")
+            .HasDatabaseName("ix_ticket_split_from");
+
         builder.HasOne(x => x.Area)
             .WithMany()
             .HasForeignKey(x => x.AreaId)

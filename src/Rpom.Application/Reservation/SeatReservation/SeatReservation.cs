@@ -7,6 +7,7 @@ using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
+using Rpom.Application.Cashier;
 using Rpom.Application.Configuration;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
@@ -173,7 +174,8 @@ public static class SeatReservation
 
             bool hasOwner = await db.TicketTableAssignments
                 .AsNoTracking()
-                .AnyAsync(x => tableIds.Contains(x.TableId), ct);
+                .AnyAsync(x => tableIds.Contains(x.TableId), ct)
+                || await SplitTicketRules.ResidentSplitTickets(db, tableIds).AnyAsync(ct);
             if (hasOwner)
             {
                 return Result.Failure<Response>(ReservationErrors.SeatTableOccupied);

@@ -4,6 +4,7 @@ using Rpom.Application.Abstraction.Configuration;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Tables;
+using Rpom.Application.Cashier;
 using Rpom.Application.Configuration;
 using Rpom.Application.Reservation;
 using Rpom.Domain.Common;
@@ -78,6 +79,19 @@ public static class GetFloorPlan
         IConfigValueService config,
         ITicketTableModeService modeService) : IQueryHandler<Query, Response>
     {
+        /// <summary>One ticket's presence on one table. Role is PRIMARY, SECONDARY or SPLIT.</summary>
+        private sealed record PresenceRow(
+            int TableId,
+            string Role,
+            int PrimaryTableId,
+            long TicketId,
+            string TicketCode,
+            short GuestCount,
+            DateTime OpenedAt,
+            decimal Subtotal,
+            decimal TotalAmount,
+            string? WaiterName);
+
         public async Task<Result<Response>> Handle(Query request, CancellationToken ct)
         {
             var counter = await db.Counters
@@ -114,26 +128,41 @@ public static class GetFloorPlan
 
             // Ownership rows are the source of truth. A Restaurant ticket therefore appears
             // on every physical card it owns while its monetary/guest totals stay deduplicated.
-            var ownerships = await db.TicketTableAssignments
+            List<PresenceRow> ownedRows = await db.TicketTableAssignments
                 .Where(row => tableIds.Contains(row.TableId)
                               && row.Ticket.Status == TicketStatus.Open)
-                .OrderByDescending(row => row.Ticket.OpenedAt)
-                .Select(row => new
-                {
+                .Select(row => new PresenceRow(
                     row.TableId,
-                    row.IsPrimary,
-                    PrimaryTableId = row.Ticket.TableId,
-                    TicketId = row.Ticket.Id,
-                    TicketCode = row.Ticket.Code,
+                    row.IsPrimary ? "PRIMARY" : "SECONDARY",
+                    row.Ticket.TableId,
+                    row.Ticket.Id,
+                    row.Ticket.Code,
                     row.Ticket.GuestCount,
                     row.Ticket.OpenedAt,
                     row.Ticket.Subtotal,
                     row.Ticket.TotalAmount,
-                    WaiterName = row.Ticket.WaiterStaff != null
-                        ? row.Ticket.WaiterStaff.FullName
-                        : null
-                })
+                    row.Ticket.WaiterStaff != null ? row.Ticket.WaiterStaff.FullName : null))
                 .ToListAsync(ct);
+
+            // Phiếu tách không có dòng assignment nhưng khách vẫn ngồi ở bàn — không union thì
+            // card bàn sẽ rỗng sau khi phiếu chủ đóng và không ai chạm tới được để thu tiền.
+            List<PresenceRow> splitRows = await SplitTicketRules
+                .ResidentSplitTickets(db, tableIds)
+                .Select(ticket => new PresenceRow(
+                    ticket.TableId,
+                    "SPLIT",
+                    ticket.TableId,
+                    ticket.Id,
+                    ticket.Code,
+                    ticket.GuestCount,
+                    ticket.OpenedAt,
+                    ticket.Subtotal,
+                    ticket.TotalAmount,
+                    ticket.WaiterStaff != null ? ticket.WaiterStaff.FullName : null))
+                .ToListAsync(ct);
+
+            List<PresenceRow> ownerships = [.. ownedRows, .. splitRows];
+            ownerships = ownerships.OrderByDescending(row => row.OpenedAt).ToList();
             var openTicketIds = ownerships.Select(t => t.TicketId).Distinct().ToList();
 
             // HasUnsentItems flag computed in-memory: set of ticket-ids that have a DRAFT
@@ -216,7 +245,7 @@ public static class GetFloorPlan
                             ts.Count > 0 ? "OCCUPIED" : "AVAILABLE",
                             ts.Select(x => x.TicketId).Distinct().Count(),
                             primaryTableId,
-                            latest is null ? null : latest.IsPrimary ? "PRIMARY" : "SECONDARY",
+                            latest?.Role,
                             latest is null
                                 ? null
                                 : new TicketBrief(
