@@ -27,6 +27,7 @@ using MergeT = Rpom.Application.Cashier.MergeTicket.MergeTicket;
 using OnTableT = Rpom.Application.Cashier.GetTicketsOnTable.GetTicketsOnTable;
 using OpenT = Rpom.Application.Cashier.OpenTicket.OpenTicket;
 using SeatT = Rpom.Application.Reservation.SeatReservation.SeatReservation;
+using GuestT = Rpom.Application.Cashier.UpdateTicketGuestCount.UpdateTicketGuestCount;
 using SplitT = Rpom.Application.Cashier.SplitTicket.SplitTicket;
 
 namespace Rpom.Application.Tests.Cashier;
@@ -501,6 +502,82 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
         hold ?? TicketTableTestDoubles.AllowHold());
 
     /// <summary>Runs the real split handler so later tests exercise a genuine split ticket.</summary>
+    [Fact]
+    public async Task GuestCountCanBeCorrected_UnblockingASplit()
+    {
+        // A ticket opened with one guest can never satisfy 1 <= moved < guests, so correcting the
+        // count is the only way out — and until now there was no way to correct it.
+        Ticket owner = await _context.Tickets.SingleAsync(t => t.Id == _ownerTicketId);
+        owner.GuestCount = 1;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var blocked = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 1)]),
+            CancellationToken.None);
+        blocked.IsFailure.Should().BeTrue();
+        blocked.Error.Code.Should().Be("Ticket.SplitMovedGuestCountInvalid");
+
+        var corrected = await GuestCountHandler().Handle(
+            new GuestT.Command(_ownerTicketId, 4), CancellationToken.None);
+        corrected.IsSuccess.Should().BeTrue();
+        corrected.Value.GuestCount.Should().Be(4);
+
+        var allowed = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 1)]),
+            CancellationToken.None);
+        allowed.IsSuccess.Should().BeTrue();
+        await AssertGuestsAsync(allowed.Value.DestinationTicketId, 3, 1);
+    }
+
+    [Fact]
+    public async Task GuestCountCannotBeChangedOnAClosedTicket()
+    {
+        Ticket owner = await _context.Tickets.SingleAsync(t => t.Id == _ownerTicketId);
+        owner.Status = TicketStatus.Closed;
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+
+        var result = await GuestCountHandler().Handle(
+            new GuestT.Command(_ownerTicketId, 6), CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("Ticket.NotOpen");
+    }
+
+    [Fact]
+    public async Task GuestCountCanBeCorrectedOnASplitTicket()
+    {
+        // A split ticket is frozen for item flow but stays open for settlement, and guest count is
+        // invoice information — like buyer details, which are also editable.
+        long splitId = await SplitInPlaceAsync(movedGuests: 2);
+
+        var result = await GuestCountHandler().Handle(
+            new GuestT.Command(splitId, 3), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == splitId).Select(t => t.GuestCount).SingleAsync())
+            .Should().Be(3);
+    }
+
+    private GuestT.Handler GuestCountHandler() => new(
+        _context, Clock(), CurrentStaff(), Substitute.For<IVersionService>());
+
+    private async Task AssertGuestsAsync(long destinationTicketId, short sourceGuests, short destGuests)
+    {
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == _ownerTicketId).Select(t => t.GuestCount).SingleAsync())
+            .Should().Be(sourceGuests);
+        (await _context.Tickets.AsNoTracking()
+            .Where(t => t.Id == destinationTicketId).Select(t => t.GuestCount).SingleAsync())
+            .Should().Be(destGuests);
+    }
+
     [Fact]
     public async Task FullyRefundedItem_CannotBeSplit()
     {
