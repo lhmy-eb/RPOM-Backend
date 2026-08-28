@@ -3661,6 +3661,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
+                    b.Property<bool>("IsVip")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_vip");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(50)

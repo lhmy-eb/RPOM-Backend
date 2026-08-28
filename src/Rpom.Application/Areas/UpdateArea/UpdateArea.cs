@@ -20,7 +20,8 @@ public static class UpdateArea
         string Name,
         string? Description,
         short DisplayOrder,
-        bool IsActive) : ICommand<Response>;
+        bool IsActive,
+        bool IsVip) : ICommand<Response>;
 
     public sealed record Response(
         int Id,
@@ -29,6 +30,7 @@ public static class UpdateArea
         string? Description,
         short DisplayOrder,
         bool IsActive,
+        bool IsVip,
         DateTime CreatedAt,
         DateTime UpdatedAt);
 
@@ -76,6 +78,7 @@ public static class UpdateArea
             entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
             entity.DisplayOrder = request.DisplayOrder;
             entity.IsActive = request.IsActive;
+            entity.IsVip = request.IsVip;
             entity.UpdatedAt = now;
 
             StaffAccount staff = await dbContext.StaffAccounts.FirstAsync(x => x.Id == staffId, ct);
@@ -95,7 +98,7 @@ public static class UpdateArea
 
             return Result.Success(new Response(
                 entity.Id, entity.CounterId, entity.Name, entity.Description,
-                entity.DisplayOrder, entity.IsActive, entity.CreatedAt, entity.UpdatedAt));
+                entity.DisplayOrder, entity.IsActive, entity.IsVip, entity.CreatedAt, entity.UpdatedAt));
         }
 
         private static string BuildSummary(Area before, Command after)
@@ -124,6 +127,11 @@ public static class UpdateArea
             if (before.IsActive != after.IsActive)
             {
                 diffs.Add($"isActive: {before.IsActive} → {after.IsActive}");
+            }
+
+            if (before.IsVip != after.IsVip)
+            {
+                diffs.Add($"isVip: {before.IsVip} → {after.IsVip}");
             }
 
             return diffs.Count == 0 ? "Area updated (no changes)" : string.Join("; ", diffs);

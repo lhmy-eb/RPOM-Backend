@@ -16,7 +16,7 @@ internal sealed class UpdateAreaEndpoint : IEndpoint
                 {
                     Result<UpdateArea.Response> result = await sender.Send(new UpdateArea.Command(
                         id, request.CounterId, request.Name, request.Description,
-                        request.DisplayOrder, request.IsActive), ct);
+                        request.DisplayOrder, request.IsActive, request.IsVip), ct);
                     return result.MatchOk();
                 })
             .RequireAuthorization(Permissions.MasterDataManage)
@@ -38,5 +38,6 @@ internal sealed class UpdateAreaEndpoint : IEndpoint
         string Name,
         string? Description,
         short DisplayOrder,
-        bool IsActive);
+        bool IsActive,
+        bool IsVip = false);
 }

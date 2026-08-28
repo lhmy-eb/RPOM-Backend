@@ -247,7 +247,7 @@ Update `subsystems.ts`:
 |---|---|
 | `RestaurantProfile` | `restaurant.name`, `restaurant.address`, `restaurant.tax_code`, `restaurant.phone`, `restaurant.vat_default_percent`, `restaurant.service_charge_default_percent` |
 | `Reservation` | `reservation.pre_buffer_minutes`, `reservation.grace_period_minutes`, `reservation.min_advance_minutes` |
-| `Kitchen` | `kitchen.late_threshold_minutes`, `kitchen.atc.enabled`, `kitchen.atc.k`, `kitchen.atc.top_n`, `kitchen.atc.estimator.min_samples`, `kitchen.atc.estimator.window_days`, `kitchen.atc.estimator.outlier_cap_minutes`, `kitchen.atc.estimator.refresh_minutes`, `kitchen.atc.near_due_minutes`, `kitchen.atc.quick_minutes` |
+| `Kitchen` | `kitchen.late_threshold_minutes`, `kitchen.atc.enabled`, `kitchen.atc.k`, `kitchen.atc.top_n`, `kitchen.atc.estimator.min_samples`, `kitchen.atc.estimator.window_days`, `kitchen.atc.estimator.outlier_cap_minutes`, `kitchen.atc.estimator.refresh_minutes`, `kitchen.atc.near_due_minutes`, `kitchen.atc.quick_minutes`, `kitchen.atc.vip_area_weight_bonus` |
 | `CustomerDisplay` | `customer_display.idle_media_url`, `payment.qr_ttl_seconds`, `customer_display.paid_splash_seconds`, `device.online_threshold_seconds` |
 | `Printing` | `printer.copies_default`, `print.auto_close_after_payment` |
 | `TableLock` | `table.lock_ttl_seconds` |

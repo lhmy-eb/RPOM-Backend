@@ -42,4 +42,10 @@ public static class ReservationErrors
 
     public static readonly Error TooSoon = Error.Conflict(
         "Reservation.TooSoon", "Giờ đặt quá gần hiện tại — chưa đủ thời gian đặt trước tối thiểu.");
+
+    public static readonly Error NotPending = Error.Conflict(
+        "Reservation.NotPending", "Chỉ có thể sửa đặt bàn khi còn ở giai đoạn PENDING (chưa vào cửa sổ giữ bàn).");
+
+    public static readonly Error ConcurrencyConflict = Error.Conflict(
+        "Reservation.ConcurrencyConflict", "Đặt bàn đã bị thay đổi bởi người khác, vui lòng tải lại.");
 }

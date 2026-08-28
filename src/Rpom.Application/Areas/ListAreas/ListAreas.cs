@@ -18,6 +18,7 @@ public static class ListAreas
         string? Description,
         short DisplayOrder,
         bool IsActive,
+        bool IsVip,
         DateTime CreatedAt,
         DateTime UpdatedAt);
 
@@ -47,7 +48,7 @@ public static class ListAreas
                 .OrderBy(x => x.DisplayOrder).ThenBy(x => x.Name)
                 .Select(x => new Response(
                     x.Id, x.CounterId, x.Name, x.Description, x.DisplayOrder,
-                    x.IsActive, x.CreatedAt, x.UpdatedAt))
+                    x.IsActive, x.IsVip, x.CreatedAt, x.UpdatedAt))
                 .ToListAsync(ct);
 
             return Result.Success<IReadOnlyList<Response>>(rows);

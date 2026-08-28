@@ -16,7 +16,7 @@ internal sealed class CreateAreaEndpoint : IEndpoint
                 {
                     Result<CreateArea.Response> result = await sender.Send(new CreateArea.Command(
                         request.CounterId, request.Name, request.Description,
-                        request.DisplayOrder, request.IsActive), ct);
+                        request.DisplayOrder, request.IsActive, request.IsVip), ct);
                     return result.MatchCreated(a => $"/api/areas/{a.Id}");
                 })
             .RequireAuthorization(Permissions.MasterDataManage)
@@ -37,5 +37,6 @@ internal sealed class CreateAreaEndpoint : IEndpoint
         string Name,
         string? Description,
         short DisplayOrder,
-        bool IsActive);
+        bool IsActive,
+        bool IsVip = false);
 }

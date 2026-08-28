@@ -13,7 +13,7 @@ using Rpom.Infrastructure.Database;
 namespace Rpom.Infrastructure.Database.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20260827155009_AddTicketSplitFromTicketId")]
+    [Migration("20260827235907_AddTicketSplitFromTicketId")]
     partial class AddTicketSplitFromTicketId
     {
         /// <inheritdoc />
@@ -3663,6 +3663,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
+
+                    b.Property<bool>("IsVip")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_vip");
 
                     b.Property<string>("Name")
                         .IsRequired()
