@@ -4,6 +4,25 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Kitchen menu reports modifier options as set-menu children (2026-08-29)
+
+`GetKitchenMenu.ComponentItemIds` now carries both kinds of `SetMenuDetail` child — COMPONENT dishes
+and the options of an attached CHOICE_CATEGORY (via `Modifier`, skipping deactivated categories and
+options). The station filter follows the same rule, so a combo tied to this station only through an
+option now appears on the lock board; that already matched the gate `ItemAreaLockSupport.ResolveAsync`
+applies when accepting a lock on a set menu.
+
+Without the option in that list the FE built no parent-set relation, so the lock board hid both the
+combo badge and the "Khóa luôn các combo chứa món này" checkbox, sent no `lockContainingSetMenus`, and
+`LockItemArea` stored `AppliesToSetMenu = false` — which `GetMenu` ignores, leaving the option
+selectable inside the combo on Cashier. For an item that exists only as a modifier it had no
+`PriceEntry` either, so the lock changed nothing anywhere at all.
+
+Backend-only; the FE needs no change because both kinds now flow through the path components already
+used. What the flag *means* still differs by kind and is unchanged: a component locks the whole combo,
+an option locks the combo only when it is the last unlocked one in its choice category.
+
+=======
 ## E-invoice `key_api` is a persisted GUID, not the ticket id (2026-08-29)
 
 `EInvoice.KeyApi` (`varchar(32)`, NOT NULL, unique — migration `AddEInvoiceKeyApi`) now holds a
