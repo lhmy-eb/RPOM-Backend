@@ -4,6 +4,19 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Kitchen menu separates set-menu components from options (2026-08-29)
+
+`GetKitchenMenu` returns `ComponentItemIds` and `ModifierItemIds` as two lists per set menu, so the
+lock board keeps a dish's role in each combo. It supersedes the single merged list added earlier the
+same day, which delivered the badge and the checkbox but threw away the distinction the warning text
+needs.
+
+The union drives what the board shows — badge, and the "áp dụng cả trong combo" checkbox — so any dish
+in any combo now gets the prompt. The split drives what it says, because the consequence differs: a
+component locks the whole combo, an option only disappears from it, and the combo locks only once
+every option of its choice category is locked. Nothing stops one dish from being a component of one
+combo and an option of another, so the FE lists those two groups apart.
+
 ## Kitchen menu reports modifier options as set-menu children (2026-08-29)
 
 `GetKitchenMenu.ComponentItemIds` now carries both kinds of `SetMenuDetail` child — COMPONENT dishes
