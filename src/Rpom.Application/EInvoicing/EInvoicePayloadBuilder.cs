@@ -56,7 +56,8 @@ public static class EInvoicePayloadBuilder
             VatAmount: snapshot.VatAmount,
             TotalAmount: snapshot.TotalAmount,
             DiscountAmount: snapshot.DiscountAmount,
-            KeyApi: einvoice.TicketId.ToString(CultureInfo.InvariantCulture),
+            // The persisted per-request GUID, never the ticket id — see EInvoice.KeyApi.
+            KeyApi: einvoice.KeyApi,
             Lines: mappedLines);
     }
 

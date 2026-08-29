@@ -39,8 +39,31 @@ public class EInvoicePayloadBuilderTests
         req.BuyerLegalName.Should().Be("Nguyễn Văn A");
         req.BuyerTaxCode.Should().Be("0106026495");
         req.BuyerDisplayName.Should().BeNull();
-        req.KeyApi.Should().Be("42");
+        req.KeyApi.Should().Be(einv.KeyApi);
         req.Series.Should().Be("1C25MYY");
+    }
+
+    [Fact]
+    public void KeyApi_is_the_persisted_guid_never_the_ticket_id()
+    {
+        var (einv, snap, lines) = Sample(null);
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK");
+
+        // Ticket ids restart at 1 in every database while all environments share one MInvoice
+        // tenant, so a ticket-derived key collides across databases and MInvoice hands back an
+        // invoice issued by another environment instead of creating a new one.
+        req.KeyApi.Should().NotBe("42");
+        req.KeyApi.Should().Be(einv.KeyApi);
+        req.KeyApi.Should().HaveLength(32).And.MatchRegex("^[0-9a-f]{32}$");
+    }
+
+    [Fact]
+    public void Each_request_gets_its_own_key()
+    {
+        var (first, _, _) = Sample(null);
+        var (second, _, _) = Sample(null);
+
+        second.KeyApi.Should().NotBe(first.KeyApi);
     }
 
     [Fact]

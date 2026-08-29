@@ -38,9 +38,10 @@ public static class GetKitchenMenu
         IReadOnlyList<int> CategoryIds,
         bool IsStockable,
         bool IsSetMenu,          // set menu/combo (chứa component thuộc station này) — không nấu trực tiếp
-        IReadOnlyList<int> ComponentItemIds,  // COMPONENT của set menu; rỗng với món đơn. Cho phép KDS
-                                              // dựng quan hệ combo ↔ món con tại chỗ, thay vì hỏi
-                                              // /api/items/{id}/set-menu từng món một.
+        IReadOnlyList<int> ComponentItemIds,  // Món con của set menu — COMPONENT *và* option MODIFIER;
+                                              // rỗng với món đơn. Cho phép KDS dựng quan hệ combo ↔
+                                              // món con tại chỗ, thay vì hỏi /api/items/{id}/set-menu
+                                              // từng món một.
         bool InStock,
         bool IsLocked,
         string? LockNote,
@@ -83,7 +84,10 @@ public static class GetKitchenMenu
 
             // 2. Items trong các category đó, active, VÀ liên quan khu bếp của phiên:
             //    (a) món đơn thuộc station (KitchenStationId), hoặc
-            //    (b) set menu/combo có ít nhất 1 COMPONENT thuộc station này (qua SetMenuDetail).
+            //    (b) set menu/combo có ít nhất 1 COMPONENT hoặc 1 option MODIFIER thuộc station này.
+            //        Cùng điều kiện mà ItemAreaLockSupport.ResolveAsync dùng để cho phép khoá một set
+            //        menu (:33-39) — trước đây chỉ xét COMPONENT nên có combo khoá được qua API mà
+            //        không bao giờ hiện trên màn khoá của bếp.
             var itemCategoryLinks = await db.ItemCategories
                 .Where(ic => visibleCategoryIds.Contains(ic.CategoryId))
                 .Select(ic => new { ic.ItemId, ic.CategoryId })
@@ -95,8 +99,11 @@ public static class GetKitchenMenu
                             && (i.KitchenStationId == stationId.Value
                                 || db.SetMenuDetails.Any(d =>
                                     d.SetMenuItemId == i.Id
-                                    && d.ComponentItemId != null
-                                    && d.ComponentItem!.KitchenStationId == stationId.Value)))
+                                    && ((d.DetailType == SetMenuDetailType.Component
+                                         && d.ComponentItem!.KitchenStationId == stationId.Value)
+                                        || (d.DetailType == SetMenuDetailType.ChoiceCategory
+                                            && d.ChoiceCategory!.Modifiers.Any(m =>
+                                                m.Item.KitchenStationId == stationId.Value))))))
                 .Select(i => new
                 {
                     i.Id,
@@ -125,18 +132,38 @@ public static class GetKitchenMenu
                 .ToListAsync(ct);
             var lockByItem = locks.ToDictionary(l => l.ItemId);
 
-            // COMPONENT của các set menu trả về — KDS cần để biết món nào thuộc combo nào.
+            // Món con của các set menu trả về — KDS cần để biết món nào thuộc combo nào. Gồm CẢ hai
+            // loại chi tiết: COMPONENT (SetMenuDetail.ComponentItemId) và option của CHOICE_CATEGORY
+            // (qua Modifier). Một option đi đúng đường của component ở màn khoá món — cùng badge
+            // combo, cùng lời nhắc "khoá luôn các combo chứa món này". Thiếu nó ở đây thì FE không
+            // dựng được quan hệ, checkbox không hiện, và cờ LockContainingSetMenus không bao giờ được
+            // gửi lên cho một option — dòng khoá rơi về AppliesToSetMenu=false và cashier không đổi gì.
             var setMenuIds = items.Where(i => i.IsSetMenu).Select(i => i.Id).ToList();
-            var componentIdsBySet = setMenuIds.Count == 0
-                ? []
-                : (await db.SetMenuDetails
+            var childLinks = new List<(int SetMenuItemId, int ChildItemId)>();
+            if (setMenuIds.Count > 0)
+            {
+                childLinks.AddRange((await db.SetMenuDetails
                         .Where(d => setMenuIds.Contains(d.SetMenuItemId)
                                     && d.DetailType == SetMenuDetailType.Component
                                     && d.ComponentItemId != null)
-                        .Select(d => new { d.SetMenuItemId, ComponentItemId = d.ComponentItemId!.Value })
+                        .Select(d => new { d.SetMenuItemId, ChildItemId = d.ComponentItemId!.Value })
                         .ToListAsync(ct))
-                    .GroupBy(d => d.SetMenuItemId)
-                    .ToDictionary(g => g.Key, g => g.Select(x => x.ComponentItemId).Distinct().ToList());
+                    .Select(x => (x.SetMenuItemId, x.ChildItemId)));
+
+                childLinks.AddRange((await db.SetMenuDetails
+                        .Where(d => setMenuIds.Contains(d.SetMenuItemId)
+                                    && d.DetailType == SetMenuDetailType.ChoiceCategory
+                                    && d.ChoiceCategoryId != null
+                                    && d.ChoiceCategory!.IsActive)
+                        .SelectMany(d => d.ChoiceCategory!.Modifiers
+                            .Where(m => m.IsActive)
+                            .Select(m => new { d.SetMenuItemId, ChildItemId = m.ItemId }))
+                        .ToListAsync(ct))
+                    .Select(x => (x.SetMenuItemId, x.ChildItemId)));
+            }
+            var componentIdsBySet = childLinks
+                .GroupBy(x => x.SetMenuItemId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.ChildItemId).Distinct().ToList());
 
             var categoryIdsByItem = itemCategoryLinks
                 .Where(l => realItemIds.Contains(l.ItemId))

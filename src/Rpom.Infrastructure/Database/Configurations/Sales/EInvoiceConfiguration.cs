@@ -12,6 +12,10 @@ internal sealed class EInvoiceConfiguration : IEntityTypeConfiguration<EInvoice>
         builder.HasKey(x => x.TicketId);
 
         builder.Property(x => x.TicketId).ValueGeneratedNever();
+        // 32 hex chars — Guid "N". Unique so the DB refuses to hold two requests that would
+        // dedup into one invoice on the MInvoice side.
+        builder.Property(x => x.KeyApi).IsRequired().HasMaxLength(32);
+        builder.HasIndex(x => x.KeyApi).IsUnique();
         builder.Property(x => x.CustomerName).IsRequired().HasMaxLength(200);
         builder.Property(x => x.TaxCode).HasMaxLength(20);
         builder.Property(x => x.Address).HasMaxLength(500);

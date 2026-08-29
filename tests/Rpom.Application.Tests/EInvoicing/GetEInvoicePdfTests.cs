@@ -46,9 +46,13 @@ public sealed class GetEInvoicePdfTests : IAsyncLifetime
     {
         long ticketAId = await SeedTicketWithInvoiceAsync(
             "T-PDF-1", status: EInvoiceStatus.Published, invoiceGuid: "guid-1");
+        string keyApi = await KeyApiOfAsync(ticketAId);
 
+        // The stub answers only for the row's stored key: recomputing it from the ticket id — the
+        // collision that made MInvoice return another environment's invoice — fails this test.
+        keyApi.Should().NotBe(ticketAId.ToString());
         var gateway = Substitute.For<IEInvoiceGateway>();
-        gateway.GetPdfAsync("guid-1", ticketAId.ToString(), Arg.Any<CancellationToken>())
+        gateway.GetPdfAsync("guid-1", keyApi, Arg.Any<CancellationToken>())
             .Returns(Result.Success(new byte[] { 1, 2, 3 }));
 
         var handler = new GetEInvoicePdf.Handler(_ctx, gateway);
@@ -76,6 +80,10 @@ public sealed class GetEInvoicePdfTests : IAsyncLifetime
     }
 
     // ==================== Seed helpers ====================
+
+    private async Task<string> KeyApiOfAsync(long ticketId) =>
+        await _ctx.EInvoices.Where(e => e.TicketId == ticketId).Select(e => e.KeyApi).SingleAsync();
+
 
     private async Task<long> SeedTicketWithInvoiceAsync(
         string ticketCode, string status, string? invoiceGuid)
