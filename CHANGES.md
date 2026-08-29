@@ -4,6 +4,22 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## E-invoice `key_api` is a persisted GUID, not the ticket id (2026-08-29)
+
+`EInvoice.KeyApi` (`varchar(32)`, NOT NULL, unique — migration `AddEInvoiceKeyApi`) now holds a
+`Guid.NewGuid().ToString("N")` generated once when the row is created. `EInvoicePayloadBuilder` and
+`GetEInvoicePdf` read it from the row instead of recomputing `TicketId.ToString()`.
+
+`key_api` is MInvoice's dedup key across the whole tenant, and every RPOM environment shares one
+tenant while numbering tickets from 1 — so `TK-20260829-75` sent `key_api="75"`, matched an invoice
+issued on 2026-08-23 from another database, and MInvoice returned that invoice instead of creating
+one. The publish reported success while the sale went uninvoiced.
+
+The migration backfills PENDING rows (never sent to the VAN) with fresh GUIDs and every other status
+with `ticket_id::text`, so anything MInvoice may already hold keeps its original key for retries.
+Rows already corrupted need a manual repair — see `docs/07-features/18-e-invoice.md` §11 #6.
+
+=======
 ## Print payload exposes line VAT and discount details (2026-08-24)
 
 `GET /api/print/data` now adds `discountAmount`, `lineDiscountPercent`,

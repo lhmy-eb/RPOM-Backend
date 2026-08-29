@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.EInvoicing;
@@ -25,9 +24,8 @@ public static class GetEInvoicePdf
             if (e.Status != EInvoiceStatus.Published || string.IsNullOrEmpty(e.InvoiceGuid))
                 return Result.Failure<byte[]>(EInvoiceErrors.NotPublished);
 
-            // key_api is the ticket id — the same value publish sent.
-            string keyApi = e.TicketId.ToString(CultureInfo.InvariantCulture);
-            return await gateway.GetPdfAsync(e.InvoiceGuid, keyApi, ct);
+            // The same key_api publish sent — read from the row, never recomputed.
+            return await gateway.GetPdfAsync(e.InvoiceGuid, e.KeyApi, ct);
         }
     }
 }

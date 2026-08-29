@@ -12,6 +12,21 @@ public class EInvoice : Entity
     /// <summary>PK = FK to Ticket.Id. 1:1 specialization.</summary>
     public long TicketId { get; set; }
 
+    /// <summary>
+    ///     Idempotency key sent to MInvoice as <c>key_api</c>. MInvoice dedups on this value across
+    ///     the WHOLE tenant, and every RPOM environment (each dev machine, demo, production) shares
+    ///     one tenant while numbering tickets from 1 — so anything derived from <see cref="TicketId"/>
+    ///     collides between databases and makes MInvoice hand back a stranger's earlier invoice
+    ///     instead of issuing a new one. A GUID removes the shared namespace entirely.
+    ///
+    ///     <para>
+    ///     Generated once here and PERSISTED, never recomputed: a retry or a stuck-PUBLISHING
+    ///     recovery must resend the SAME key so MInvoice still dedups it, while a genuinely new
+    ///     request always carries a key no one has used.
+    ///     </para>
+    /// </summary>
+    public string KeyApi { get; set; } = Guid.NewGuid().ToString("N");
+
     public string CustomerName { get; set; } = null!;
 
     /// <summary>Mã số thuế của khách (10 hoặc 13 ký tự).</summary>

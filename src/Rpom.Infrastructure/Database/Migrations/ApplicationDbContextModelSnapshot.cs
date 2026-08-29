@@ -4472,6 +4472,12 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at");
 
+                    b.Property<string>("KeyApi")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("key_api");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)")
@@ -4533,6 +4539,10 @@ namespace Rpom.Infrastructure.Database.Migrations
 
                     b.HasKey("TicketId")
                         .HasName("pk_e_invoices");
+
+                    b.HasIndex("KeyApi")
+                        .IsUnique()
+                        .HasDatabaseName("ix_e_invoices_key_api");
 
                     b.HasIndex("Status", "ScheduledPublishAt")
                         .HasDatabaseName("ix_e_invoices_status_scheduled_publish_at");
