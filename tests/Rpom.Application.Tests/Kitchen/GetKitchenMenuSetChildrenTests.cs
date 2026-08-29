@@ -14,11 +14,13 @@ using Testcontainers.PostgreSql;
 namespace Rpom.Application.Tests.Kitchen;
 
 /// <summary>
-///     A set menu's children, as the kitchen menu reports them, cover BOTH kinds of SetMenuDetail:
-///     COMPONENT dishes and CHOICE_CATEGORY options. The lock board builds its combo↔child index
-///     from this one list, so an option missing here gets no combo badge, no "lock containing
-///     combos" prompt, and therefore never sends LockContainingSetMenus — its lock lands as
-///     à-la-carte-only and the cashier keeps offering it inside the combo.
+///     A set menu's children, as the kitchen menu reports them, cover BOTH kinds of SetMenuDetail —
+///     COMPONENT dishes and CHOICE_CATEGORY options — reported in SEPARATE lists. The lock board
+///     unions them to decide whether to show the combo badge and the "apply inside combos" checkbox,
+///     and keeps them apart to state the right consequence: locking a component locks the whole combo,
+///     locking an option only removes that option. An option missing from the payload entirely gets no
+///     prompt at all, so LockContainingSetMenus is never sent, its lock lands as à-la-carte-only, and
+///     the cashier keeps offering it inside the combo.
 /// </summary>
 public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
 {
@@ -27,7 +29,7 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
     private ApplicationDbContext _ctx = null!;
     private int _stationId, _areaId;
     private int _setWithComponentId, _setViaModifierOnlyId;
-    private int _componentId, _optionAId, _optionBId, _optionSoloId, _inactiveOptionId;
+    private int _componentId, _optionAId, _optionBId, _optionSoloId, _inactiveOptionId, _dualRoleId;
 
     public async Task InitializeAsync()
     {
@@ -49,11 +51,12 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Set_children_cover_components_and_modifier_options_alike()
+    public async Task Components_and_options_are_reported_in_separate_lists()
     {
         GetKitchenMenu.MenuItem set = await SetAsync(_setWithComponentId);
 
-        set.ComponentItemIds.Should().BeEquivalentTo(new[] { _componentId, _optionAId, _optionBId });
+        set.ComponentItemIds.Should().BeEquivalentTo(new[] { _componentId, _dualRoleId });
+        set.ModifierItemIds.Should().BeEquivalentTo(new[] { _optionAId, _optionBId });
     }
 
     [Fact]
@@ -64,7 +67,20 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
         // set menu on exactly this basis, so the board has to show it or the lock is unreachable.
         GetKitchenMenu.MenuItem set = await SetAsync(_setViaModifierOnlyId);
 
-        set.ComponentItemIds.Should().Equal(_optionSoloId);
+        set.ComponentItemIds.Should().BeEmpty();
+        set.ModifierItemIds.Should().BeEquivalentTo(new[] { _optionSoloId, _dualRoleId });
+    }
+
+    [Fact]
+    public async Task An_item_can_be_a_component_here_and_an_option_there()
+    {
+        // Nothing in the schema forbids it: SetMenuDetail(COMPONENT) and the Modifier junction are
+        // independent. Both effects then apply at once when the item is locked.
+        GetKitchenMenu.MenuItem withComponent = await SetAsync(_setWithComponentId);
+        GetKitchenMenu.MenuItem viaModifier = await SetAsync(_setViaModifierOnlyId);
+
+        withComponent.ComponentItemIds.Should().Contain(_dualRoleId);
+        viaModifier.ModifierItemIds.Should().Contain(_dualRoleId);
     }
 
     [Fact]
@@ -72,6 +88,7 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
     {
         GetKitchenMenu.MenuItem set = await SetAsync(_setWithComponentId);
 
+        set.ModifierItemIds.Should().NotContain(_inactiveOptionId);
         set.ComponentItemIds.Should().NotContain(_inactiveOptionId);
     }
 
@@ -109,14 +126,17 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
         var optionB = Dish("O2", "Option B");
         var optionSolo = Dish("O3", "Option đơn");
         var inactiveOption = Dish("O4", "Option đã tắt");
+        // Component of set 1 AND an option of set 2 — the case where one lock has both consequences.
+        var dualRole = Dish("C2", "Món hai vai");
 
         _ctx.AddRange(role, staff, station, uom, counter, area, cat,
-            setWithComponent, setViaModifierOnly, component, optionA, optionB, optionSolo, inactiveOption);
+            setWithComponent, setViaModifierOnly, component, optionA, optionB, optionSolo, inactiveOption,
+            dualRole);
         await _ctx.SaveChangesAsync();
 
         cat.Path = cat.Id.ToString();  // serving-area resolution parses Path → menu category ids
         _ctx.Add(new AreaMenuCategory { AreaId = area.Id, CategoryId = cat.Id, CreatedAt = now });
-        foreach (Item i in new[] { setWithComponent, setViaModifierOnly, component, optionA, optionB, optionSolo, inactiveOption })
+        foreach (Item i in new[] { setWithComponent, setViaModifierOnly, component, optionA, optionB, optionSolo, inactiveOption, dualRole })
             _ctx.Add(new ItemCategory { ItemId = i.Id, CategoryId = cat.Id, IsMain = true, CreatedAt = now });
 
         var ccMixed = new ChoiceCategory { Name = "Chọn kèm", MinChoice = 1, MaxChoice = 1, DisplayOrder = 1, IsActive = true, CreatedAt = now, UpdatedAt = now };
@@ -139,6 +159,7 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
             Option(ccMixed, optionB, 2),
             Option(ccMixed, inactiveOption, 3, active: false),
             Option(ccSolo, optionSolo, 1),
+            Option(ccSolo, dualRole, 2),
             new SetMenuDetail
             {
                 SetMenuItemId = setWithComponent.Id, DetailType = SetMenuDetailType.Component,
@@ -147,8 +168,14 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
             },
             new SetMenuDetail
             {
+                SetMenuItemId = setWithComponent.Id, DetailType = SetMenuDetailType.Component,
+                ComponentItemId = dualRole.Id, Quantity = 1m, IsFixed = true,
+                DisplayOrder = 2, CreatedAt = now, UpdatedAt = now,
+            },
+            new SetMenuDetail
+            {
                 SetMenuItemId = setWithComponent.Id, DetailType = SetMenuDetailType.ChoiceCategory,
-                ChoiceCategoryId = ccMixed.Id, DisplayOrder = 2, CreatedAt = now, UpdatedAt = now,
+                ChoiceCategoryId = ccMixed.Id, DisplayOrder = 3, CreatedAt = now, UpdatedAt = now,
             },
             new SetMenuDetail
             {
@@ -166,6 +193,7 @@ public sealed class GetKitchenMenuSetChildrenTests : IAsyncLifetime
         _optionBId = optionB.Id;
         _optionSoloId = optionSolo.Id;
         _inactiveOptionId = inactiveOption.Id;
+        _dualRoleId = dualRole.Id;
     }
 
     private ICurrentStaff Staff()
