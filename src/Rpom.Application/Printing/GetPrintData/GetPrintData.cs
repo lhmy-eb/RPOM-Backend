@@ -31,11 +31,19 @@ public static class GetPrintData
         decimal VatPercent, decimal VatAmount, int DisplayOrder, string? SetMenuName,
         string? Notes);
 
+    /// <param name="PaidAmount">Net collected — Σ every SUCCESS payment row. On a closed
+    ///     ticket this always equals TotalAmount, so the receipt does not print it.</param>
+    /// <param name="TenderedAmount">What the customer actually handed over — Σ the positive
+    ///     payment rows only. Exceeds TotalAmount whenever money went back.</param>
+    /// <param name="ChangeAmount">Change from an over-tender: the negative rows that hang off a
+    ///     tender row. NOT the aggregate Ticket.ChangeAmount, which also folds in refunds.</param>
+    /// <param name="RefundedAmount">Money returned after the bill had already been settled — a
+    ///     post-payment discount or a returned dish. Standalone negative rows (no parent).</param>
     public sealed record TicketInfo(string Code, string TableCode, string AreaName,
         short GuestCount, DateTime? OpenedAt, string? WaiterName, decimal Subtotal,
         decimal DiscountAmount, decimal ServiceChargeAmount, decimal VatAmount,
         decimal TotalAmount, decimal RoundingAdjustment, decimal PaidAmount,
-        decimal ChangeAmount);
+        decimal TenderedAmount, decimal ChangeAmount, decimal RefundedAmount);
 
     public sealed record PaymentLine(string MethodName, decimal Amount);
 
@@ -222,7 +230,9 @@ public static class GetPrintData
                 TotalAmount: 0m,
                 RoundingAdjustment: 0m,
                 PaidAmount: 0m,
-                ChangeAmount: 0m
+                TenderedAmount: 0m,
+                ChangeAmount: 0m,
+                RefundedAmount: 0m
             );
 
             var items = await db.TicketItemSums
@@ -285,7 +295,11 @@ public static class GetPrintData
                 TotalAmount: ticket.TotalAmount,
                 RoundingAdjustment: ticket.RoundingAdjustment,
                 PaidAmount: ticket.PaidAmount,
-                ChangeAmount: ticket.ChangeAmount
+                // A provisional bill is printed before payment, so it carries no
+                // tender/change block — TAM_TINH stops at TỔNG CỘNG.
+                TenderedAmount: 0m,
+                ChangeAmount: 0m,
+                RefundedAmount: 0m
             );
 
             var items = await db.TicketItemSums
@@ -340,6 +354,31 @@ public static class GetPrintData
                 .Select(a => a.Name)
                 .FirstOrDefaultAsync(ct) ?? "";
 
+            // Ticket.ChangeAmount (and the snapshot copy) is |Σ ALL negative rows|, so it lumps
+            // change from an over-tender together with a refund issued after the bill was already
+            // settled. Printing that one number as "Tiền thối" reads as nonsense on the refund case
+            // — a 6,000,000 bill paid in full, then discounted to 1,000,000, prints "Tiền thối
+            // 5,000,000". The rows themselves already tell the two apart: a change row hangs off
+            // its tender row via ParentPaymentDetailId, a refund row stands alone.
+            var paymentRows = await db.TicketPaymentDetails
+                .AsNoTracking()
+                .Where(p => p.TicketId == entityId && p.Status == TicketPaymentStatus.Success)
+                .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
+                .Select(p => new
+                {
+                    p.Amount,
+                    p.ParentPaymentDetailId,
+                    MethodName = p.PaymentMethod.Name
+                })
+                .ToListAsync(ct);
+
+            decimal tenderedAmount = paymentRows
+                .Where(p => p.Amount > 0m).Sum(p => p.Amount);
+            decimal changeAmount = -paymentRows
+                .Where(p => p.Amount < 0m && p.ParentPaymentDetailId is not null).Sum(p => p.Amount);
+            decimal refundedAmount = -paymentRows
+                .Where(p => p.Amount < 0m && p.ParentPaymentDetailId is null).Sum(p => p.Amount);
+
             var ticketInfo = new TicketInfo(
                 Code: invoice.TicketCode,
                 TableCode: invoice.TableCode,
@@ -354,7 +393,9 @@ public static class GetPrintData
                 TotalAmount: invoice.TotalAmount,
                 RoundingAdjustment: invoice.RoundingAdjustment,
                 PaidAmount: invoice.PaidAmount,
-                ChangeAmount: invoice.ChangeAmount
+                TenderedAmount: tenderedAmount,
+                ChangeAmount: changeAmount,
+                RefundedAmount: refundedAmount
             );
 
             var items = await db.TicketInvoiceLines
@@ -378,16 +419,15 @@ public static class GetPrintData
                 ))
                 .ToListAsync(ct);
 
-            var payments = await db.TicketPaymentDetails
-                .AsNoTracking()
-                .Where(p => p.TicketId == entityId && p.Status == TicketPaymentStatus.Success)
-                .Include(p => p.PaymentMethod)
-                .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
-                .Select(p => new PaymentLine(
-                    MethodName: p.PaymentMethod.Name,
-                    Amount: p.Amount
-                ))
-                .ToListAsync(ct);
+            // One line per method carrying what that method NETTED, so the block adds up to
+            // TỔNG CỘNG. Listing the rows raw instead printed the change row as if it were a
+            // second payment — "Tiền mặt 500,000" above "Tiền mặt -50,000". Methods that net to
+            // zero (a tender fully handed back) drop out rather than printing a 0 line.
+            var payments = paymentRows
+                .GroupBy(p => p.MethodName)
+                .Select(g => new PaymentLine(MethodName: g.Key, Amount: g.Sum(p => p.Amount)))
+                .Where(line => line.Amount != 0m)
+                .ToList();
 
             return Result.Success(new Response(
                 Shop: shop,

@@ -468,6 +468,10 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         _ctx.Add(invoice);
         await _ctx.SaveChangesAsync();
 
+        // Khách đưa 150,000 cho hoá đơn 139,880 → thối 10,120.
+        int cashId = await SeedPaymentMethodAsync("CASH", "Tiền mặt");
+        await SeedTenderAsync(cashId, tendered: 150000m, change: 10120m);
+
         var handler = new GetPrintData.Handler(_ctx);
 
         var result = await handler.Handle(
@@ -481,7 +485,14 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         payload.Ticket.TableCode.Should().Be("T01");
         payload.Ticket.AreaName.Should().NotBeNullOrEmpty();
         payload.Ticket.TotalAmount.Should().Be(139880m);
+        payload.Ticket.TenderedAmount.Should().Be(150000m);
         payload.Ticket.ChangeAmount.Should().Be(10120m);
+        payload.Ticket.RefundedAmount.Should().Be(0m);
+
+        // One netted line per method, adding up to the bill total.
+        payload.Payments.Should().ContainSingle();
+        payload.Payments!.Single().MethodName.Should().Be("Tiền mặt");
+        payload.Payments!.Single().Amount.Should().Be(139880m);
 
         payload.Items.Should().ContainSingle();
         payload.Items!.Single().ItemName.Should().Be("SNAPSHOT NAME");
@@ -492,6 +503,147 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         finalLine.TicketDiscountPercent.Should().Be(0m);
         finalLine.VatPercent.Should().Be(8m);
         finalLine.VatAmount.Should().Be(9880m);
+    }
+
+    [Fact]
+    public async Task KetThuc_separates_a_post_payment_refund_from_change()
+    {
+        // Bill 6,000,000 settled in full in cash, then a 5,000,000 discount is applied and the
+        // cashier hands the difference back. Ticket.ChangeAmount would call all 5,000,000 "tiền
+        // thối" on a 1,000,000 bill; the receipt must call it a refund instead.
+        await SeedInvoiceAsync(totalAmount: 1_000_000m, paidAmount: 1_000_000m,
+            aggregateChangeAmount: 5_000_000m);
+
+        int cashId = await SeedPaymentMethodAsync("CASH", "Tiền mặt");
+        await SeedTenderAsync(cashId, tendered: 6_000_000m, change: 0m);
+        await SeedStandaloneRefundAsync(cashId, amount: 5_000_000m);
+
+        var handler = new GetPrintData.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.KetThuc, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        GetPrintData.TicketInfo ticket = result.Value.Ticket!;
+
+        ticket.TotalAmount.Should().Be(1_000_000m);
+        ticket.TenderedAmount.Should().Be(6_000_000m);
+        ticket.ChangeAmount.Should().Be(0m);
+        ticket.RefundedAmount.Should().Be(5_000_000m);
+
+        result.Value.Payments.Should().ContainSingle();
+        result.Value.Payments!.Single().Amount.Should().Be(1_000_000m);
+    }
+
+    [Fact]
+    public async Task KetThuc_nets_each_method_so_the_payment_block_matches_the_total()
+    {
+        // QR 200,000 + khách đưa tiền mặt 300,000, thối 50,000, cho hoá đơn 450,000.
+        await SeedInvoiceAsync(totalAmount: 450_000m, paidAmount: 450_000m,
+            aggregateChangeAmount: 50_000m);
+
+        int qrId = await SeedPaymentMethodAsync("QR", "QR SePay");
+        int cashId = await SeedPaymentMethodAsync("CASH", "Tiền mặt");
+        await SeedTenderAsync(qrId, tendered: 200_000m, change: 0m);
+        await SeedTenderAsync(cashId, tendered: 300_000m, change: 50_000m);
+
+        var handler = new GetPrintData.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.KetThuc, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        GetPrintData.TicketInfo ticket = result.Value.Ticket!;
+
+        ticket.TenderedAmount.Should().Be(500_000m);
+        ticket.ChangeAmount.Should().Be(50_000m);
+        ticket.RefundedAmount.Should().Be(0m);
+
+        // No negative line, and the block sums to TỔNG CỘNG.
+        result.Value.Payments.Should().HaveCount(2);
+        result.Value.Payments!.Should().AllSatisfy(line => line.Amount.Should().BePositive());
+        result.Value.Payments!.Sum(line => line.Amount).Should().Be(450_000m);
+        result.Value.Payments!.Select(line => line.MethodName)
+            .Should().ContainInOrder("QR SePay", "Tiền mặt");
+    }
+
+    // ─────────── Payment fixtures ───────────
+
+    private DateTime _paymentClock = BaseTime;
+
+    private async Task<int> SeedPaymentMethodAsync(string code, string name)
+    {
+        var method = new PaymentMethod
+        {
+            Code = code, Name = name, DisplayOrder = 1, IsActive = true,
+            CreatedAt = BaseTime, UpdatedAt = BaseTime
+        };
+        _ctx.PaymentMethods.Add(method);
+        await _ctx.SaveChangesAsync();
+        return method.Id;
+    }
+
+    /// <summary>A tender row plus, when change was given, the child row that hangs off it.</summary>
+    private async Task SeedTenderAsync(int methodId, decimal tendered, decimal change)
+    {
+        _paymentClock = _paymentClock.AddMinutes(1);
+        var tender = NewPayment(methodId, tendered);
+        _ctx.TicketPaymentDetails.Add(tender);
+
+        if (change > 0m)
+        {
+            TicketPaymentDetail back = NewPayment(methodId, -change);
+            back.Notes = "Tiền thối lại cho khách";
+            back.ParentPaymentDetail = tender;
+            _ctx.TicketPaymentDetails.Add(back);
+        }
+
+        await _ctx.SaveChangesAsync();
+    }
+
+    /// <summary>A refund issued on its own — no parent tender row, the isRefund branch.</summary>
+    private async Task SeedStandaloneRefundAsync(int methodId, decimal amount)
+    {
+        _paymentClock = _paymentClock.AddMinutes(1);
+        _ctx.TicketPaymentDetails.Add(NewPayment(methodId, -amount));
+        await _ctx.SaveChangesAsync();
+    }
+
+    private TicketPaymentDetail NewPayment(int methodId, decimal amount) => new()
+    {
+        TicketId = _ticketId,
+        PaymentMethodId = methodId,
+        Amount = amount,
+        Status = TicketPaymentStatus.Success,
+        ProcessedAt = _paymentClock,
+        ProcessedByStaffId = _staffId,
+        CreatedAt = _paymentClock,
+        UpdatedAt = _paymentClock
+    };
+
+    private async Task SeedInvoiceAsync(
+        decimal totalAmount, decimal paidAmount, decimal aggregateChangeAmount)
+    {
+        _ctx.Add(new TicketInvoice
+        {
+            TicketId = _ticketId,
+            TicketCode = "T-0001",
+            CounterId = _counterId,
+            AreaId = _areaId,
+            ShiftId = _shiftId,
+            TableId = _tableId,
+            TableCode = "T01",
+            GuestCount = 4,
+            Subtotal = totalAmount,
+            TotalAmount = totalAmount,
+            PaidAmount = paidAmount,
+            RefundAmount = 0m,
+            ChangeAmount = aggregateChangeAmount,
+            OpenedAt = BaseTime,
+            ClosedAt = BaseTime,
+            CreatedAt = BaseTime
+        });
+        await _ctx.SaveChangesAsync();
     }
 
     // ─────────── Entity not found ───────────

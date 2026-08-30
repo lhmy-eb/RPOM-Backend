@@ -4,6 +4,29 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## The final receipt prints what the customer handed over, and tells change from a refund (2026-08-30)
+
+`GetPrintData` gains `TenderedAmount` and `RefundedAmount` on the KET_THUC payload, and narrows
+`ChangeAmount` to change alone. The receipt used to print `Ticket.PaidAmount` under the caption
+"Khách trả", but `CloseTicket` refuses to close unless `PaidAmount == TotalAmount`, so that row could
+only ever reprint TỔNG CỘNG — and it sat directly above a non-zero "Tiền thối", which reads as
+arithmetic that does not add up. The amount the customer actually handed over was never printed.
+
+`Ticket.ChangeAmount` is `|Σ every negative payment row|`, which folds two different events into one
+number: change from an over-tender, and money returned after the bill was already settled. A
+6,000,000 bill paid in full and then discounted to 1,000,000 printed "Tiền thối 5,000,000". The rows
+already tell the two apart — a change row hangs off its tender row via `ParentPaymentDetailId`, a
+refund row stands alone — so the receipt now derives all three numbers from the rows and prints
+"Hoàn lại" for the second case. `Ticket.ChangeAmount` itself is unchanged; reports still read it.
+
+The payment block is grouped by method and summed net, so it adds up to TỔNG CỘNG. Listing the rows
+raw printed the change row as if it were a second payment: "Tiền mặt 500,000" above
+"Tiền mặt -50,000". Methods that net to zero drop out instead of printing a 0 line.
+
+Print service side (separate repo): the template binds the new fields, drops the "Khách trả" row, and
+hides "Tiền khách đưa" when it equals the total. Deploy the backend first — an older API omits the two
+fields, they deserialize to 0, and the rows hide themselves.
+
 ## A fully split line keeps its quantity when it flips to CANCELLED (2026-08-30)
 
 Draining the source line to 0 before marking it CANCELLED broke an invariant the rest of the system
