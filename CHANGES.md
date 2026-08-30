@@ -4,6 +4,21 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## E-invoice date is the Vietnamese sale date, and moves forward when stuck (2026-08-30)
+
+`EInvoicePayloadBuilder.ResolveIssueDate(closedAtUtc, nowUtc)` replaces
+`DateOnly.FromDateTime(snapshot.ClosedAt)`, and `EInvoicePublishService` computes it at publish time.
+
+Two rules, both new. **The date is the Vietnamese calendar date**, via the new
+`Rpom.Application.Common.VietnamTime`: timestamps are stored UTC and Vietnam is UTC+7, so a bill closed
+at 01:30 local sat on the previous UTC day and every invoice issued between 00:00 and 07:00 carried
+yesterday's date — hours a restaurant is still selling. **And it moves forward to today when the bill
+is older**: invoice numbers within a series run with time, so once today's invoices hold numbers, an
+invoice cannot be issued back into yesterday. A bill whose publish failed overnight would otherwise sit
+FAILED until `max_retry` gave up. Moving forward is the correct value, not a workaround — it is the real
+issuing date. The function only ever moves forward; backdating a tax document is never valid.
+
+=======
 ## Kitchen menu separates set-menu components from options (2026-08-29)
 
 `GetKitchenMenu` returns `ComponentItemIds` and `ModifierItemIds` as two lists per set menu, so the
