@@ -123,7 +123,7 @@ internal sealed class LockSuggestionTools(IDbContext db, IDateTimeProvider clock
     {
         string? content = await db.AiRestaurantContexts
             .Where(c => c.IsActive)
-            .OrderByDescending(c => c.UpdatedAt)
+            .OrderByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id)
             .Select(c => c.Content)
             .FirstOrDefaultAsync(ct);
         return JsonSerializer.Serialize(new { content }, JsonOptions);

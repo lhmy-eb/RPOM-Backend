@@ -42,7 +42,7 @@ public static class UpdateRestaurantContext
             DateTime now = clock.UtcNow;
 
             var entity = await db.AiRestaurantContexts.Where(c => c.IsActive)
-                .OrderByDescending(c => c.UpdatedAt)
+                .OrderByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id)
                 .FirstOrDefaultAsync(ct);
 
             StaffAccount staff = await db.StaffAccounts.FirstAsync(x => x.Id == staffId, ct);

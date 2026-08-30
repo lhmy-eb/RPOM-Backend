@@ -69,7 +69,7 @@ public static class GetTicketPayments
             var payments = await dbContext.TicketPaymentDetails
                 .AsNoTracking()
                 .Where(p => p.TicketId == request.TicketId && p.Status != TicketPaymentStatus.Deleted)
-                .OrderBy(p => p.CreatedAt)
+                .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
                 .Select(p => new
                 {
                     p.Id, p.PaymentMethodId,
@@ -87,7 +87,7 @@ public static class GetTicketPayments
                 .AsNoTracking()
                 .Where(t => t.MatchedPaymentDetailId != null
                             && paymentIds.Contains(t.MatchedPaymentDetailId.Value))
-                .OrderBy(t => t.CreatedAt)
+                .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
                 .Select(t => new TransactionLine(
                     t.Id, t.GatewayTransactionId, t.TransferAmount, t.Status,
                     t.Code, t.Content, t.ReferenceCode, t.MatchedPaymentDetailId,
