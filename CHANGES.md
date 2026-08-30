@@ -4,6 +4,47 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Every business date and time-of-day now reads in Vietnamese time (2026-08-30)
+
+`Rpom.Application.Common.VietnamTime` becomes the one place UTC is converted, and ~20 call sites that
+derived a calendar date, a time of day, an hour or a weekday straight off a UTC instant now go through
+it. `ReservationBusinessDate` — previously the only place doing this correctly — delegates to it, so
+there is a single implementation to be right or wrong about. Rule written up as CLAUDE.md §21.2.
+
+The system holds two kinds of time that are not interchangeable: instants are UTC, while `date` and
+`time` columns are Vietnamese business values (a shift declared 07:00–15:00, a price window, a work
+date). Vietnam is UTC+7, so the two disagree about the day between 00:00 and 07:00 local — hours a
+restaurant is still selling — and a time of day read off a UTC instant is 7 hours out all day.
+
+What that was costing, worst first:
+
+- **Pricing charged the wrong price.** `MenuPriceResolver` compared UTC against `PriceVariant`'s time
+  window, `PriceTable`'s date window and the day mask, so a 17:00–20:00 happy hour ran 00:00–03:00, a
+  price table took effect at 07:00 on its start date, and Monday's prices held for the first seven
+  hours of Tuesday. It feeds both `GetMenu` and `AddCartItem`, so display and billing were both wrong.
+  Discount day-of-week gates in `SendOrder`, `ApplyDiscountPolicy` and `TicketRecomputeService` were
+  off the same way.
+- **Reports were a day out.** `ReportFilter` anchored the window to 00:00 UTC, so "revenue for 30/08"
+  meant 30/08 07:00 → 31/08 07:00 local and late-night takings landed in the previous day. Fixing that
+  one file corrects the window for all 14 report queries; `RevenueReport` also bucketed trend, hourly
+  and daily breakdowns by UTC, as did the two AI sales-operations queries.
+- **Shift detection picked the wrong shift.** `LockSuggestionTools` and `RunLockSuggestionPipeline`
+  matched UTC time-of-day against `Shift.BeginTime`; `HorizonResolver` put the "next 06:00" restock
+  edge at 13:00 local. Hour and weekday labels fed to the model were mislabelled by 7 hours.
+- **Schedule and swap lead times were off by 7 hours.** `WorkDate.ToDateTime(BeginTime, Utc)` treated a
+  local shift start as a UTC instant across the swap and schedule handlers, and "today" in the
+  schedule generators was the UTC date.
+- **Cash vouchers were dated like the e-invoice bug.** `CreateReceive`/`CreatePayment` stamped
+  `Document.DocumentDate` from the UTC date; kitchen history bucketed its day the same way.
+
+Deliberately unchanged: local-only arithmetic (`AssignmentConstraintWarnings`, `ScheduleGenerator`,
+`GetReservationSlotsForDate`) never touches UTC, and `DemandForecaster` keeps both its history buckets
+and its forecast slots in UTC — they are only ever matched against each other and shown to no one, so
+converting one side alone would break the pairing. Both carry a comment saying so.
+
+Tests: new `VietnamTimeTests` covers the conversion itself; the fixtures that encoded UTC day
+boundaries were rewritten to express Vietnamese ones rather than relaxed.
+
 ## E-invoice date is the Vietnamese sale date, and moves forward when stuck (2026-08-30)
 
 `EInvoicePayloadBuilder.ResolveIssueDate(closedAtUtc, nowUtc)` replaces

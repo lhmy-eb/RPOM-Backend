@@ -8,6 +8,7 @@ using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -83,7 +84,9 @@ public static class AddScheduleAssignment
             {
                 int leadHours = await config.GetIntAsync(ConfigCodes.SchedulePublishedEditLeadTimeHours, 24, ct);
                 var shift = await dbContext.Shifts.FirstAsync(s => s.Id == request.ShiftId, ct);
-                DateTime shiftStart = request.WorkDate.ToDateTime(shift.BeginTime);
+                // WorkDate + BeginTime là ngày/giờ Việt Nam; `now` là mốc UTC. Ghép rồi dán nhãn
+                // Utc là coi 07:00 giờ VN thành 07:00 UTC — hạn báo trước lệch 7 tiếng.
+                DateTime shiftStart = VietnamTime.ToUtc(request.WorkDate, shift.BeginTime);
                 if (shiftStart < now.AddHours(leadHours))
                 {
                     return Result.Failure<Response>(ScheduleErrors.PublishedEditTooLate);

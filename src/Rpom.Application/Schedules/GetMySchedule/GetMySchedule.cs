@@ -5,6 +5,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Configuration;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Scheduling;
 
@@ -107,8 +108,10 @@ public static class GetMySchedule
             DateOnly workDate, TimeOnly begin, TimeOnly end, bool isNextDay,
             bool hasPendingSwap, DateTime now, int leadHours)
         {
-            DateTime shiftStart = workDate.ToDateTime(begin, DateTimeKind.Utc);
-            DateTime shiftEnd = workDate.ToDateTime(end, DateTimeKind.Utc);
+            // Ca làm khai bằng giờ Việt Nam, còn `now` là UTC — phải quy đổi rồi mới so,
+            // không thì trạng thái ca (sắp tới / đang trong ca / đã qua) lệch 7 tiếng.
+            DateTime shiftStart = VietnamTime.ToUtc(workDate, begin);
+            DateTime shiftEnd = VietnamTime.ToUtc(workDate, end);
             if (isNextDay || shiftEnd <= shiftStart)
             {
                 shiftEnd = shiftEnd.AddDays(1);

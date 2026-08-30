@@ -6,6 +6,7 @@ using Rpom.Application.Ai.SalesOperations.GetOrderItemOperations;
 using Rpom.Application.Ai.SalesOperations.GetPaymentOperations;
 using Rpom.Application.Ai.SalesOperations.GetTicketOperations;
 using Rpom.Application.Reports;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -20,7 +21,11 @@ namespace Rpom.Application.Tests.Ai;
 public sealed class SalesOperationsQueryTests : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder().WithImage("pgvector/pgvector:pg17").Build();
-    private readonly DateTime _day = new(2026, 8, 20, 12, 0, 0, DateTimeKind.Utc);
+    // 08:00 sáng 20/08 giờ Việt Nam. Mốc neo phải nằm ĐẦU ngày VN chứ không phải đầu ngày UTC:
+    // cửa sổ báo cáo giờ là ngày VN (20/08 00:00–24:00 VN = 19/08 17:00 → 20/08 17:00 UTC), nên một
+    // mốc đặt ở 12:00 UTC (= 19:00 tối VN) chỉ còn 5 tiếng dư trước khi các fixture `_day.AddHours(n)`
+    // tràn sang ngày hôm sau.
+    private readonly DateTime _day = new(2026, 8, 20, 1, 0, 0, DateTimeKind.Utc);
     private ApplicationDbContext _ctx = null!;
     private Counter _counter = null!;
     private Area _area = null!;
@@ -395,8 +400,12 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
     public async Task Payment_UsesProcessedAtBeforeCreatedAtAndIncludesBothCalendarDateBoundaries()
     {
         PaymentSeed seed = await SeedPaymentOperationsAsync();
-        DateTime reportDay = _day.AddDays(2).Date;
-        DateTime endOfReportDay = reportDay.AddDays(1).AddTicks(-1);
+        // Ranh giới ngày báo cáo là ranh giới ngày VIỆT NAM, không phải 00:00 UTC. Bộ lọc nhận ngày
+        // trần theo hợp đồng API (yyyy-MM-dd), còn fixture phải neo vào mốc UTC tương ứng.
+        DateOnly reportDate = DateOnly.FromDateTime(_day.AddDays(2));
+        DateTime filterDate = reportDate.ToDateTime(TimeOnly.MinValue);
+        DateTime reportDay = VietnamTime.StartOfDayUtc(reportDate);
+        DateTime endOfReportDay = VietnamTime.StartOfDayUtc(reportDate.AddDays(1)).AddTicks(-1);
 
         _ctx.TicketPaymentDetails.AddRange(
             new TicketPaymentDetail
@@ -450,7 +459,7 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
         await _ctx.SaveChangesAsync();
 
         var result = await new GetPaymentOperations.Handler(_ctx).Handle(
-            new GetPaymentOperations.Query(new ReportFilter(reportDay, reportDay, null, null, null, null), Limit: 25), CancellationToken.None);
+            new GetPaymentOperations.Query(new ReportFilter(filterDate, filterDate, null, null, null, null), Limit: 25), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
         result.Value.Rows.Select(row => row.TransactionReference).Should().Equal(
@@ -1048,8 +1057,11 @@ public sealed class SalesOperationsQueryTests : IAsyncLifetime
 
         var doneLate = NewLine(orders[0], OrderItemStatus.Done, _day.AddHours(7), 3);
         var inconsistentProcessing = NewLine(orders[1], OrderItemStatus.Processing, _day.AddHours(8), 7);
-        var fromBoundary = NewLine(orders[2], OrderItemStatus.Pending, _day.Date, null);
-        var toBoundary = NewLine(orders[3], OrderItemStatus.Pending, _day.Date.AddDays(1).AddTicks(-1), null);
+        // Mép cửa sổ báo cáo là mép ngày VIỆT NAM, không phải 00:00/23:59:59 UTC.
+        DateOnly day = DateOnly.FromDateTime(_day);
+        var fromBoundary = NewLine(orders[2], OrderItemStatus.Pending, VietnamTime.StartOfDayUtc(day), null);
+        var toBoundary = NewLine(orders[3], OrderItemStatus.Pending,
+            VietnamTime.StartOfDayUtc(day.AddDays(1)).AddTicks(-1), null);
         _ctx.OrderItems.AddRange(doneLate, inconsistentProcessing, fromBoundary, toBoundary);
         await _ctx.SaveChangesAsync();
 

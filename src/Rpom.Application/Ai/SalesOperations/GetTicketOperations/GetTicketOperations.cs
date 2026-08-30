@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Reports;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
 
@@ -210,7 +211,8 @@ public static class GetTicketOperations
                         group.Sum(ticket => ticket.OutstandingAmount)))
                     .ToList(),
                 allRows
-                    .GroupBy(ticket => ticket.EventAt.Date)
+                    // Ngày Việt Nam: EventAt là mốc UTC, .Date trên nó dồn ca đêm sang hôm trước.
+                    .GroupBy(ticket => VietnamTime.Local(ticket.EventAt).Date)
                     .OrderBy(group => group.Key)
                     .Select(group => new DailyBreakdown(
                         group.Key,

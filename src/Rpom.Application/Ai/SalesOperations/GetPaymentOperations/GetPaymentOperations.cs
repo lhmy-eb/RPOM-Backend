@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Reports;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
 
@@ -344,7 +345,8 @@ public static class GetPaymentOperations
                 .ToList();
 
         private static IReadOnlyList<DailyBreakdown> BuildDailyBreakdowns(IReadOnlyList<Row> rows) =>
-            rows.GroupBy(row => row.EventAt.Date)
+            // Ngày Việt Nam: EventAt là mốc UTC, .Date trên nó dồn ca đêm sang hôm trước.
+            rows.GroupBy(row => VietnamTime.Local(row.EventAt).Date)
                 .OrderBy(group => group.Key)
                 .Select(group => new DailyBreakdown(group.Key, group.Count(), group.Sum(row => row.Amount)))
                 .ToList();

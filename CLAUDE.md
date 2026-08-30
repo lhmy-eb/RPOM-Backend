@@ -422,6 +422,41 @@ Capstone project có **bộ document riêng** tại `~/CapstoneProject/docs/` �
 
 ---
 
+## 21.2 Thời gian: hai hệ quy chiếu, một cửa quy đổi (BLOCKING)
+
+Hệ thống có **hai loại giá trị thời gian** và chúng KHÔNG thay thế nhau được:
+
+| Loại | Kiểu | Cột | Nghĩa |
+|---|---|---|---|
+| **Mốc** | `DateTime` | `timestamp with time zone` | Luôn **UTC** (`IDateTimeProvider.UtcNow`). `CreatedAt`, `ClosedAt`, `PublishedAt`, … |
+| **Giá trị nghiệp vụ** | `DateOnly` / `TimeOnly` | `date` / `time` | Luôn **giờ Việt Nam** — là cái người dùng gõ vào: `Shift.BeginTime`, `PriceVariant.BeginTime`, `PriceTable.BeginDate`, `ScheduleAssignment.WorkDate`, `Document.DocumentDate` |
+
+Việt Nam là UTC+7, nên **từ 00:00 đến 07:00 giờ VN hai hệ này không cùng ngày**, và giờ-trong-ngày thì lệch 7 tiếng suốt cả ngày. Nhà hàng bán trong khung đó, nên đây không phải ca hiếm.
+
+**CẤM** gọi trực tiếp trên một `DateTime` UTC:
+- ❌ `.Date` · ❌ `.DayOfWeek` · ❌ `.Hour` · ❌ `DateOnly.FromDateTime(utc)` · ❌ `TimeOnly.FromDateTime(utc)`
+- ❌ `workDate.ToDateTime(beginTime, DateTimeKind.Utc)` — dán nhãn Utc lên giờ VN
+
+**Dùng `Rpom.Application.Common.VietnamTime`** — nơi duy nhất được quy đổi:
+```csharp
+VietnamTime.DateOf(utc)        // ngày lịch VN
+VietnamTime.TimeOf(utc)        // giờ trong ngày VN
+VietnamTime.IsoDayOfWeek(utc)  // thứ, 1=Hai … 7=CN (đúng shape của DayMask/DaysOfWeek)
+VietnamTime.Local(utc)         // đọc wall-clock (Kind = Unspecified)
+VietnamTime.ToUtc(date, time)  // ghép ngày+giờ VN → mốc UTC
+VietnamTime.UtcRange(date)     // [đầu, cuối) một ngày VN, dạng mốc UTC
+```
+
+**Ngoại lệ hợp lệ** — chỉ khi CẢ HAI vế cùng một hệ:
+- Số học thuần local (`DateOnly` + `TimeOnly` so với nhau): `AssignmentConstraintWarnings`, `ScheduleGenerator`, `GetReservationSlotsForDate`.
+- Gom nhóm nội bộ mà cả nguồn lẫn đích đều UTC và không ai đọc nhãn: `DemandForecaster` — có comment giải thích tại chỗ, đổi một vế là hỏng cặp.
+
+**Ngày trong `ReportFilter`**: `FromDate`/`ToDate` là **ngày trần theo hợp đồng API** (`yyyy-MM-dd`), không phải mốc UTC — nên `DateOnly.FromDateTime` trên chúng là đúng.
+
+**Why**: đây là một *lớp* bug, không phải một bug. Khảo sát 2026-08-30 tìm ra 20+ chỗ dính, từ tính sai giá khung giờ (thu sai tiền khách), doanh thu lệch ngày, tới nhận sai ca. Chi tiết ở `~/CapstoneProject/docs/07-features/` và `CHANGES.md`.
+
+---
+
 ## 22. Context-specific Reminders
 
 - **Capstone scope, single-tenant, VND only.** Mọi feature multi-currency/multi-warehouse/multi-tenant đã drop.

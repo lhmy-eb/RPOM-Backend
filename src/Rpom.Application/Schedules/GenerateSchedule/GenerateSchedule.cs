@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Scheduling;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Scheduling;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -38,7 +39,7 @@ public static class GenerateSchedule
                 return Result.Failure<Response>(ScheduleErrors.WeekNotMonday);
             }
 
-            DateOnly today = DateOnly.FromDateTime(clock.UtcNow);
+            DateOnly today = VietnamTime.DateOf(clock.UtcNow);
             if (week < ScheduleWeek.NextMonday(today))
             {
                 return Result.Failure<Response>(ScheduleErrors.WeekNotFutureEnough);

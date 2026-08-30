@@ -54,7 +54,8 @@ internal static class AssistantTools
     /// <summary>
     ///     Builds the system prompt with today's date injected so the model can resolve relative
     ///     Vietnamese date expressions itself instead of asking the user. <paramref name="today"/>
-    ///     is the UTC date (matches how the report handlers compute their own date defaults).
+    ///     is the VIETNAMESE local date — the same day the user means, and the same day the report
+    ///     handlers resolve their own date defaults to.
     /// </summary>
     public static string BuildSystemPrompt(DateTime today)
     {

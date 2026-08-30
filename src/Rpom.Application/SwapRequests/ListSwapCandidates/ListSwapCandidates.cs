@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Scheduling;
 
@@ -68,7 +69,7 @@ public static class ListSwapCandidates
                 .Where(s => s.Id == mine.ShiftId)
                 .Select(s => new { s.BeginTime, s.EndTime, s.IsNextDay })
                 .FirstAsync(ct);
-            if (mine.WorkDate.ToDateTime(mineShift.BeginTime, DateTimeKind.Utc) < cutoff)
+            if (VietnamTime.ToUtc(mine.WorkDate, mineShift.BeginTime) < cutoff)
             {
                 return Result.Success<IReadOnlyList<Response>>([]);
             }
@@ -108,7 +109,7 @@ public static class ListSwapCandidates
 
             // Lead-time on the candidate side is evaluated in memory (DateOnly + TimeOnly → DateTime).
             var afterLeadTime = rows
-                .Where(x => x.WorkDate.ToDateTime(x.BeginTime, DateTimeKind.Utc) >= cutoff)
+                .Where(x => VietnamTime.ToUtc(x.WorkDate, x.BeginTime) >= cutoff)
                 .ToList();
             if (afterLeadTime.Count == 0)
             {

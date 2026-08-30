@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Scheduling;
 
@@ -31,7 +32,7 @@ public static class AutoPublishSchedule
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             DateTime now = clock.UtcNow;
-            DateOnly today = DateOnly.FromDateTime(now);
+            DateOnly today = VietnamTime.DateOf(now);
             DateOnly thisMonday = ScheduleWeek.MondayOf(today);
             DateOnly nextMonday = thisMonday.AddDays(7);
 

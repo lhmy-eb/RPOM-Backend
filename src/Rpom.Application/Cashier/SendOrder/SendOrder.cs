@@ -9,6 +9,7 @@ using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.DiscountPolicies;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -357,7 +358,9 @@ public static class SendOrder
                     g.Key, g.Sum(o => o.Quantity), g.Sum(o => o.LineSubtotal)))
                 .ToList();
 
-            var today = ((int)clock.UtcNow.DayOfWeek + 6) % 7 + 1; // Mon=1..Sun=7
+            // Thứ theo giờ Việt Nam: DaysOfWeek của policy là thứ người ta nhìn trên lịch, còn
+            // UtcNow.DayOfWeek vẫn là hôm qua suốt 00:00–07:00 (VN = UTC+7).
+            int today = VietnamTime.IsoDayOfWeek(clock.UtcNow);
 
             DiscountEvaluator.Result? bestEval = null;
             DiscountPolicy? bestPolicy = null;

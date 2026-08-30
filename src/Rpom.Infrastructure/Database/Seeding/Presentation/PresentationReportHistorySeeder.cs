@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using Rpom.Application.Common;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Sales;
@@ -359,7 +360,8 @@ public sealed class PresentationReportHistorySeeder(
                 ReferenceType = StockMovementReferenceType.Manual,
                 Reason = $"{MovementMarker} nhập kho phục vụ tháng 07/2026",
                 CreatedByStaffId = staffId,
-                CreatedAt = new DateTime(2026, 7, 1, 5, 0, 0, DateTimeKind.Utc)
+                // Giờ Việt Nam: báo cáo gom theo ngày VN, nên mốc phải là 12:00 trưa 01/07 tại quán.
+                CreatedAt = VietnamTime.ToUtc(new DateOnly(2026, 7, 1), new TimeOnly(12, 0))
             });
         }
         await db.SaveChangesAsync(ct);
@@ -375,7 +377,9 @@ public sealed class PresentationReportHistorySeeder(
                 ReferenceType = StockMovementReferenceType.Manual,
                 Reason = $"{MovementMarker} tiêu hao theo 62 phiếu tháng 07/2026",
                 CreatedByStaffId = staffId,
-                CreatedAt = new DateTime(2026, 7, 31, 21, 0, 0, DateTimeKind.Utc)
+                // 21:00 tối 31/07 GIỜ VIỆT NAM. Để nguyên 21:00 UTC là 04:00 sáng 01/08 tại quán,
+                // tức đã rơi ra ngoài tháng 7 khi báo cáo gom theo ngày VN.
+                CreatedAt = VietnamTime.ToUtc(new DateOnly(2026, 7, 31), new TimeOnly(21, 0))
             });
         }
         await db.SaveChangesAsync(ct);

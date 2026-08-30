@@ -4,6 +4,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Pricing;
 using Rpom.Application.Cashier.Pricing;
 using Rpom.Application.DiscountPolicies;
+using Rpom.Application.Common;
 using Rpom.Domain.Sales;
 
 namespace Rpom.Infrastructure.Pricing;
@@ -52,7 +53,7 @@ internal sealed class TicketRecomputeService(
                         g.Sum(o => Money.Round(o.Quantity * (o.UnitPrice + o.ChoicePricePerUnit), rc, RoundingKeys.LineSubtotal))))
                     .ToList();
 
-                int today = ((int)clock.UtcNow.DayOfWeek + 6) % 7 + 1; // Mon=1..Sun=7
+                int today = VietnamTime.IsoDayOfWeek(clock.UtcNow);
 
                 var spec = new DiscountResolver.PolicySpec(
                     policy.DiscountType, policy.DaysOfWeek,

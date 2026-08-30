@@ -3,6 +3,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Sales;
@@ -83,9 +84,10 @@ public static class GetKitchenOrderHistory
                 .FirstOrDefaultAsync(ct);
             if (station is null) return Result.Failure<Response>(KitchenStationErrors.NotFound);
 
-            DateOnly day = request.Date ?? DateOnly.FromDateTime(clock.UtcNow);
-            var dayStart = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-            var dayEnd = dayStart.AddDays(1);
+            // "Hôm nay" và ranh giới ngày đều theo giờ Việt Nam: neo vào 00:00 UTC thì lịch sử
+            // ca đêm (00:00–07:00) rơi nhầm sang ngày hôm trước.
+            DateOnly day = request.Date ?? VietnamTime.DateOf(clock.UtcNow);
+            (DateTime dayStart, DateTime dayEnd) = VietnamTime.UtcRange(day);
 
             // (a) Món đơn thuộc station, đã terminal, gửi bếp trong ngày.
             var lineRows = await db.OrderItems
