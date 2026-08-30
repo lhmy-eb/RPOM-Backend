@@ -609,9 +609,9 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TakingTheWholeRemainder_CarriesTheRefundLineAcross()
+    public async Task TakingTheWholeRemainder_LeavesTheRefundOnTheSourceTicket()
     {
-        long refundId = await SeedRefundLineAsync(quantity: -1m);   // net 1
+        long refundId = await SeedRefundLineAsync(quantity: -1m);   // 2 ordered, 1 returned → net 1
 
         var result = await SplitHandler().Handle(
             new SplitT.Command(
@@ -622,16 +622,47 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         long splitId = result.Value.DestinationTicketId;
 
-        // Both the ordered line and its refund move, so the source keeps no orphaned negative
-        // line and the refund quota stays attached to the items it belongs to.
-        (await _context.OrderItems.AsNoTracking()
-            .Where(o => o.Id == _orderItemId).Select(o => o.TicketId).SingleAsync())
-            .Should().Be(splitId);
-        (await _context.OrderItems.AsNoTracking()
-            .Where(o => o.Id == refundId).Select(o => o.TicketId).SingleAsync())
-            .Should().Be(splitId);
-        (await _context.OrderItems.AsNoTracking()
-            .AnyAsync(o => o.TicketId == _ownerTicketId)).Should().BeFalse();
+        // A return happened on the SOURCE ticket, to that ticket's customer. Carrying the negative
+        // line across used to give the new ticket a refund it never had, and left the source with
+        // no record that the dish was ever ordered there.
+        OrderItem original = await _context.OrderItems.AsNoTracking().SingleAsync(o => o.Id == _orderItemId);
+        original.TicketId.Should().Be(_ownerTicketId, "the ordered line never leaves its ticket");
+        original.Quantity.Should().Be(1m, "2 ordered minus 1 split — the gross, not the net");
+        original.Status.Should().NotBe(OrderItemStatus.Cancelled, "quantity is still positive");
+
+        OrderItem refund = await _context.OrderItems.AsNoTracking().SingleAsync(o => o.Id == refundId);
+        refund.TicketId.Should().Be(_ownerTicketId);
+        refund.Quantity.Should().Be(-1m, "the return is untouched");
+
+        // Destination gets a fresh positive line only.
+        var moved = await _context.OrderItems.AsNoTracking()
+            .Where(o => o.TicketId == splitId).ToListAsync();
+        moved.Should().ContainSingle();
+        moved[0].Quantity.Should().Be(1m);
+        moved[0].Id.Should().NotBe(_orderItemId);
+        moved[0].OriginalOrderItemId.Should().BeNull("it is an order, not a return");
+    }
+
+    [Fact]
+    public async Task SplittingEverythingWithNoRefund_CancelsTheEmptiedLineButKeepsTheBatch()
+    {
+        var result = await SplitHandler().Handle(
+            new SplitT.Command(
+                _ownerTicketId, null, _ownedTable, null, 1,
+                [new SplitT.SplitItemInput(_orderItemId, 2)]),   // seeded line is 2, no refund
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+
+        OrderItem original = await _context.OrderItems.AsNoTracking().SingleAsync(o => o.Id == _orderItemId);
+        original.TicketId.Should().Be(_ownerTicketId, "the line stays as the record of what was sent");
+        original.Quantity.Should().Be(0m);
+        original.Status.Should().Be(OrderItemStatus.Cancelled);
+        original.CancelledAt.Should().NotBeNull();
+
+        var moved = await _context.OrderItems.AsNoTracking()
+            .Where(o => o.TicketId == result.Value.DestinationTicketId).ToListAsync();
+        moved.Should().ContainSingle().Which.Quantity.Should().Be(2m);
     }
 
     /// <summary>Adds a returned line against the seeded order item. Quantity must be negative.</summary>

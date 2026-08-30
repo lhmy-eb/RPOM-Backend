@@ -28,9 +28,11 @@ namespace Rpom.Application.Cashier.SplitTicket;
 ///         <item>Quầy của khu vực đang có ca tiền mặt (CashDrawerSession) OPEN.</item>
 ///         <item>Không hoá đơn nào còn payment PENDING.</item>
 ///     </list>
-///     <para>Tách: chuyển từng món với số lượng ≤ số lượng hiện có ở nguồn.
-///     Chuyển toàn bộ số lượng → re-point cả dòng; chuyển một phần → giảm số lượng ở nguồn
-///     và tạo dòng mới ở đích. Món giữ nguyên trạng thái bếp. Đợt ở nguồn bị tách hết món
+///     <para>Tách: mỗi món tách với số lượng ≤ số RÒNG ở nguồn (đã gọi trừ đã trả). Dòng ở nguồn
+///     luôn chỉ bị GIẢM số lượng — không bao giờ bị dời sang phiếu đích — và phiếu đích luôn nhận
+///     một dòng MỚI. Dòng hoàn trả ở lại phiếu nguồn: lần trả đó thuộc về khách của phiếu nguồn.
+///     Dòng nguồn bị rút cạn (chỉ xảy ra khi không có hoàn trả và tách trọn vẹn) chuyển CANCELLED,
+///     giữ lại làm dấu vết đã gửi bếp. Món giữ nguyên trạng thái bếp. Đợt ở nguồn không còn món
 ///     active sẽ chuyển DELETED. Tính lại tiền cho cả hai hoá đơn.</para>
 /// </summary>
 public static class SplitTicket
@@ -423,13 +425,9 @@ public static class SplitTicket
                 destTableRow.UpdatedAt = now;
             }
 
-            // The order source is affected (check for emptiness after splitting).
-            // Đợt của dòng hoàn trả có thể khác đợt của dòng gốc; nếu dòng hoàn trả chuyển đi
-            // thì đợt cũ cũng có thể rỗng, nên phải xét luôn.
-            var affectedSourceOrderIds = items.Select(i => i.OrderId)
-                .Concat(refundLines.Select(r => r.OrderId))
-                .Distinct()
-                .ToList();
+            // Chỉ đợt của dòng gốc bị ảnh hưởng. Dòng hoàn trả KHÔNG rời phiếu nguồn (xem vòng tách
+            // bên dưới), nên đợt chứa nó không đổi.
+            var affectedSourceOrderIds = items.Select(i => i.OrderId).Distinct().ToList();
 
             // Create a separate order on the destination ticket to contain the item being transferred
             short maxDestOrderNo = await db.Orders
@@ -453,75 +451,75 @@ public static class SplitTicket
             foreach (var oi in items)
             {
                 decimal m = moveById[oi.Id];
-                movedStatuses.Add(oi.Status);
+                string movedStatus = oi.Status; // chốt trước khi dòng nguồn có thể bị huỷ bên dưới
+                movedStatuses.Add(movedStatus);
 
-                if (m >= netById[oi.Id])
+                // Phiếu đích LUÔN nhận một dòng MỚI mang đúng số lượng tách, không bao giờ nhận
+                // chính dòng gốc — và dòng hoàn trả thì không bao giờ rời phiếu nguồn.
+                //
+                // Trước đây khi tách hết phần ròng, code dời nguyên dòng gốc kèm cả dòng âm sang
+                // phiếu đích. Tiền vẫn đúng (ròng bằng nhau) nhưng hồ sơ thì sai hai đầu: phiếu
+                // đích mọc ra một lần trả hàng chưa từng xảy ra với nó, còn phiếu nguồn mất sạch
+                // dấu vết đã gọi món — cả đợt gửi bếp lẫn đợt trả đều rỗng rồi bị đánh DELETED.
+                //
+                // Số lượng ở nguồn trừ theo số THÔ: gửi 6, trả −3, tách 3 → dòng gốc còn 3 và dòng
+                // −3 nằm yên, phiếu nguồn ròng 0. Validate ở trên đã chặn m > ròng nên hiệu không
+                // bao giờ âm; nó chỉ chạm 0 khi không có hoàn trả và tách trọn vẹn.
+                oi.Quantity -= m;
+                oi.UpdatedAt = now;
+
+                if (oi.Quantity == 0m)
                 {
-                    // Chuyển hết phần còn lại: re-parent cả dòng gốc VÀ các dòng hoàn trả của nó,
-                    // để dòng âm không bị bỏ lại mồ côi ở phiếu nguồn và OriginalOrderItemId
-                    // không trỏ chéo hai hoá đơn.
-                    oi.Order = splitOrder;
-                    oi.Ticket = dest;
-                    oi.UpdatedAt = now;
-
-                    foreach (OrderItem refund in refundLines.Where(r => r.OriginalOrderItemId == oi.Id))
-                    {
-                        refund.Order = splitOrder;
-                        refund.Ticket = dest;
-                        refund.UpdatedAt = now;
-                    }
+                    oi.Status = OrderItemStatus.Cancelled;
+                    oi.CancelledAt = now;
+                    oi.CancelledByStaffId = staffId;
+                    oi.CancellationNote = $"Tách toàn bộ sang hoá đơn {dest.Code}";
                 }
-                else
+
+                var copy = new OrderItem
                 {
-                    // Chuyển một phần: giảm ở nguồn, tạo dòng mới ở đích.
-                    oi.Quantity -= m;
-                    oi.UpdatedAt = now;
+                    Order = splitOrder,
+                    Ticket = dest,
+                    ItemId = oi.ItemId,
+                    ItemCode = oi.ItemCode,
+                    ItemName = oi.ItemName,
+                    UomId = oi.UomId,
+                    UomCode = oi.UomCode,
+                    UomName = oi.UomName,
+                    Quantity = m,
+                    UnitPrice = oi.UnitPrice,
+                    ChoicePricePerUnit = oi.ChoicePricePerUnit,
+                    VatPercent = oi.VatPercent,
+                    ServiceChargePercent = oi.ServiceChargePercent,
+                    ServiceChargeVatPercent = oi.ServiceChargeVatPercent,
+                    LineDiscountPercent = oi.LineDiscountPercent,
+                    TicketDiscountPercent = oi.TicketDiscountPercent,
+                    KitchenStationId = oi.KitchenStationId,
+                    Status = movedStatus,
+                    SentAt = oi.SentAt,
+                    StartCookAt = oi.StartCookAt,
+                    ReadyAt = oi.ReadyAt,
+                    DoneAt = oi.DoneAt,
+                    Notes = oi.Notes,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.OrderItems.Add(copy);
 
-                    var copy = new OrderItem
+                foreach (var d in oi.Details)
+                {
+                    db.OrderItemDetails.Add(new OrderItemDetail
                     {
-                        Order = splitOrder,
-                        Ticket = dest,
-                        ItemId = oi.ItemId,
-                        ItemCode = oi.ItemCode,
-                        ItemName = oi.ItemName,
-                        UomId = oi.UomId,
-                        UomCode = oi.UomCode,
-                        UomName = oi.UomName,
-                        Quantity = m,
-                        UnitPrice = oi.UnitPrice,
-                        ChoicePricePerUnit = oi.ChoicePricePerUnit,
-                        VatPercent = oi.VatPercent,
-                        ServiceChargePercent = oi.ServiceChargePercent,
-                        ServiceChargeVatPercent = oi.ServiceChargeVatPercent,
-                        LineDiscountPercent = oi.LineDiscountPercent,
-                        TicketDiscountPercent = oi.TicketDiscountPercent,
-                        KitchenStationId = oi.KitchenStationId,
-                        Status = oi.Status,
-                        SentAt = oi.SentAt,
-                        StartCookAt = oi.StartCookAt,
-                        ReadyAt = oi.ReadyAt,
-                        DoneAt = oi.DoneAt,
-                        Notes = oi.Notes,
+                        OrderItem = copy,
+                        ChoiceCategoryId = d.ChoiceCategoryId,
+                        ItemId = d.ItemId,
+                        ItemName = d.ItemName,
+                        ComponentType = d.ComponentType,
+                        Quantity = d.Quantity,
+                        ExtraPrice = d.ExtraPrice,
+                        Notes = d.Notes,
                         CreatedAt = now,
-                        UpdatedAt = now,
-                    };
-                    db.OrderItems.Add(copy);
-
-                    foreach (var d in oi.Details)
-                    {
-                        db.OrderItemDetails.Add(new OrderItemDetail
-                        {
-                            OrderItem = copy,
-                            ChoiceCategoryId = d.ChoiceCategoryId,
-                            ItemId = d.ItemId,
-                            ItemName = d.ItemName,
-                            ComponentType = d.ComponentType,
-                            Quantity = d.Quantity,
-                            ExtraPrice = d.ExtraPrice,
-                            Notes = d.Notes,
-                            CreatedAt = now,
-                        });
-                    }
+                    });
                 }
             }
 
