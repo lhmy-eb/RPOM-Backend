@@ -656,9 +656,12 @@ public sealed class SplitInPlaceTests : IAsyncLifetime
 
         OrderItem original = await _context.OrderItems.AsNoTracking().SingleAsync(o => o.Id == _orderItemId);
         original.TicketId.Should().Be(_ownerTicketId, "the line stays as the record of what was sent");
-        original.Quantity.Should().Be(0m);
+        original.Quantity.Should().Be(2m,
+            "a CANCELLED line carries the quantity it cancelled, like CancelOrderItem's full-line cancel — "
+            + "draining it to 0 hides the line from every screen that sizes the cancelled row by quantity");
         original.Status.Should().Be(OrderItemStatus.Cancelled);
         original.CancelledAt.Should().NotBeNull();
+        original.CancellationNote.Should().Contain("Tách");
 
         var moved = await _context.OrderItems.AsNoTracking()
             .Where(o => o.TicketId == result.Value.DestinationTicketId).ToListAsync();

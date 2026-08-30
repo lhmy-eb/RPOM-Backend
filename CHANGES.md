@@ -4,6 +4,17 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## A fully split line keeps its quantity when it flips to CANCELLED (2026-08-30)
+
+Draining the source line to 0 before marking it CANCELLED broke an invariant the rest of the system
+relies on: `CancelOrderItem` leaves the quantity in place on a full-line cancel and puts the cancelled
+amount on a shadow row for a partial one, so a CANCELLED row always carries a positive quantity meaning
+"this many were cancelled". A row at 0 says "none were", and the cashier screen — which sizes the
+cancelled row by summed quantity — hid it, which is exactly what keeping the row was meant to prevent.
+
+The line now keeps its quantity and only flips status, matching the full-line cancel shape. Money is
+unaffected: `TicketRecomputeService` filters CANCELLED rows out before pricing.
+
 ## Split reduces the source line instead of carrying the return across (2026-08-30)
 
 `SplitTicket` loses its full-move branch. The source line is always reduced by the split quantity and
