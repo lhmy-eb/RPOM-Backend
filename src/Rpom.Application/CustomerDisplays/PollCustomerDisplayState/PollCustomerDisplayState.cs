@@ -198,7 +198,9 @@ public static class PollCustomerDisplayState
                 .Where(p => p.PosTerminalId == display.PosTerminalId
                             && p.Status == TicketPaymentStatus.Pending
                             && p.PaymentMethod.Code == PaymentMethodCodes.Qr)
-                .OrderByDescending(p => p.CreatedAt)
+                // ThenByDescending(Id): nhieu QR tao cung transaction se hoa CreatedAt,
+                // khong co tie-breaker thi FirstOrDefault chon nhau dong bat ky.
+                .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
                 .FirstOrDefaultAsync(ct);
 
             if (pending is not null && pending.ExpiresAt is { } exp && exp < now)
@@ -374,7 +376,7 @@ public static class PollCustomerDisplayState
 
             List<PaymentLine> payments = await db.TicketPaymentDetails
                 .Where(p => p.TicketId == ticketId)
-                .OrderBy(p => p.CreatedAt)
+                .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
                 .Select(p => new PaymentLine(
                     p.Id, p.PaymentMethodId, p.PaymentMethod.Code, p.PaymentMethod.Name,
                     p.Amount, p.Status, p.ProcessedAt, p.ProcessedByStaffId,

@@ -64,7 +64,7 @@ public static class ListEInvoices
             int totalCount = await query.CountAsync(ct);
 
             var rows = await query
-                .OrderByDescending(e => e.CreatedAt)
+                .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.TicketId)
                 .Skip((q.PageNumber - 1) * q.PageSize)
                 .Take(q.PageSize)
                 .Select(e => new

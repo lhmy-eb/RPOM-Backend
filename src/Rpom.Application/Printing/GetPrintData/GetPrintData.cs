@@ -382,7 +382,7 @@ public static class GetPrintData
                 .AsNoTracking()
                 .Where(p => p.TicketId == entityId && p.Status == TicketPaymentStatus.Success)
                 .Include(p => p.PaymentMethod)
-                .OrderBy(p => p.CreatedAt)
+                .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
                 .Select(p => new PaymentLine(
                     MethodName: p.PaymentMethod.Name,
                     Amount: p.Amount

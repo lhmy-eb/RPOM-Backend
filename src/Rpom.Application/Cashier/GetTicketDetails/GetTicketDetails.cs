@@ -351,7 +351,10 @@ public static class GetTicketDetails
 
             var orderItems = await db.OrderItems
                 .Where(oi => orderIds.Contains(oi.OrderId))
-                .OrderBy(oi => oi.SentAt)
+                // ThenBy(Id) la bat buoc: moi mon trong cung 1 luot duoc SendOrder gan chung mot
+                // SentAt, nen ORDER BY sent_at hoa hoan toan -> Postgres tra ve theo thu tu vat ly
+                // heap, va moi UPDATE trang thai (MVCC ghi tuple moi) lam dao thu tu hien thi.
+                .OrderBy(oi => oi.SentAt).ThenBy(oi => oi.Id)
                 .Select(oi => new
                 {
                     oi.Id,
@@ -427,7 +430,8 @@ public static class GetTicketDetails
 
             var cartItems = await db.CartItems
                 .Where(c => draftOrderIds.Contains(c.OrderId))
-                .OrderBy(c => c.CreatedAt)
+                // Cac dong them cung mot request chia se CreatedAt -> can ThenBy(Id) de on dinh.
+                .OrderBy(c => c.CreatedAt).ThenBy(c => c.Id)
                 .Select(c => new
                 {
                     c.Id,
@@ -483,7 +487,7 @@ public static class GetTicketDetails
             // --- Payment ---
             List<PaymentLine> payments = await db.TicketPaymentDetails
                 .Where(p => p.TicketId == ticketId)
-                .OrderBy(p => p.CreatedAt)
+                .OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
                 .Select(p => new PaymentLine(
                     p.Id, p.PaymentMethodId, p.PaymentMethod.Code, p.PaymentMethod.Name,
                     p.Amount, p.Status, p.ProcessedAt, p.ProcessedByStaffId,

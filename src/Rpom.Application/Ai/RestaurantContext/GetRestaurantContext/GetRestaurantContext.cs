@@ -23,7 +23,7 @@ public static class GetRestaurantContext
         {
             var context = await db.AiRestaurantContexts.AsNoTracking()
                 .Where(c => c.IsActive)
-                .OrderByDescending(c => c.UpdatedAt)
+                .OrderByDescending(c => c.UpdatedAt).ThenByDescending(c => c.Id)
                 .Select(c => new
                 {
                     c.Content,
