@@ -4,6 +4,28 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Split reduces the source line instead of carrying the return across (2026-08-30)
+
+`SplitTicket` loses its full-move branch. The source line is always reduced by the split quantity and
+the destination always receives a NEW line; refund lines never leave the source ticket. A source line
+emptied by the split — only possible when there is no return and the whole line goes — is marked
+CANCELLED with a note naming the destination, so the batch keeps the record that the dish was sent to
+the kitchen there.
+
+Taking the whole *net* used to re-parent the source line together with its refund lines. The money was
+right either way, since the net is the same, but the records were wrong at both ends. The destination
+grew a return that never happened to its customer — and with it the right to return that quantity
+again, because `remainingRefundableQty` reads the moved line's gross (6) against the returns already
+spent (3). The source ticket lost every trace of the dish: both batches emptied and flipped to DELETED.
+
+Quantities subtract from the gross, not the net: 6 ordered, 3 returned, 3 split leaves 3 on the source
+beside the untouched −3, netting zero there and 3 on the destination.
+
+The net-quantity threshold that made this fire arrived with `0846dd6` (2026-08-28), which was itself a
+real fix — before it, split validated against the gross and would happily move 6 when only 3 remained,
+letting the same return quota be spent on two tickets. That validation stays; only the handling at the
+threshold changes.
+
 ## Every business date and time-of-day now reads in Vietnamese time (2026-08-30)
 
 `Rpom.Application.Common.VietnamTime` becomes the one place UTC is converted, and ~20 call sites that
