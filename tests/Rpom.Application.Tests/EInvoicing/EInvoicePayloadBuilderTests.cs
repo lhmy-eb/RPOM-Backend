@@ -7,6 +7,9 @@ namespace Rpom.Application.Tests.EInvoicing;
 
 public class EInvoicePayloadBuilderTests
 {
+    /// <summary>Ngày Việt Nam của ClosedAt trong <see cref="Sample"/> (15/01/2026 00:00 UTC = 07:00 VN).</summary>
+    private static readonly DateOnly SaleDate = new(2026, 1, 15);
+
     private static (EInvoice, TicketInvoice, List<TicketInvoiceLine>) Sample(string? taxCode)
     {
         var einv = new EInvoice
@@ -34,7 +37,7 @@ public class EInvoicePayloadBuilderTests
     public void Company_buyer_maps_legal_name_and_taxcode()
     {
         var (einv, snap, lines) = Sample("0106026495");
-        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, series: "1C25MYY", paymentMethod: "TM/CK");
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK", SaleDate);
         req.BuyerType.Should().Be(EInvoiceBuyerType.Company);
         req.BuyerLegalName.Should().Be("Nguyễn Văn A");
         req.BuyerTaxCode.Should().Be("0106026495");
@@ -47,7 +50,7 @@ public class EInvoicePayloadBuilderTests
     public void KeyApi_is_the_persisted_guid_never_the_ticket_id()
     {
         var (einv, snap, lines) = Sample(null);
-        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK");
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK", SaleDate);
 
         // Ticket ids restart at 1 in every database while all environments share one MInvoice
         // tenant, so a ticket-derived key collides across databases and MInvoice hands back an
@@ -70,7 +73,7 @@ public class EInvoicePayloadBuilderTests
     public void Individual_buyer_maps_display_name_only()
     {
         var (einv, snap, lines) = Sample(null);
-        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK");
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK", SaleDate);
         req.BuyerType.Should().Be(EInvoiceBuyerType.Individual);
         req.BuyerDisplayName.Should().Be("Nguyễn Văn A");
         req.BuyerLegalName.Should().BeNull();
@@ -81,7 +84,7 @@ public class EInvoicePayloadBuilderTests
     public void Line_taxrate_maps_vat_percent_to_string_code()
     {
         var (einv, snap, lines) = Sample(null);
-        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK");
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK", SaleDate);
         req.Lines.Should().HaveCount(1);
         req.Lines[0].TaxRateCode.Should().Be("8");
         req.Lines[0].Ordinal.Should().Be(1);
@@ -111,7 +114,7 @@ public class EInvoicePayloadBuilderTests
                 TotalAmount = 113400, DisplayOrder = 1 }
         };
 
-        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, series: "1C25MYY", paymentMethod: "TM/CK");
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK", SaleDate);
 
         (req.Lines[0].AmountWithoutVat + req.Lines[0].VatAmount).Should().Be(req.Lines[0].TotalAmount);
         (req.AmountWithoutVat + req.VatAmount).Should().Be(req.TotalAmount);
@@ -143,7 +146,7 @@ public class EInvoicePayloadBuilderTests
                 TotalAmount = 2650321m, DisplayOrder = 1 }
         };
 
-        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, series: "1C25MYY", paymentMethod: "TM/CK");
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK", SaleDate);
 
         (req.AmountWithoutVat + req.VatAmount).Should().Be(req.TotalAmount);
         (req.Lines[0].AmountWithoutVat + req.Lines[0].VatAmount).Should().Be(req.Lines[0].TotalAmount);

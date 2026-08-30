@@ -1,3 +1,5 @@
+using Rpom.Application.Common;
+
 namespace Rpom.Application.Reports;
 
 /// <summary>
@@ -13,27 +15,36 @@ public sealed record ReportFilter(
     int? CategoryId)
 {
     /// <summary>
-    ///     Inclusive lower bound — 00:00:00 UTC of <see cref="FromDate" />.
+    ///     The first business day in range. The API contract is <c>yyyy-MM-dd</c>, so a supplied value
+    ///     is already a bare Vietnamese calendar date; only the default has to be derived from the clock.
     /// </summary>
-    public DateTime ResolveFrom(DateTime utcNow, int defaultDaysBack = 30) =>
-        StartOfDayUtc(FromDate ?? utcNow.AddDays(-defaultDaysBack));
+    public DateOnly ResolveFromDate(DateTime utcNow, int defaultDaysBack = 30) =>
+        FromDate is { } f ? DateOnly.FromDateTime(f) : VietnamTime.DateOf(utcNow).AddDays(-defaultDaysBack);
+
+    /// <summary>The last business day in range, inclusive.</summary>
+    public DateOnly ResolveToDate(DateTime utcNow) =>
+        ToDate is { } t ? DateOnly.FromDateTime(t) : VietnamTime.DateOf(utcNow);
 
     /// <summary>
-    ///     Inclusive upper bound — the last tick of <see cref="ToDate" />'s day.
+    ///     Inclusive lower bound as an instant — 00:00 Vietnam time on <see cref="ResolveFromDate" />.
+    /// </summary>
+    public DateTime ResolveFrom(DateTime utcNow, int defaultDaysBack = 30) =>
+        VietnamTime.StartOfDayUtc(ResolveFromDate(utcNow, defaultDaysBack));
+
+    /// <summary>
+    ///     Inclusive upper bound as an instant — the last tick before midnight Vietnam time.
     ///     <para>
     ///         Both bounds are dates, not instants: the API contract is yyyy-MM-dd, so "15/08" means
     ///         the whole of 15 August. Taking a supplied ToDate at face value made it 00:00:00 — the
     ///         moment the day BEGINS — which dropped that day from every report. A single-day range
     ///         then returned nothing at all, and a multi-day range silently lost its last day.
     ///     </para>
+    ///     <para>
+    ///         The day is a VIETNAMESE day. Anchoring it to 00:00 UTC instead made "doanh thu 30/08"
+    ///         mean 30/08 07:00 → 31/08 07:00 local, so every bill closed between midnight and 7am —
+    ///         hours a restaurant is still selling — landed in the previous day's report.
+    ///     </para>
     /// </summary>
     public DateTime ResolveTo(DateTime utcNow) =>
-        StartOfDayUtc(ToDate ?? utcNow).AddDays(1).AddTicks(-1);
-
-    /// <summary>
-    ///     Npgsql rejects a DateTime whose Kind is Unspecified when writing a timestamptz parameter,
-    ///     so the Kind is stamped here rather than trusted from the caller's model binding.
-    /// </summary>
-    private static DateTime StartOfDayUtc(DateTime value) =>
-        DateTime.SpecifyKind(value.Date, DateTimeKind.Utc);
+        VietnamTime.StartOfDayUtc(ResolveToDate(utcNow).AddDays(1)).AddTicks(-1);
 }

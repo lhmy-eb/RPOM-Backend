@@ -8,6 +8,7 @@ using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Scheduling;
 
@@ -67,8 +68,8 @@ public static class CreateSwapRequest
             var shiftInfo = await db.Shifts
                 .Where(s => shiftIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => new { s.BeginTime, s.EndTime, s.IsNextDay }, ct);
-            DateTime mineStart = mine.WorkDate.ToDateTime(shiftInfo[mine.ShiftId].BeginTime, DateTimeKind.Utc);
-            DateTime targetStart = target.WorkDate.ToDateTime(shiftInfo[target.ShiftId].BeginTime, DateTimeKind.Utc);
+            DateTime mineStart = VietnamTime.ToUtc(mine.WorkDate, shiftInfo[mine.ShiftId].BeginTime);
+            DateTime targetStart = VietnamTime.ToUtc(target.WorkDate, shiftInfo[target.ShiftId].BeginTime);
             DateTime earliest = mineStart < targetStart ? mineStart : targetStart;
 
             int leadHours = await config.GetIntAsync(ConfigCodes.ScheduleSwapRequestLeadTimeHours, 24, ct);

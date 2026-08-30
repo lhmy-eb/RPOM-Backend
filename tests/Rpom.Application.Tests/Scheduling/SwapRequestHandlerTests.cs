@@ -17,6 +17,7 @@ using Rpom.Application.SwapRequests.ListMySwapRequests;
 using Rpom.Application.SwapRequests.ListSwapCandidates;
 using Rpom.Application.SwapRequests.ListSwapRequests;
 using Rpom.Application.SwapRequests.RejectSwapRequest;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Scheduling;
@@ -140,7 +141,8 @@ public sealed class SwapRequestHandlerTests : IAsyncLifetime
         result.IsSuccess.Should().BeTrue();
         result.Value.Status.Should().Be("PENDING");
         // Earliest of Mon 06:00 and Tue 06:00 → Monday's shift start.
-        result.Value.EarliestShiftStartAt.Should().Be(Week.ToDateTime(ShiftStart, DateTimeKind.Utc));
+        // ShiftStart là giờ Việt Nam (giống Shift.BeginTime), nên mốc UTC phải quy đổi.
+        result.Value.EarliestShiftStartAt.Should().Be(VietnamTime.ToUtc(Week, ShiftStart));
 
         var swap = await _ctx.ShiftSwapRequests.SingleAsync();
         swap.RequesterStaffAccountId.Should().Be(_staffA);

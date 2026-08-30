@@ -18,6 +18,12 @@ public static class DemandForecaster
 
         // day-count per (weekday,hour) and per hour must count DISTINCT observed days,
         // otherwise a dish sold twice in one evening averages wrong.
+        //
+        // Timezone note — this block deliberately stays in UTC, unlike the rest of the codebase.
+        // The buckets built here are matched ONLY against slots walked below from `from`/`until`,
+        // which are UTC instants, so both sides share one basis and the lookup pairs correctly.
+        // Nothing here is shown to a human or an LLM, so no label is misread. Converting one side
+        // to Vietnamese time without the other would break the pairing — change both or neither.
         foreach (var byItem in history.GroupBy(h => h.ItemId))
         {
             var byDowHour = byItem

@@ -7,6 +7,7 @@ using Rpom.Application.Abstraction.Tables;
 using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.DiscountPolicies;
+using Rpom.Application.Common;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
 using Rpom.Domain.Operations;
@@ -73,7 +74,7 @@ public static class ApplyDiscountPolicy
             }
 
             // DaysOfWeek gate.
-            var today = ((int)clock.UtcNow.DayOfWeek + 6) % 7 + 1; // Mon=1..Sun=7
+            int today = VietnamTime.IsoDayOfWeek(clock.UtcNow);
             if (!string.IsNullOrEmpty(policy.DaysOfWeek))
             {
                 var allowed = policy.DaysOfWeek.Split(',').Select(d => int.Parse(d.Trim())).ToHashSet();

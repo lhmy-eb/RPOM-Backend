@@ -4,6 +4,7 @@ using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Abstraction.User;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -66,7 +67,9 @@ public static class CreateReceive
             }
 
             DateTime now = clock.UtcNow;
-            DateOnly date = DateOnly.FromDateTime(now);
+            // Ngày chứng từ là ngày Việt Nam — cùng loại lỗi đã sửa ở ngày hóa đơn điện tử:
+            // phiếu lập lúc 1h sáng sẽ mang ngày hôm trước nếu bóc ngày thẳng từ mốc UTC.
+            DateOnly date = VietnamTime.DateOf(now);
             int staffId = currentStaff.StaffAccountId;
             string code = await CashDocumentFactory.NextCodeAsync(db, DocumentDirection.Receive, date, ct);
 

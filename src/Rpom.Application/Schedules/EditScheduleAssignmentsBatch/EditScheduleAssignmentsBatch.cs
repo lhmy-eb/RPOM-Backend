@@ -8,6 +8,7 @@ using Rpom.Application.Abstraction.User;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Common;
@@ -98,7 +99,8 @@ public static class EditScheduleAssignmentsBatch
                 foreach (Item item in request.Items)
                 {
                     SlotRow slot = slotById[item.AssignmentId];
-                    if (slot.WorkDate.ToDateTime(slot.BeginTime) < now.AddHours(leadHours))
+                    // Ngày/giờ Việt Nam đổi về mốc UTC trước khi so với `now`.
+                    if (VietnamTime.ToUtc(slot.WorkDate, slot.BeginTime) < now.AddHours(leadHours))
                     {
                         return Result.Failure<Response>(ScheduleErrors.PublishedEditTooLate);
                     }

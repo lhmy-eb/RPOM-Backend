@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Rpom.Application.Reports;
 using Rpom.Application.Reports.ItemReport;
 using Rpom.Application.Reports.TopOrderStaffByItemReport;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
@@ -83,8 +84,13 @@ public sealed class TopOrderStaffByItemReportTests : IAsyncLifetime
         var coffeeB = await SeedItemAsync("CF02", "Coffee Blend");
         var otherCounter = await SeedCounterAreaTableAsync("Other");
 
-        await SeedLineAsync("from", TicketStatus.Closed, _day.Date, staff[11].Id, coffeeA, 2m);
-        await SeedLineAsync("to", TicketStatus.Closed, _day.Date.AddDays(1).AddTicks(-1), staff[12].Id, coffeeA, 2m);
+        // Mép cửa sổ báo cáo là mép ngày VIỆT NAM, không phải 00:00/23:59:59 UTC — hai dòng này cố ý
+        // nằm sát hai đầu để chứng minh cả hai đều được tính vào.
+        DateOnly reportDate = DateOnly.FromDateTime(_day);
+        await SeedLineAsync("from", TicketStatus.Closed,
+            VietnamTime.StartOfDayUtc(reportDate), staff[11].Id, coffeeA, 2m);
+        await SeedLineAsync("to", TicketStatus.Closed,
+            VietnamTime.StartOfDayUtc(reportDate.AddDays(1)).AddTicks(-1), staff[12].Id, coffeeA, 2m);
         await SeedLineAsync("tie", TicketStatus.Closed, _day, staff[13].Id, coffeeA, 2m);
         await SeedLineAsync("bucket-b", TicketStatus.Closed, _day, staff[11].Id, coffeeB, 6m);
         await SeedLineAsync("other-counter", TicketStatus.Closed, _day, staff[11].Id, coffeeA, 50m, context: otherCounter);

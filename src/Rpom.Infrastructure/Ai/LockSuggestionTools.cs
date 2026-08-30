@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Common;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Reservation;
@@ -36,23 +37,27 @@ internal sealed class LockSuggestionTools(IDbContext db, IDateTimeProvider clock
         object? shiftInfo = null;
         double? hoursLeft = null;
         DateTime? shiftStart = null;
-        var currentTime = TimeOnly.FromDateTime(now);
+        // Shift.BeginTime/EndTime là giờ treo tường Việt Nam, nên phải so với giờ VN của `now`.
+        // So thẳng với giờ UTC là lệch 7 tiếng và nhận sai ca gần như cả ngày.
+        DateOnly localDate = VietnamTime.DateOf(now);
+        var currentTime = VietnamTime.TimeOf(now);
         foreach (var s in shifts)
         {
             bool inShift = s.IsNextDay ? currentTime >= s.BeginTime || currentTime < s.EndTime
                                         : currentTime >= s.BeginTime && currentTime < s.EndTime;
             if (!inShift) continue;
 
-            // Shape copied from RunLockSuggestionPipeline.EndOfCurrentShiftAsync: BeginTime/EndTime
-            // are wall-clock TimeOnly; a night shift (IsNextDay) has its tail land the calendar day
-            // AFTER BeginTime, and its head (before midnight) still belongs to "today".
-            DateTime start = now.Date.Add(s.BeginTime.ToTimeSpan());
-            DateTime end = now.Date.Add(s.EndTime.ToTimeSpan());
+            // Ca đêm (IsNextDay) có đuôi rơi sang ngày lịch SAU BeginTime, còn phần đầu (trước nửa
+            // đêm) vẫn thuộc "hôm nay". Dựng theo ngày VN rồi mới đổi về mốc UTC để so với `now`
+            // và để lọc dữ liệu (mọi timestamp trong DB đều là UTC).
+            DateOnly startDate = localDate, endDate = localDate;
             if (s.IsNextDay)
             {
-                if (currentTime < s.EndTime) start = start.AddDays(-1); // post-midnight tail
-                else end = end.AddDays(1); // pre-midnight head
+                if (currentTime < s.EndTime) startDate = startDate.AddDays(-1); // post-midnight tail
+                else endDate = endDate.AddDays(1); // pre-midnight head
             }
+            DateTime start = VietnamTime.ToUtc(startDate, s.BeginTime);
+            DateTime end = VietnamTime.ToUtc(endDate, s.EndTime);
 
             shiftStart = start;
             hoursLeft = Math.Round((end - now).TotalHours, 2);
@@ -66,7 +71,7 @@ internal sealed class LockSuggestionTools(IDbContext db, IDateTimeProvider clock
         }
 
         // Today's pace since shift start (or midnight, if no active shift matched).
-        DateTime windowStart = shiftStart ?? now.Date;
+        DateTime windowStart = shiftStart ?? VietnamTime.StartOfDayUtc(localDate);
         TimeSpan elapsed = now - windowStart;
 
         var today = await db.TicketItemSums
@@ -164,27 +169,33 @@ internal sealed class LockSuggestionTools(IDbContext db, IDateTimeProvider clock
             .Select(m => new { m.CreatedAt, Qty = -m.QtyInBase }) // DEDUCT is negative; report as positive usage
             .ToListAsync(ct);
 
-        var byHour = movements.GroupBy(m => m.CreatedAt.Hour)
+        // Giờ và thứ ở đây là NHÃN đọc được, đi thẳng vào prompt của mô hình. Gom theo UTC thì "hour
+        // 12" nghĩa là 19h tối giờ VN, và mô hình sẽ hiểu sai thành giữa trưa. Quy về giờ VN trước.
+        var local = movements
+            .Select(m => new { At = VietnamTime.Local(m.CreatedAt), m.Qty })
+            .ToList();
+
+        var byHour = local.GroupBy(m => m.At.Hour)
             .Select(g => new
             {
                 hour = g.Key,
-                avgQty = Math.Round(g.Sum(x => x.Qty) / g.Select(x => x.CreatedAt.Date).Distinct().Count(), 3),
-                sampleDays = g.Select(x => x.CreatedAt.Date).Distinct().Count(),
+                avgQty = Math.Round(g.Sum(x => x.Qty) / g.Select(x => x.At.Date).Distinct().Count(), 3),
+                sampleDays = g.Select(x => x.At.Date).Distinct().Count(),
             })
             .OrderBy(x => x.hour)
             .ToList();
 
-        var byWeekday = movements.GroupBy(m => m.CreatedAt.DayOfWeek)
+        var byWeekday = local.GroupBy(m => m.At.DayOfWeek)
             .Select(g => new
             {
                 weekday = g.Key.ToString(),
-                avgQty = Math.Round(g.Sum(x => x.Qty) / g.Select(x => x.CreatedAt.Date).Distinct().Count(), 3),
-                sampleDays = g.Select(x => x.CreatedAt.Date).Distinct().Count(),
+                avgQty = Math.Round(g.Sum(x => x.Qty) / g.Select(x => x.At.Date).Distinct().Count(), 3),
+                sampleDays = g.Select(x => x.At.Date).Distinct().Count(),
             })
             .OrderBy(x => x.weekday)
             .ToList();
 
-        int historyDaysAvailable = movements.Select(m => m.CreatedAt.Date).Distinct().Count();
+        int historyDaysAvailable = local.Select(m => m.At.Date).Distinct().Count();
 
         var stock = await db.ItemStocks
             .Where(s => s.ItemId == ingredientId)

@@ -32,7 +32,9 @@ public sealed class RunLockSuggestionPipelineTests : IAsyncLifetime
 
     // now = 15:00, inside Ca Chiều (14:00-22:00) — lets the ExpiresAt boundary assertion
     // exercise the non-wraparound shift branch.
-    private static readonly DateTime Now = new(2026, 8, 3, 15, 0, 0, DateTimeKind.Utc);
+    /// <summary>15:00 GIỜ VIỆT NAM ngày 03/08 — giữa Ca Chiều (14:00–22:00). Ca khai bằng giờ treo
+    /// tường VN nên mốc phải quy đổi; 15:00 UTC lại là 22:00 VN, tức đã sang Ca Đêm.</summary>
+    private static readonly DateTime Now = new(2026, 8, 3, 8, 0, 0, DateTimeKind.Utc);
 
     private int _uomId;
 
@@ -291,8 +293,9 @@ public sealed class RunLockSuggestionPipelineTests : IAsyncLifetime
         suggestion.Items.Should().ContainSingle(i => i.ItemId == d1
             && i.PrimaryIngredientId == materialId && i.InOrRecommendation);
 
-        // shift-boundary: now=15:00 is inside Ca Chieu (14-22) → ExpiresAt lands at 22:00 same day.
-        suggestion.ExpiresAt.Should().Be(new DateTime(2026, 8, 3, 22, 0, 0, DateTimeKind.Utc));
+        // shift-boundary: 15:00 VN is inside Ca Chieu (14–22) → ExpiresAt lands at 22:00 VN
+        // the same day, i.e. 15:00 UTC.
+        suggestion.ExpiresAt.Should().Be(new DateTime(2026, 8, 3, 15, 0, 0, DateTimeKind.Utc));
     }
 
     [Fact]

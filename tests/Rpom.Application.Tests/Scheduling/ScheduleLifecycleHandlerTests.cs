@@ -19,6 +19,7 @@ using Rpom.Application.Schedules.ListSchedules;
 using Rpom.Application.Schedules.PreviewScheduleAssignment;
 using Rpom.Application.Schedules.PublishSchedule;
 using Rpom.Application.Schedules.ScrapSchedule;
+using Rpom.Application.Common;
 using Rpom.Domain.Access;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Scheduling;
@@ -346,7 +347,9 @@ public sealed class ScheduleLifecycleHandlerTests : IAsyncLifetime
         _ctx.Schedules.Add(published);
         await _ctx.SaveChangesAsync();
 
-        var at = NextMon.ToDateTime(new TimeOnly(hour, minute), DateTimeKind.Utc);
+        // Giờ trong InlineData là giờ treo tường Việt Nam — cùng hệ với Shift.BeginTime/EndTime.
+        // Trước đây test dán thẳng nhãn Utc lên nó, khớp với handler khi handler cũng đọc giờ UTC.
+        var at = VietnamTime.ToUtc(NextMon, new TimeOnly(hour, minute));
         var handler = new GetMySchedule.Handler(_ctx, StaffAs(_cashierStaffId), ClockAt(at), ConfigPolicy());
         var result = await handler.Handle(new GetMySchedule.Query(null), CancellationToken.None);
 

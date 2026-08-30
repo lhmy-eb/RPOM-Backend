@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Scheduling;
 
@@ -23,7 +24,7 @@ public static class ExpireSwapsOnWorkDate
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
             DateTime now = clock.UtcNow;
-            DateOnly today = DateOnly.FromDateTime(now);
+            DateOnly today = VietnamTime.DateOf(now);
 
             List<ShiftSwapRequest> toExpire = await (
                 from r in db.ShiftSwapRequests

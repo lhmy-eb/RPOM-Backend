@@ -1,3 +1,5 @@
+using Rpom.Application.Common;
+
 namespace Rpom.Application.Ai.LockSuggestions.Engine;
 
 /// <summary>
@@ -9,7 +11,9 @@ public static class HorizonResolver
 {
     public static DateTime DefaultUntil(DateTime now)
     {
-        var six = now.Date.AddHours(6);
-        return now < six ? six : six.AddDays(1);
+        // 06:00 GIỜ VIỆT NAM — mốc kết thúc Ca Đêm, tức mép ngày nghiệp vụ. Lấy 06:00 UTC là rơi
+        // vào 13:00 chiều giờ VN, sai hẳn ý nghĩa "tới lần nhập hàng kế tiếp".
+        DateTime six = VietnamTime.ToUtc(VietnamTime.DateOf(now), new TimeOnly(6, 0));
+        return now < six ? six : VietnamTime.ToUtc(VietnamTime.DateOf(now).AddDays(1), new TimeOnly(6, 0));
     }
 }

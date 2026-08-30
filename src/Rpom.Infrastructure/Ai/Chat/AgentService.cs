@@ -6,6 +6,7 @@ using Pgvector.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Ai;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Common;
 using Rpom.Domain.Ai;
 using Msg = Rpom.Infrastructure.Ai.Chat.AzureChatCompletionClient.ChatMessage;
 
@@ -38,7 +39,8 @@ internal sealed class AgentService(
         // System prompt carries today's date so the model resolves relative dates itself.
         var messages = new List<Msg>
         {
-            new() { Role = "system", Content = AssistantTools.BuildSystemPrompt(now) },
+            // Ngày Việt Nam: mô hình dùng nó để hiểu "hôm nay", "hôm qua" của người dùng.
+            new() { Role = "system", Content = AssistantTools.BuildSystemPrompt(VietnamTime.Local(now)) },
         };
 
         // Replay prior turns of THIS conversation (current session only) so follow-up questions

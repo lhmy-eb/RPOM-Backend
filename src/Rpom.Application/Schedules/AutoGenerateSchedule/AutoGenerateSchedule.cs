@@ -7,6 +7,7 @@ using Rpom.Application.Abstraction.Scheduling;
 using Rpom.Application.Abstraction.Versioning;
 using Rpom.Application.Configuration;
 using Rpom.Application.Scheduling;
+using Rpom.Application.Common;
 using Rpom.Domain.Common;
 using Rpom.Domain.Scheduling;
 
@@ -39,7 +40,7 @@ public static class AutoGenerateSchedule
             }
 
             DateTime now = clock.UtcNow;
-            DateOnly today = DateOnly.FromDateTime(now);
+            DateOnly today = VietnamTime.DateOf(now);
             DateOnly thisMonday = ScheduleWeek.MondayOf(today);
             DateOnly nextMonday = thisMonday.AddDays(7);
 

@@ -6,6 +6,8 @@ using Rpom.Domain.Common;
 using Rpom.Domain.Documents;
 using Rpom.Domain.Sales;
 
+using Rpom.Application.Common;
+
 namespace Rpom.Application.Reports.RevenueReport;
 
 public static class RevenueReport
@@ -199,8 +201,8 @@ public static class RevenueReport
             // --- Vouchers: total cash-in (Receive) / cash-out (Payment) in the period ---
             // Filtered by the voucher's DocumentDate; only ACTIVE documents count.
             // Counter filter applies (vouchers carry CounterId); Area/Shift do not apply.
-            var docFrom = DateOnly.FromDateTime(from);
-            var docTo = DateOnly.FromDateTime(to);
+            DateOnly docFrom = q.Filter.ResolveFromDate(now);
+            DateOnly docTo = q.Filter.ResolveToDate(now);
 
             var receiveQuery = db.Receives.Where(r => r.Document.Status == DocumentStatus.Active
                 && r.Document.DocumentDate >= docFrom && r.Document.DocumentDate <= docTo);
@@ -219,23 +221,25 @@ public static class RevenueReport
 
             // --- Daily trend: current period vs the immediately-preceding period of
             //     equal length, one slot per calendar day, aligned by offset. ---
-            int dayCount = (to.Date - from.Date).Days + 1;
-            var trendPrevFrom = from.Date.AddDays(-dayCount);
-            var trendPrevTo = from.Date.AddTicks(-1);
+            int dayCount = docTo.DayNumber - docFrom.DayNumber + 1;
+            var trendPrevFrom = VietnamTime.StartOfDayUtc(docFrom.AddDays(-dayCount));
+            var trendPrevTo = from.AddTicks(-1);
+            // Gom theo NGÀY VIỆT NAM nên phải kéo về bộ nhớ: VietnamTime không dịch sang SQL được.
+            // Khoảng đã bị filter chặn nên số dòng có giới hạn.
             var prevDailyRevenue = (await FilteredInvoices(trendPrevFrom, trendPrevTo)
-                    .GroupBy(i => i.ClosedAt.Date)
-                    .Select(g => new { Day = g.Key, Revenue = g.Sum(i => i.TotalAmount) })
+                    .Select(i => new { i.ClosedAt, i.TotalAmount })
                     .ToListAsync(ct))
-                .ToDictionary(x => x.Day, x => x.Revenue);
+                .GroupBy(i => VietnamTime.DateOf(i.ClosedAt))
+                .ToDictionary(g => g.Key, g => g.Sum(i => i.TotalAmount));
             var curDailyRevenue = invoices
-                .GroupBy(i => i.ClosedAt.Date)
+                .GroupBy(i => VietnamTime.DateOf(i.ClosedAt))
                 .ToDictionary(g => g.Key, g => g.Sum(i => i.TotalAmount));
 
             var revenueTrend = new List<TrendPoint>(dayCount);
             for (int d = 0; d < dayCount; d++)
             {
-                var curDay = from.Date.AddDays(d);
-                var prevDay = curDay.AddDays(-dayCount);
+                DateOnly curDay = docFrom.AddDays(d);
+                DateOnly prevDay = curDay.AddDays(-dayCount);
                 revenueTrend.Add(new TrendPoint(
                     curDay.ToString("dd/MM"),                     // real date from the filter — unique even across months
                     curDailyRevenue.GetValueOrDefault(curDay, 0m),
@@ -264,7 +268,7 @@ public static class RevenueReport
 
             return groupBy switch
             {
-                "hour" => invoices.GroupBy(i => i.ClosedAt.Hour).OrderBy(g => g.Key)
+                "hour" => invoices.GroupBy(i => VietnamTime.Local(i.ClosedAt).Hour).OrderBy(g => g.Key)
                     .Select(g => MakeRow($"{g.Key:D2}:00", g.ToList(), payByTicket)).ToList(),
                 "counter" => invoices.GroupBy(i => i.CounterId)
                     .Select(g => MakeRow($"Counter #{g.Key}", g.ToList(), payByTicket)).ToList(),
@@ -272,7 +276,7 @@ public static class RevenueReport
                     .Select(g => MakeRow($"Area #{g.Key}", g.ToList(), payByTicket)).ToList(),
                 "shift" => invoices.GroupBy(i => i.ShiftId)
                     .Select(g => MakeRow($"Shift #{g.Key}", g.ToList(), payByTicket)).ToList(),
-                _ => invoices.GroupBy(i => i.ClosedAt.Date).OrderBy(g => g.Key)
+                _ => invoices.GroupBy(i => VietnamTime.DateOf(i.ClosedAt)).OrderBy(g => g.Key)
                     .Select(g => MakeRow(g.Key.ToString("yyyy-MM-dd"), g.ToList(), payByTicket)).ToList()
             };
         }

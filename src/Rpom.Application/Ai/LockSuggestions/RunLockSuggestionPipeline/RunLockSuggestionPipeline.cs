@@ -6,6 +6,7 @@ using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
 using Rpom.Application.Ai.LockSuggestions.Engine;
 using Rpom.Application.Configuration;
+using Rpom.Application.Common;
 using Rpom.Domain.Ai;
 using Rpom.Domain.Common;
 
@@ -219,15 +220,16 @@ public static class RunLockSuggestionPipeline
         {
             var shifts = await db.Shifts.Where(s => s.IsActive)
                 .Select(s => new { s.BeginTime, s.EndTime, s.IsNextDay }).ToListAsync(ct);
-            TimeOnly t = TimeOnly.FromDateTime(now);
+            // Giờ treo tường Việt Nam — xem chú thích ở LockSuggestionTools.GetCurrentSituationAsync.
+            TimeOnly t = VietnamTime.TimeOf(now);
+            DateOnly localDate = VietnamTime.DateOf(now);
             foreach (var s in shifts)
             {
                 bool inShift = s.IsNextDay ? t >= s.BeginTime || t < s.EndTime
                                            : t >= s.BeginTime && t < s.EndTime;
                 if (!inShift) continue;
-                DateTime end = now.Date.Add(s.EndTime.ToTimeSpan());
-                if (s.IsNextDay && t >= s.BeginTime) end = end.AddDays(1);
-                return end;
+                DateOnly endDate = s.IsNextDay && t >= s.BeginTime ? localDate.AddDays(1) : localDate;
+                return VietnamTime.ToUtc(endDate, s.EndTime);
             }
             return HorizonResolver.DefaultUntil(now); // gap between shifts: fall back
         }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
+using Rpom.Application.Common;
 using Rpom.Application.Abstraction.Pricing;
 
 namespace Rpom.Infrastructure.Pricing;
@@ -13,9 +14,14 @@ internal sealed class MenuPriceResolver(IDbContext db) : IMenuPriceResolver
     public async Task<MenuPriceResolution> ResolveAsync(
         int areaId, DateTime at, IReadOnlyCollection<int> itemIds, CancellationToken ct)
     {
-        var time = TimeOnly.FromDateTime(at);
-        var today = DateOnly.FromDateTime(at);
-        int dayBit = 1 << (((int)at.DayOfWeek + 6) % 7); // Mon=bit0 … Sun=bit6
+        // Cửa sổ giờ, ngày hiệu lực và day mask đều là giá trị GIỜ VIỆT NAM do người dùng nhập
+        // ("khung giá 17:00–20:00", "bảng giá từ 01/09", "chỉ thứ Hai"), còn `at` là mốc UTC. Đọc
+        // thẳng ra là lệch 7 tiếng: khung 17:00–20:00 chạy vào 00:00–03:00, bảng giá bắt đầu lúc
+        // 07:00 sáng, và thứ vẫn là hôm qua suốt 00:00–07:00.
+        DateTime local = VietnamTime.Local(at);
+        var time = TimeOnly.FromDateTime(local);
+        var today = DateOnly.FromDateTime(local);
+        int dayBit = 1 << (((int)local.DayOfWeek + 6) % 7); // Mon=bit0 … Sun=bit6
 
         // Active price table currently IN EFFECT (date window). Tie-break: a dated table
         // beats an open-ended one, newest BeginDate, then newest row.
