@@ -465,16 +465,25 @@ public static class SplitTicket
                 // Số lượng ở nguồn trừ theo số THÔ: gửi 6, trả −3, tách 3 → dòng gốc còn 3 và dòng
                 // −3 nằm yên, phiếu nguồn ròng 0. Validate ở trên đã chặn m > ròng nên hiệu không
                 // bao giờ âm; nó chỉ chạm 0 khi không có hoàn trả và tách trọn vẹn.
-                oi.Quantity -= m;
-                oi.UpdatedAt = now;
-
-                if (oi.Quantity == 0m)
+                if (m >= oi.Quantity)
                 {
+                    // Tách trọn cả dòng — chỉ xảy ra khi không có hoàn trả, vì validate đã chặn
+                    // m > ròng. Giữ NGUYÊN số lượng và chỉ lật trạng thái, đúng hình dạng mà
+                    // CancelOrderItem dùng cho full-line cancel (:91-99). Rút số lượng về 0 sẽ đẻ
+                    // ra dòng CANCELLED mang SL 0, phá bất biến "dòng CANCELLED luôn mang SL dương"
+                    // mà phần còn lại của hệ thống dựa vào — FE gom dòng huỷ theo TỔNG số lượng
+                    // nên một dòng SL 0 biến mất khỏi màn hình, đúng cái mà việc giữ dòng lại
+                    // nhằm tránh.
                     oi.Status = OrderItemStatus.Cancelled;
                     oi.CancelledAt = now;
                     oi.CancelledByStaffId = staffId;
                     oi.CancellationNote = $"Tách toàn bộ sang hoá đơn {dest.Code}";
                 }
+                else
+                {
+                    oi.Quantity -= m;
+                }
+                oi.UpdatedAt = now;
 
                 var copy = new OrderItem
                 {
