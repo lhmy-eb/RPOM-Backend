@@ -83,6 +83,7 @@ public static class GetMenu
         int ItemId,
         string Name,
         decimal ExtraPrice,
+        decimal DisplayExtraPrice,
         int MinPerModifier,
         int MaxPerModifier,
         long DisplayOrder,
@@ -208,7 +209,14 @@ public static class GetMenu
 
             // Set-menu specs for set items.
             var setItemIds = pricedItems.Where(i => i.IsSetMenu).Select(i => i.Id).ToList();
-            Dictionary<int, SetMenuSpec> setSpecs = await LoadSetMenuSpecsAsync(setItemIds, table.AreaId, ct);
+            // A modifier's surcharge is taxed at the SET MENU's rate, not the option's own:
+            // PricingCalculator folds ChoicePricePerUnit into LineSubtotal and applies the one
+            // VatPercent the line carries.
+            var vatBySetItem = pricedItems
+                .Where(i => i.IsSetMenu)
+                .ToDictionary(i => i.Id, i => i.VatPercent);
+            Dictionary<int, SetMenuSpec> setSpecs =
+                await LoadSetMenuSpecsAsync(setItemIds, vatBySetItem, table.AreaId, ct);
 
             // Subtree rollup (Cách A): expand each item's direct categories to include
             // their visible ancestors (parsed from Category.Path), so clicking a parent
@@ -274,7 +282,10 @@ public static class GetMenu
         }
 
         private async Task<Dictionary<int, SetMenuSpec>> LoadSetMenuSpecsAsync(
-            IReadOnlyList<int> setItemIds, int areaId, CancellationToken ct)
+            IReadOnlyList<int> setItemIds,
+            IReadOnlyDictionary<int, decimal> vatBySetItem,
+            int areaId,
+            CancellationToken ct)
         {
             if (setItemIds.Count == 0)
             {
@@ -362,6 +373,8 @@ public static class GetMenu
                         lockedInSetMenu.Contains(x.ComponentItemId!.Value)))
                     .ToList();
 
+                decimal setVatPercent = vatBySetItem.GetValueOrDefault(setId, 0m);
+
                 var choices = d
                     .Where(x => x.DetailType == SetMenuDetailType.ChoiceCategory && x.ChoiceCategoryId != null)
                     .Select(x => choiceCategories.FirstOrDefault(c => c.Id == x.ChoiceCategoryId!.Value))
@@ -371,6 +384,14 @@ public static class GetMenu
                         var mods = (modifiersByCc.GetValueOrDefault(cc!.Id) ?? new())
                             .Select(m => new ModifierSpec(
                                 m.ModifierId, m.ItemId, m.Name, m.ExtraPrice,
+                                // Modifier.ExtraPrice is always stored pre-VAT (it feeds
+                                // ChoicePricePerUnit, which PricingCalculator treats as pre-VAT),
+                                // so the all-in figure the order screen shows is derived here —
+                                // same rounding key as MenuItem.DisplayPrice.
+                                Money.Round(
+                                    m.ExtraPrice * (1 + setVatPercent / 100m),
+                                    rc,
+                                    RoundingKeys.MenuDisplay),
                                 m.MinPerModifier, m.MaxPerModifier, m.DisplayOrder,
                                 lockedInSetMenu.Contains(m.ItemId)))
                             .ToList();
