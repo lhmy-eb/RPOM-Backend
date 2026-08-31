@@ -13,7 +13,7 @@ public static class GetCancellationReasons
         int Id,
         string Code,
         string Name,
-        short DisplayOrder);
+        long DisplayOrder);
 
     internal sealed class Handler(IDbContext dbContext)
         : IQueryHandler<Query, IReadOnlyList<CancellationReasonItem>>

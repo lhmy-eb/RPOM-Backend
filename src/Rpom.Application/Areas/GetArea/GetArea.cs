@@ -15,7 +15,7 @@ public static class GetArea
         int CounterId,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         bool IsVip,
         DateTime CreatedAt,

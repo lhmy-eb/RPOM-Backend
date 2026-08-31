@@ -15,7 +15,7 @@ public static class ListKitchenStations
         string Code,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt);

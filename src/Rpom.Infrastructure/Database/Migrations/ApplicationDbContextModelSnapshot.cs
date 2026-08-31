@@ -40,10 +40,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("code");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<string>("Name")
@@ -77,10 +77,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("code");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<int>("ModuleId")
@@ -126,10 +126,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<string>("Name")
@@ -175,10 +175,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<string>("Name")
@@ -1850,10 +1850,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool>("IsActive")
@@ -1921,10 +1921,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool>("IsActive")
@@ -2127,10 +2127,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<decimal>("ExtraPrice")
@@ -2456,10 +2456,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("detail_type");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool?>("IsFixed")
@@ -2739,10 +2739,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("discount_value");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<int?>("ItemId")
@@ -2987,10 +2987,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("description");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool>("IsActive")
@@ -3649,10 +3649,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("description");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool>("IsActive")
@@ -3720,10 +3720,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool>("IsActive")
@@ -3888,10 +3888,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool>("IsActive")
@@ -4371,10 +4371,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<decimal>("FaceValue")
@@ -5072,10 +5072,10 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("description");
 
-                    b.Property<short>("DisplayOrder")
+                    b.Property<long>("DisplayOrder")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("smallint")
-                        .HasDefaultValue((short)0)
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
                         .HasColumnName("display_order");
 
                     b.Property<bool>("IsActive")

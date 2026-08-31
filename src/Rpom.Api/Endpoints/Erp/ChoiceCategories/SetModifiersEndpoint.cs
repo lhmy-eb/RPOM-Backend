@@ -31,7 +31,7 @@ internal sealed class SetModifiersEndpoint : IEndpoint
             .WithSummary("Replace all modifiers of a choice category.")
             .WithDescription("""
     Request: route id (int); JSON body { modifiers:[{ itemId:int, extraPrice:decimal,
-    minPerModifier:int, maxPerModifier:int, displayOrder:short, isActive:bool }] }. Response: 200 OK —
+    minPerModifier:int, maxPerModifier:int, displayOrder:long, isActive:bool }] }. Response: 200 OK —
     JSON SetModifiers.Response { choiceCategoryId, inserted, updated, deleted, total }.
 """);
     }
@@ -43,6 +43,6 @@ internal sealed class SetModifiersEndpoint : IEndpoint
         decimal ExtraPrice,
         int MinPerModifier,
         int MaxPerModifier,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive);
 }

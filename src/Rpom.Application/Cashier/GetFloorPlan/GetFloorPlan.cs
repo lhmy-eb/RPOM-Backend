@@ -35,7 +35,7 @@ public static class GetFloorPlan
     public sealed record AreaDto(
         int AreaId,
         string AreaName,
-        short DisplayOrder,
+        long DisplayOrder,
         decimal ServiceChargePercent,
         FloorStats Stats,
         IReadOnlyList<TableDto> Tables);

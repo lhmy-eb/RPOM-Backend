@@ -29,7 +29,7 @@ internal sealed class UpdateAreaEndpoint : IEndpoint
             .WithSummary("Update an area.")
             .WithDescription("""
     Request: route id (int); JSON body { counterId:int, name:string, description?:string,
-    displayOrder:short, isActive:bool }. Response: 200 OK — JSON UpdateArea.Response.
+    displayOrder:long, isActive:bool }. Response: 200 OK — JSON UpdateArea.Response.
 """);
     }
 
@@ -37,7 +37,7 @@ internal sealed class UpdateAreaEndpoint : IEndpoint
         int CounterId,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         bool IsVip = false);
 }

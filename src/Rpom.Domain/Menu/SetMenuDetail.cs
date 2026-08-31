@@ -29,7 +29,7 @@ public class SetMenuDetail : Entity
     /// <summary>Component-only: if true, customer cannot skip/replace. NULL when CHOICE_CATEGORY.</summary>
     public bool? IsFixed { get; set; }
 
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

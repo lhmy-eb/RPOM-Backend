@@ -58,13 +58,14 @@ public static class CreateItem
     {
         public Validator()
         {
-            RuleFor(x => x.Code).NotEmpty().MaximumLength(50);
-            RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.Description).MaximumLength(500);
-            RuleFor(x => x.ImageUrl).MaximumLength(500);
-            RuleFor(x => x.BaseUomId).GreaterThan(0);
-            RuleFor(x => x.VatPercent).InclusiveBetween(0m, 100m);
-            RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0m).When(x => x.LowStockThreshold.HasValue);
+            RuleFor(x => x.Code).NotEmpty().MaximumLength(50).WithName("Mã hàng hoá");
+            RuleFor(x => x.Name).NotEmpty().MaximumLength(200).WithName("Tên hàng hoá");
+            RuleFor(x => x.Description).MaximumLength(500).WithName("Mô tả");
+            RuleFor(x => x.ImageUrl).MaximumLength(500).WithName("Ảnh");
+            RuleFor(x => x.BaseUomId).GreaterThan(0).WithName("Đơn vị tính");
+            RuleFor(x => x.VatPercent).InclusiveBetween(0m, 100m).WithName("VAT %");
+            RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0m)
+                .When(x => x.LowStockThreshold.HasValue).WithName("Ngưỡng cảnh báo");
             // Sellable items must have a prep time; raw materials must not. Which one this is
             // depends on the category root, so the handler enforces presence — here we only
             // range-check a supplied value.

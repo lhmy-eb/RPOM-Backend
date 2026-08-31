@@ -36,7 +36,7 @@ internal sealed class UpdateDiscountPolicyEndpoint : IEndpoint
     Request: route id (int); JSON body { code:string, name:string, description?:string,
     discountType:'TICKET_THRESHOLD'|'QUANTITY_ITEM', isAutoApply:bool, daysOfWeek?:string,
     isActive:bool, conditions:[{ thresholdAmount?:decimal, itemId?:int, quantityThreshold?:decimal,
-    areaId?:int, applyType:'PERCENT'|'FIXED', discountValue:decimal, displayOrder:short }] }. Response:
+    areaId?:int, applyType:'PERCENT'|'FIXED', discountValue:decimal, displayOrder:long }] }. Response:
     200 OK — JSON UpdateDiscountPolicy.Response.
 """);
     }
@@ -58,5 +58,5 @@ internal sealed class UpdateDiscountPolicyEndpoint : IEndpoint
         int? AreaId,
         string ApplyType,
         decimal DiscountValue,
-        short DisplayOrder);
+        long DisplayOrder);
 }

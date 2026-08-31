@@ -27,8 +27,8 @@ internal sealed class UpdateKitchenStationEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Update a kitchen station.")
             .WithDescription(
-                "Request: route id (int); JSON body { code:string, name:string, description?:string, displayOrder:short, isActive:bool }. Response: 200 OK — JSON UpdateKitchenStation.Response.");
+                "Request: route id (int); JSON body { code:string, name:string, description?:string, displayOrder:long, isActive:bool }. Response: 200 OK — JSON UpdateKitchenStation.Response.");
     }
 
-    internal sealed record Request(string Code, string Name, string? Description, short DisplayOrder, bool IsActive);
+    internal sealed record Request(string Code, string Name, string? Description, long DisplayOrder, bool IsActive);
 }

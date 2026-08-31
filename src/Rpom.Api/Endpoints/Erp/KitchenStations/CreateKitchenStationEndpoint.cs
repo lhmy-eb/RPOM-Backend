@@ -26,8 +26,8 @@ internal sealed class CreateKitchenStationEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Create a kitchen station.")
             .WithDescription(
-                "Request: JSON body { code:string, name:string, description?:string, displayOrder:short, isActive:bool }. Response: 201 Created — Location header; JSON body with new kitchen station id.");
+                "Request: JSON body { code:string, name:string, description?:string, displayOrder:long, isActive:bool }. Response: 201 Created — Location header; JSON body with new kitchen station id.");
     }
 
-    internal sealed record Request(string Code, string Name, string? Description, short DisplayOrder, bool IsActive);
+    internal sealed record Request(string Code, string Name, string? Description, long DisplayOrder, bool IsActive);
 }

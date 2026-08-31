@@ -26,8 +26,8 @@ public static class Login
     {
         public Validator()
         {
-            RuleFor(x => x.Username).NotEmpty().MaximumLength(50);
-            RuleFor(x => x.Password).NotEmpty().MaximumLength(255);
+            RuleFor(x => x.Username).NotEmpty().MaximumLength(50).WithName("Tên đăng nhập");
+            RuleFor(x => x.Password).NotEmpty().MaximumLength(255).WithName("Mật khẩu");
         }
     }
 

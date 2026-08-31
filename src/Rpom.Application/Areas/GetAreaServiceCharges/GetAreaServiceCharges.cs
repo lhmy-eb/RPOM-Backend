@@ -20,7 +20,7 @@ public static class GetAreaServiceCharges
         string AreaName,
         int CounterId,
         string CounterName,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         decimal ServiceChargePercent,
         decimal ServiceChargeVatPercent);

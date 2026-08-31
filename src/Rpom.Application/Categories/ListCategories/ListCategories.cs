@@ -18,7 +18,7 @@ public static class ListCategories
         int? ParentId,
         string Path,
         short Level,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         int ItemCount,
         int ChildCount,

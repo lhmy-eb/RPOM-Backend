@@ -27,7 +27,7 @@ internal sealed class CreateAreaEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Create an area under a counter.")
             .WithDescription("""
-    Request: JSON body { counterId:int, name:string, description?:string, displayOrder:short,
+    Request: JSON body { counterId:int, name:string, description?:string, displayOrder:long,
     isActive:bool }. Response: 201 Created — Location header; JSON body with new area id.
 """);
     }
@@ -36,7 +36,7 @@ internal sealed class CreateAreaEndpoint : IEndpoint
         int CounterId,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         bool IsVip = false);
 }

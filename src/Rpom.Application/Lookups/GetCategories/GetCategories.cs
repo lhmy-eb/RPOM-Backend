@@ -9,7 +9,7 @@ public static class GetCategories
 {
     public sealed record Query : IQuery<IReadOnlyList<CategoryItem>>;
 
-    public sealed record CategoryItem(int Id, string Name, int? ParentId, short DisplayOrder);
+    public sealed record CategoryItem(int Id, string Name, int? ParentId, long DisplayOrder);
 
     internal sealed class Handler(IDbContext dbContext) : IQueryHandler<Query, IReadOnlyList<CategoryItem>>
     {

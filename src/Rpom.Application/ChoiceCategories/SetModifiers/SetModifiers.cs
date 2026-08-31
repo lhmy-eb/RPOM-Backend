@@ -24,7 +24,7 @@ public static class SetModifiers
         decimal ExtraPrice,
         int MinPerModifier,
         int MaxPerModifier,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive);
 
     public sealed record Command(

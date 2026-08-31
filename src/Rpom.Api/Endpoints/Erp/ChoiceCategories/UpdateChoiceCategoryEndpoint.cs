@@ -29,7 +29,7 @@ internal sealed class UpdateChoiceCategoryEndpoint : IEndpoint
             .WithSummary("Update a choice category.")
             .WithDescription("""
     Request: route id (int); JSON body { name:string, note?:string, minChoice:short, maxChoice?:short,
-    displayOrder:short, isActive:bool }. Response: 200 OK — JSON UpdateChoiceCategory.Response.
+    displayOrder:long, isActive:bool }. Response: 200 OK — JSON UpdateChoiceCategory.Response.
 """);
     }
 
@@ -38,6 +38,6 @@ internal sealed class UpdateChoiceCategoryEndpoint : IEndpoint
         string? Note,
         short MinChoice,
         short? MaxChoice,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive);
 }

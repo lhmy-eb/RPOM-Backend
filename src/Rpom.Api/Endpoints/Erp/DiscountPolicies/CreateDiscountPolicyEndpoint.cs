@@ -36,7 +36,7 @@ internal sealed class CreateDiscountPolicyEndpoint : IEndpoint
     Request: JSON body { code:string, name:string, description?:string,
     discountType:'TICKET_THRESHOLD'|'QUANTITY_ITEM', isAutoApply:bool, daysOfWeek?:string,
     isActive:bool, conditions:[{ thresholdAmount?:decimal, itemId?:int, quantityThreshold?:decimal,
-    areaId?:int, applyType:'PERCENT'|'FIXED', discountValue:decimal, displayOrder:short }] }. Response:
+    areaId?:int, applyType:'PERCENT'|'FIXED', discountValue:decimal, displayOrder:long }] }. Response:
     201 Created — Location header; JSON body with new policy id.
 """);
     }
@@ -58,5 +58,5 @@ internal sealed class CreateDiscountPolicyEndpoint : IEndpoint
         int? AreaId,
         string ApplyType,
         decimal DiscountValue,
-        short DisplayOrder);
+        long DisplayOrder);
 }

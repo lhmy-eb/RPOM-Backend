@@ -19,7 +19,7 @@ public static class CreateChoiceCategory
         string? Note,
         short MinChoice,
         short? MaxChoice,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive) : ICommand<Response>;
 
     public sealed record Response(
@@ -28,7 +28,7 @@ public static class CreateChoiceCategory
         string? Note,
         short MinChoice,
         short? MaxChoice,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt);
@@ -43,7 +43,7 @@ public static class CreateChoiceCategory
             RuleFor(x => x.MaxChoice)
                 .GreaterThanOrEqualTo(x => x.MinChoice)
                 .When(x => x.MaxChoice.HasValue);
-            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo((short)0);
+            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0L);
         }
     }
 

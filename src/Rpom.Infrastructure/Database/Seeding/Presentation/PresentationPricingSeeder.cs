@@ -248,5 +248,5 @@ public sealed class PresentationPricingSeeder(
         decimal Threshold,
         string ApplyType,
         decimal Value,
-        short DisplayOrder);
+        long DisplayOrder);
 }

@@ -35,10 +35,10 @@ public static class CreateUom
         {
             RuleFor(x => x.Code)
                 .NotEmpty()
-                .Must(c => !string.IsNullOrWhiteSpace(c)).WithMessage("Code must not be whitespace only.")
-                .MaximumLength(20);
-            RuleFor(x => x.Name).NotEmpty().MaximumLength(50);
-            RuleFor(x => x.Description).MaximumLength(200);
+                .Must(c => !string.IsNullOrWhiteSpace(c)).WithMessage("Mã đơn vị không được chỉ gồm khoảng trắng.")
+                .MaximumLength(20).WithName("Mã đơn vị");
+            RuleFor(x => x.Name).NotEmpty().MaximumLength(50).WithName("Tên đơn vị");
+            RuleFor(x => x.Description).MaximumLength(200).WithName("Mô tả");
         }
     }
 

@@ -12,7 +12,7 @@ public class Counter : Entity
     public int Id { get; set; }
     public string Name { get; set; } = null!;
     public string? Note { get; set; }
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

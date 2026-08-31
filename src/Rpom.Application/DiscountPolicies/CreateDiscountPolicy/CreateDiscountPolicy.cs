@@ -21,7 +21,7 @@ public static class CreateDiscountPolicy
         int? AreaId,
         string ApplyType,
         decimal DiscountValue,
-        short DisplayOrder);
+        long DisplayOrder);
 
     public sealed record Command(
         string Code,
@@ -57,7 +57,7 @@ public static class CreateDiscountPolicy
                 c.RuleFor(x => x.DiscountValue).LessThanOrEqualTo(100)
                     .When(x => x.ApplyType == DiscountApplyType.Percent)
                     .WithMessage("PERCENT discount value must be 0..100.");
-                c.RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo((short)0);
+                c.RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0L);
             });
 
             RuleForEach(x => x.Conditions)

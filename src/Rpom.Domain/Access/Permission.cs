@@ -17,7 +17,7 @@ public class Permission : Entity
     public string Name { get; set; } = null!;
     public string? Description { get; set; }
     public int PermissionGroupId { get; set; }
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
 
     public virtual PermissionGroup PermissionGroup { get; set; } = null!;
 

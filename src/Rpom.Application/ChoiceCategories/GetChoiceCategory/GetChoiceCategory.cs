@@ -16,7 +16,7 @@ public static class GetChoiceCategory
         string? Note,
         short MinChoice,
         short? MaxChoice,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt,
@@ -29,7 +29,7 @@ public static class GetChoiceCategory
         decimal ExtraPrice,
         int MinPerModifier,
         int MaxPerModifier,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive);
 
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>

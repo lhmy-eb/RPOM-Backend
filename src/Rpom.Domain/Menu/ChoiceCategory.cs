@@ -19,7 +19,7 @@ public class ChoiceCategory : Entity
     /// <summary>Maximum; NULL = unlimited.</summary>
     public short? MaxChoice { get; set; }
 
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

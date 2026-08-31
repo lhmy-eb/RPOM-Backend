@@ -15,7 +15,7 @@ public class Module : Entity
     public string Code { get; set; } = null!;
 
     public string Name { get; set; } = null!;
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
 
     public virtual ICollection<Page> Pages { get; set; } = new List<Page>();
 }

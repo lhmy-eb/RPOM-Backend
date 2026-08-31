@@ -25,7 +25,7 @@ public static class UpsertSetMenu
         decimal? Quantity,
         bool? IsFixed,
         int? ChoiceCategoryId,
-        short DisplayOrder);
+        long DisplayOrder);
 
     public sealed record Command(
         int ItemId,

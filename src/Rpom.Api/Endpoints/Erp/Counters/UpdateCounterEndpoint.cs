@@ -27,8 +27,8 @@ internal sealed class UpdateCounterEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Update a counter.")
             .WithDescription(
-                "Request: route id (int); JSON body { name:string, note?:string, displayOrder:short, isActive:bool }. Response: 200 OK — JSON UpdateCounter.Response.");
+                "Request: route id (int); JSON body { name:string, note?:string, displayOrder:long, isActive:bool }. Response: 200 OK — JSON UpdateCounter.Response.");
     }
 
-    internal sealed record Request(string Name, string? Note, short DisplayOrder, bool IsActive);
+    internal sealed record Request(string Name, string? Note, long DisplayOrder, bool IsActive);
 }

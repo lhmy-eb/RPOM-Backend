@@ -23,7 +23,7 @@ public class Modifier : Entity
     /// <summary>Per-option upper bound; e.g. 1 = at most 1, 5 = up to 5 times.</summary>
     public int MaxPerModifier { get; set; } = 1;
 
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

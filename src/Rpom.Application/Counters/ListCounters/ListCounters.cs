@@ -14,7 +14,7 @@ public static class ListCounters
         int Id,
         string Name,
         string? Note,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt);

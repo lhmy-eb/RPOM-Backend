@@ -27,7 +27,7 @@ public class Category : Entity
     /// <summary>Depth in tree; root = 0. Denormalized cache.</summary>
     public short Level { get; set; }
 
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
