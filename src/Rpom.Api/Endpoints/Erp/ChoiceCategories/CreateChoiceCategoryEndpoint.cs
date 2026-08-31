@@ -28,7 +28,7 @@ internal sealed class CreateChoiceCategoryEndpoint : IEndpoint
             .WithSummary("Create a choice category.")
             .WithDescription("""
     Request: JSON body { name:string, note?:string, minChoice:short, maxChoice?:short,
-    displayOrder:short, isActive:bool }. Response: 201 Created — Location header; JSON body with new
+    displayOrder:long, isActive:bool }. Response: 201 Created — Location header; JSON body with new
     choice-category id.
 """);
     }
@@ -38,6 +38,6 @@ internal sealed class CreateChoiceCategoryEndpoint : IEndpoint
         string? Note,
         short MinChoice,
         short? MaxChoice,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive);
 }

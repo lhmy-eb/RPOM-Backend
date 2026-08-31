@@ -16,7 +16,7 @@ public class Area : Entity
 
     public string Name { get; set; } = null!;
     public string? Description { get; set; }
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;
 
     /// <summary>

@@ -36,7 +36,7 @@ public class DiscountPolicyCondition : Entity
     /// <summary>PERCENT: 0-100 percentage. FIXED: VND amount.</summary>
     public decimal DiscountValue { get; set; }
 
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

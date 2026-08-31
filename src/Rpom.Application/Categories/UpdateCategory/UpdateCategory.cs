@@ -24,7 +24,7 @@ public static class UpdateCategory
         string Name,
         string? Description,
         int? ParentId,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive) : ICommand<Response>;
 
     public sealed record Response(
@@ -35,7 +35,7 @@ public static class UpdateCategory
         int? ParentId,
         string Path,
         short Level,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         int ItemCount,
         int ChildCount,
@@ -46,11 +46,11 @@ public static class UpdateCategory
     {
         public Validator()
         {
-            RuleFor(x => x.Id).GreaterThan(0);
-            RuleFor(x => x.Code).NotEmpty().MaximumLength(50);
-            RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.Description).MaximumLength(500);
-            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo((short)0);
+            RuleFor(x => x.Id).GreaterThan(0).WithName("Nhóm hàng");
+            RuleFor(x => x.Code).NotEmpty().MaximumLength(50).WithName("Mã nhóm");
+            RuleFor(x => x.Name).NotEmpty().MaximumLength(200).WithName("Tên nhóm");
+            RuleFor(x => x.Description).MaximumLength(500).WithName("Mô tả");
+            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0L).WithName("Thứ tự");
         }
     }
 

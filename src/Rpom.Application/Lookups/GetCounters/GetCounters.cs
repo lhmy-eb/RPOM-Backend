@@ -9,7 +9,7 @@ public static class GetCounters
 {
     public sealed record Query : IQuery<IReadOnlyList<CounterItem>>;
 
-    public sealed record CounterItem(int Id, string Name, short DisplayOrder);
+    public sealed record CounterItem(int Id, string Name, long DisplayOrder);
 
     internal sealed class Handler(IDbContext dbContext) : IQueryHandler<Query, IReadOnlyList<CounterItem>>
     {

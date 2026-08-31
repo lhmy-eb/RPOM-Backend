@@ -24,7 +24,7 @@ public static class GetKitchenAreas
         string AreaName,
         int CounterId,
         string CounterName,
-        short DisplayOrder,
+        long DisplayOrder,
         int LockedItemCount);
 
     internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff)

@@ -14,7 +14,7 @@ public static class GetCancellationReason
         int Id,
         string Code,
         string Name,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt);

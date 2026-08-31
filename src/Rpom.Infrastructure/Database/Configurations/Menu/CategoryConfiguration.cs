@@ -15,7 +15,7 @@ internal sealed class CategoryConfiguration : IEntityTypeConfiguration<Category>
         builder.Property(x => x.Description).HasMaxLength(500);
         builder.Property(x => x.Path).IsRequired().HasMaxLength(500);
         builder.Property(x => x.Level).HasDefaultValue((short)0);
-        builder.Property(x => x.DisplayOrder).HasDefaultValue((short)0);
+        builder.Property(x => x.DisplayOrder).HasDefaultValue(0L);
         builder.Property(x => x.IsActive).HasDefaultValue(true);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");

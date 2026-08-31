@@ -6,14 +6,14 @@ namespace Rpom.Infrastructure.Database.Seeding.Presentation;
 /// </summary>
 public static class PresentationSeedCatalog
 {
-    public sealed record StationSpec(string Code, string Name, string Description, short DisplayOrder);
+    public sealed record StationSpec(string Code, string Name, string Description, long DisplayOrder);
 
     public sealed record TableSpec(string Code, int SeatCount);
 
     public sealed record AreaSpec(
         string Name,
         string Description,
-        short DisplayOrder,
+        long DisplayOrder,
         decimal ServiceChargePercent,
         decimal ServiceChargeVatPercent,
         IReadOnlyList<TableSpec> Tables);
@@ -21,7 +21,7 @@ public static class PresentationSeedCatalog
     public sealed record CounterSpec(
         string Name,
         string Note,
-        short DisplayOrder,
+        long DisplayOrder,
         IReadOnlyList<AreaSpec> Areas);
 
     public sealed record SellableItemSpec(

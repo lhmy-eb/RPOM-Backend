@@ -31,7 +31,7 @@ public static class GetMenu
         string Name,
         int? ParentId,
         string Path,
-        short DisplayOrder,
+        long DisplayOrder,
         int ItemCount);
 
     public sealed record MenuItem(
@@ -75,7 +75,7 @@ public static class GetMenu
         string Name,
         short MinChoice,
         short? MaxChoice,
-        short DisplayOrder,
+        long DisplayOrder,
         IReadOnlyList<ModifierSpec> Modifiers);
 
     public sealed record ModifierSpec(
@@ -85,7 +85,7 @@ public static class GetMenu
         decimal ExtraPrice,
         int MinPerModifier,
         int MaxPerModifier,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsLocked);
 
     internal sealed class Handler(

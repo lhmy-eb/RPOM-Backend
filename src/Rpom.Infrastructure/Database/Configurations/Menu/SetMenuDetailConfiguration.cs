@@ -12,7 +12,7 @@ internal sealed class SetMenuDetailConfiguration : IEntityTypeConfiguration<SetM
 
         builder.Property(x => x.DetailType).IsRequired().HasMaxLength(20);
         builder.Property(x => x.Quantity).HasPrecision(18, 3);
-        builder.Property(x => x.DisplayOrder).HasDefaultValue((short)0);
+        builder.Property(x => x.DisplayOrder).HasDefaultValue(0L);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 

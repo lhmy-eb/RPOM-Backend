@@ -16,7 +16,7 @@ public static class ListChoiceCategories
         string? Note,
         short MinChoice,
         short? MaxChoice,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         int ModifierCount,
         DateTime CreatedAt,

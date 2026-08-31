@@ -33,7 +33,7 @@ internal sealed class UpsertSetMenuEndpoint : IEndpoint
             .WithDescription("""
     Request: route itemId (int); JSON body { description?:string, details:[{
     detailType:'COMPONENT'|'CHOICE_CATEGORY', componentItemId?:int, quantity?:decimal, isFixed?:bool,
-    choiceCategoryId?:int, displayOrder:short }] }. Response: 200 OK — JSON UpsertSetMenu.Response {
+    choiceCategoryId?:int, displayOrder:long }] }. Response: 200 OK — JSON UpsertSetMenu.Response {
     itemId, detailCount }.
 """);
     }
@@ -46,5 +46,5 @@ internal sealed class UpsertSetMenuEndpoint : IEndpoint
         decimal? Quantity,
         bool? IsFixed,
         int? ChoiceCategoryId,
-        short DisplayOrder);
+        long DisplayOrder);
 }

@@ -19,7 +19,7 @@ public static class UpdateKitchenStation
         string Code,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive) : ICommand<Response>;
 
     public sealed record Response(
@@ -27,7 +27,7 @@ public static class UpdateKitchenStation
         string Code,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt);

@@ -16,7 +16,7 @@ public class Denomination : Entity
     public string Name { get; set; } = null!;
 
     /// <summary>Typically sorted desc by FaceValue.</summary>
-    public short DisplayOrder { get; set; }
+    public long DisplayOrder { get; set; }
 
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }

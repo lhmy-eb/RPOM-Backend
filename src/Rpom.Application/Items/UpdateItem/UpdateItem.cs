@@ -63,14 +63,15 @@ public static class UpdateItem
     {
         public Validator()
         {
-            RuleFor(x => x.Id).GreaterThan(0);
-            RuleFor(x => x.Code).NotEmpty().MaximumLength(50);
-            RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.Description).MaximumLength(500);
-            RuleFor(x => x.ImageUrl).MaximumLength(500);
-            RuleFor(x => x.BaseUomId).GreaterThan(0);
-            RuleFor(x => x.VatPercent).InclusiveBetween(0m, 100m);
-            RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0m).When(x => x.LowStockThreshold.HasValue);
+            RuleFor(x => x.Id).GreaterThan(0).WithName("Hàng hoá");
+            RuleFor(x => x.Code).NotEmpty().MaximumLength(50).WithName("Mã hàng hoá");
+            RuleFor(x => x.Name).NotEmpty().MaximumLength(200).WithName("Tên hàng hoá");
+            RuleFor(x => x.Description).MaximumLength(500).WithName("Mô tả");
+            RuleFor(x => x.ImageUrl).MaximumLength(500).WithName("Ảnh");
+            RuleFor(x => x.BaseUomId).GreaterThan(0).WithName("Đơn vị tính");
+            RuleFor(x => x.VatPercent).InclusiveBetween(0m, 100m).WithName("VAT %");
+            RuleFor(x => x.LowStockThreshold).GreaterThanOrEqualTo(0m)
+                .When(x => x.LowStockThreshold.HasValue).WithName("Ngưỡng cảnh báo");
             // See CreateItem: presence depends on the category root, so only range-check here.
             RuleFor(x => x.PrepMinutes)
                 .InclusiveBetween(1, 600)

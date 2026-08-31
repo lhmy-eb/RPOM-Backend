@@ -26,7 +26,7 @@ public static class GetSetMenu
         bool? IsFixed,
         int? ChoiceCategoryId,
         string? ChoiceCategoryName,
-        short DisplayOrder);
+        long DisplayOrder);
 
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
     {

@@ -18,14 +18,14 @@ public static class UpdateCounter
         int Id,
         string Name,
         string? Note,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive) : ICommand<Response>;
 
     public sealed record Response(
         int Id,
         string Name,
         string? Note,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt);
@@ -34,10 +34,10 @@ public static class UpdateCounter
     {
         public Validator()
         {
-            RuleFor(x => x.Id).GreaterThan(0);
-            RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.Note).MaximumLength(500);
-            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo((short)0);
+            RuleFor(x => x.Id).GreaterThan(0).WithName("Quầy");
+            RuleFor(x => x.Name).NotEmpty().MaximumLength(200).WithName("Tên quầy");
+            RuleFor(x => x.Note).MaximumLength(500).WithName("Ghi chú");
+            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0L).WithName("Thứ tự");
         }
     }
 

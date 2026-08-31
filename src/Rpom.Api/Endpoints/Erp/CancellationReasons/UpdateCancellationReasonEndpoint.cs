@@ -27,8 +27,8 @@ internal sealed class UpdateCancellationReasonEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Update a cancellation reason.")
             .WithDescription(
-                "Request: route id (int); JSON body { code:string, name:string, displayOrder:short, isActive:bool }. Response: 200 OK — JSON UpdateCancellationReason.Response.");
+                "Request: route id (int); JSON body { code:string, name:string, displayOrder:long, isActive:bool }. Response: 200 OK — JSON UpdateCancellationReason.Response.");
     }
 
-    internal sealed record Request(string Code, string Name, short DisplayOrder, bool IsActive);
+    internal sealed record Request(string Code, string Name, long DisplayOrder, bool IsActive);
 }

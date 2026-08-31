@@ -33,7 +33,7 @@ public static class GetDiscountPolicy
         string? AreaName,
         string ApplyType,
         decimal DiscountValue,
-        short DisplayOrder);
+        long DisplayOrder);
 
     internal sealed class Handler(IDbContext db) : IQueryHandler<Query, Response>
     {

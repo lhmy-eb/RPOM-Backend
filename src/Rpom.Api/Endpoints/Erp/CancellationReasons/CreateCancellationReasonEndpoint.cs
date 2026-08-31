@@ -26,8 +26,8 @@ internal sealed class CreateCancellationReasonEndpoint : IEndpoint
             .ProducesProblem(StatusCodes.Status409Conflict)
             .WithSummary("Create a cancellation reason.")
             .WithDescription(
-                "Request: JSON body { code:string, name:string, displayOrder:short, isActive:bool }. Response: 201 Created — Location header; JSON body with new cancellation reason id.");
+                "Request: JSON body { code:string, name:string, displayOrder:long, isActive:bool }. Response: 201 Created — Location header; JSON body with new cancellation reason id.");
     }
 
-    internal sealed record Request(string Code, string Name, short DisplayOrder, bool IsActive);
+    internal sealed record Request(string Code, string Name, long DisplayOrder, bool IsActive);
 }

@@ -9,7 +9,7 @@ public static class GetDenominations
 {
     public sealed record Query : IQuery<IReadOnlyList<DenominationItem>>;
 
-    public sealed record DenominationItem(int Id, decimal FaceValue, string Name, short DisplayOrder);
+    public sealed record DenominationItem(int Id, decimal FaceValue, string Name, long DisplayOrder);
 
     internal sealed class Handler(IDbContext dbContext) : IQueryHandler<Query, IReadOnlyList<DenominationItem>>
     {

@@ -18,14 +18,14 @@ public static class UpdateCancellationReason
         int Id,
         string Code,
         string Name,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive) : ICommand<Response>;
 
     public sealed record Response(
         int Id,
         string Code,
         string Name,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         DateTime CreatedAt,
         DateTime UpdatedAt);

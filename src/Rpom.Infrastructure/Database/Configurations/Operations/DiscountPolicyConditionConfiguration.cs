@@ -14,7 +14,7 @@ internal sealed class DiscountPolicyConditionConfiguration : IEntityTypeConfigur
         builder.Property(x => x.QuantityThreshold).HasPrecision(18, 3);
         builder.Property(x => x.ApplyType).IsRequired().HasMaxLength(10);
         builder.Property(x => x.DiscountValue).HasPrecision(18, 2);
-        builder.Property(x => x.DisplayOrder).HasDefaultValue((short)0);
+        builder.Property(x => x.DisplayOrder).HasDefaultValue(0L);
         builder.Property(x => x.CreatedAt).HasDefaultValueSql("now()");
         builder.Property(x => x.UpdatedAt).HasDefaultValueSql("now()");
 

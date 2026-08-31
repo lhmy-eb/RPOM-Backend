@@ -9,7 +9,7 @@ public static class GetKitchenStations
 {
     public sealed record Query : IQuery<IReadOnlyList<KitchenStationItem>>;
 
-    public sealed record KitchenStationItem(int Id, string Code, string Name, short DisplayOrder);
+    public sealed record KitchenStationItem(int Id, string Code, string Name, long DisplayOrder);
 
     internal sealed class Handler(IDbContext dbContext) : IQueryHandler<Query, IReadOnlyList<KitchenStationItem>>
     {

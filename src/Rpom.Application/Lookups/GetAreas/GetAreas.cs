@@ -9,7 +9,7 @@ public static class GetAreas
 {
     public sealed record Query : IQuery<IReadOnlyList<AreaItem>>;
 
-    public sealed record AreaItem(int Id, string Name, int CounterId, short DisplayOrder);
+    public sealed record AreaItem(int Id, string Name, int CounterId, long DisplayOrder);
 
     internal sealed class Handler(IDbContext dbContext) : IQueryHandler<Query, IReadOnlyList<AreaItem>>
     {

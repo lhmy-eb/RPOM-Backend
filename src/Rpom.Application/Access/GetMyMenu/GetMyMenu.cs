@@ -15,10 +15,10 @@ public static class GetMyMenu
     public sealed record ModuleNode(
         string Code,
         string Name,
-        short DisplayOrder,
+        long DisplayOrder,
         IReadOnlyList<PageNode> Pages);
 
-    public sealed record PageNode(string Code, string Name, short DisplayOrder);
+    public sealed record PageNode(string Code, string Name, long DisplayOrder);
 
     internal sealed class Handler(IDbContext db, ICurrentStaff currentStaff)
         : IQueryHandler<Query, Response>

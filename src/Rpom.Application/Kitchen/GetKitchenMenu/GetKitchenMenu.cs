@@ -25,7 +25,7 @@ public static class GetKitchenMenu
         string Name,
         int? ParentId,
         string Path,
-        short DisplayOrder);
+        long DisplayOrder);
 
     public sealed record MenuItem(
         int ItemId,

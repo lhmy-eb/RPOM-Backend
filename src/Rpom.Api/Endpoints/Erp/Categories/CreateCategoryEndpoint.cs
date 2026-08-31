@@ -28,7 +28,7 @@ internal sealed class CreateCategoryEndpoint : IEndpoint
             .WithSummary("Create a category.")
             .WithDescription("""
     Request: JSON body { code:string, name:string, description?:string, parentId?:int,
-    displayOrder:short, isActive:bool }. Response: 201 Created — Location header; JSON body with new
+    displayOrder:long, isActive:bool }. Response: 201 Created — Location header; JSON body with new
     category id.
 """);
     }
@@ -38,6 +38,6 @@ internal sealed class CreateCategoryEndpoint : IEndpoint
         string Name,
         string? Description,
         int? ParentId,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive);
 }

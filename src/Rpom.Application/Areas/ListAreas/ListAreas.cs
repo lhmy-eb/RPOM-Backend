@@ -16,7 +16,7 @@ public static class ListAreas
         int CounterId,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         bool IsVip,
         DateTime CreatedAt,

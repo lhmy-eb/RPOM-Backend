@@ -19,7 +19,7 @@ public static class UpdateArea
         int CounterId,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         bool IsVip) : ICommand<Response>;
 
@@ -28,7 +28,7 @@ public static class UpdateArea
         int CounterId,
         string Name,
         string? Description,
-        short DisplayOrder,
+        long DisplayOrder,
         bool IsActive,
         bool IsVip,
         DateTime CreatedAt,
@@ -38,11 +38,11 @@ public static class UpdateArea
     {
         public Validator()
         {
-            RuleFor(x => x.Id).GreaterThan(0);
-            RuleFor(x => x.CounterId).GreaterThan(0);
-            RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
-            RuleFor(x => x.Description).MaximumLength(500);
-            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo((short)0);
+            RuleFor(x => x.Id).GreaterThan(0).WithName("Khu vực");
+            RuleFor(x => x.CounterId).GreaterThan(0).WithName("Quầy");
+            RuleFor(x => x.Name).NotEmpty().MaximumLength(200).WithName("Tên khu");
+            RuleFor(x => x.Description).MaximumLength(500).WithName("Mô tả");
+            RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0L).WithName("Thứ tự");
         }
     }
 
