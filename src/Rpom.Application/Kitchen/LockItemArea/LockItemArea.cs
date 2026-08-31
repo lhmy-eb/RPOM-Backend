@@ -66,9 +66,14 @@ public static class LockItemArea
             if (resolved.IsFailure) return Result.Failure<Response>(resolved.Error);
             (Item item, _, List<int> targetAreaIds) = resolved.Value;
 
-            // Không cho khoá thủ công (F5) khi món đang bị khoá do nguyên liệu (LockIngredient khoá All Area).
+            // Không cho khoá thủ công (F5) khi món đang bị khoá do nguyên liệu — chỉ xét ĐÚNG các area
+            // đang thao tác. Với món thường thì LockIngredient khoá mọi serving area nên hai cách hiểu như
+            // nhau, nhưng cascade set menu là THEO TỪNG AREA (AddContainingSetMenuLocksAsync chỉ khoá set
+            // menu ở compAreas ∩ smAreas), nên một set menu có thể bị khoá do nguyên liệu ở khu này mà tự
+            // do ở khu kia. Hỏi "có dòng nào ở bất kỳ khu nào không" sẽ chặn nhầm cả những khu còn tự do.
             bool ingredientLocked = await db.ItemAreaLocks
-                .AnyAsync(l => l.ItemId == item.Id && l.IsIngredientLock, ct);
+                .AnyAsync(l => l.ItemId == item.Id && l.IsIngredientLock
+                               && targetAreaIds.Contains(l.AreaId), ct);
             if (ingredientLocked)
                 return Result.Failure<Response>(Error.Conflict(
                     "Item.LockedByIngredient",

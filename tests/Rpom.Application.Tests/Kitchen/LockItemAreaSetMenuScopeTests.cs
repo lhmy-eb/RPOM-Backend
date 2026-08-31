@@ -96,6 +96,74 @@ public sealed class LockItemAreaSetMenuScopeTests : IAsyncLifetime
 
     private LockItemArea.Handler Handler() => new(_ctx, Staff(), Clock(), Version());
 
+    /// <summary>
+    ///     Cascade khoá do nguyên liệu là THEO TỪNG AREA với set menu, nên guard "đang khoá do nguyên liệu"
+    ///     phải xét đúng area đang thao tác. Trước đây nó hỏi "có dòng nào ở bất kỳ area nào không" → một
+    ///     set menu bị nguyên liệu khoá ở Khu 1 thì không khoá tay được ở Khu 2 nữa.
+    /// </summary>
+    [Fact]
+    public async Task IngredientLockInAnotherArea_DoesNotBlockManualLockHere()
+    {
+        int otherAreaId = await AddServingAreaAsync("Khu 2");
+        await AddIngredientLockAsync(_setMenuItemId, _areaId);
+
+        var res = await Handler().Handle(
+            new LockItemArea.Command(_setMenuItemId, [otherAreaId], AllServingAreas: false,
+                LockContainingSetMenus: false, null),
+            CancellationToken.None);
+
+        res.IsSuccess.Should().BeTrue();
+        (await _ctx.ItemAreaLocks.AnyAsync(l => l.ItemId == _setMenuItemId && l.AreaId == otherAreaId))
+            .Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task IngredientLockInThisArea_StillBlocksManualLock()
+    {
+        await AddIngredientLockAsync(_setMenuItemId, _areaId);
+
+        var res = await Handler().Handle(
+            new LockItemArea.Command(_setMenuItemId, [_areaId], AllServingAreas: false,
+                LockContainingSetMenus: false, null),
+            CancellationToken.None);
+
+        res.IsFailure.Should().BeTrue();
+        res.Error.Code.Should().Be("Item.LockedByIngredient");
+    }
+
+    /// <summary>Thêm một Area nữa phục vụ cùng Category → set menu serve ở cả hai khu.</summary>
+    private async Task<int> AddServingAreaAsync(string name)
+    {
+        var now = DateTime.UtcNow;
+        int counterId = await _ctx.Counters.Select(c => c.Id).FirstAsync();
+        int catId = await _ctx.Categories.Select(c => c.Id).FirstAsync();
+        var area = new Area
+        {
+            CounterId = counterId, Name = name, DisplayOrder = 2, IsActive = true,
+            CreatedAt = now, UpdatedAt = now,
+        };
+        _ctx.Add(area);
+        await _ctx.SaveChangesAsync();
+        _ctx.Add(new AreaMenuCategory { AreaId = area.Id, CategoryId = catId, CreatedAt = now });
+        await _ctx.SaveChangesAsync();
+        return area.Id;
+    }
+
+    /// <summary>Dòng khoá do cascade nguyên liệu, đúng như LockIngredient tạo ra.</summary>
+    private async Task AddIngredientLockAsync(int itemId, int areaId)
+    {
+        _ctx.Add(new ItemAreaLock
+        {
+            ItemId = itemId,
+            AreaId = areaId,
+            LockedByStaffId = _staffId,
+            LockedAt = DateTime.UtcNow,
+            IsIngredientLock = true,
+            AppliesToSetMenu = true,
+        });
+        await _ctx.SaveChangesAsync();
+    }
+
     private async Task SeedAsync()
     {
         var now = DateTime.UtcNow;
