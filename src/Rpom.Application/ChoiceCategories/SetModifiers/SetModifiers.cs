@@ -88,38 +88,18 @@ public static class SetModifiers
                 return Result.Failure<Response>(ChoiceCategoryErrors.ItemNotFound);
             }
 
-            // A modifier's MaxPerModifier must not exceed the category's MaxChoice.
-            // Otherwise the modifier could never be fully selected (blocked by MaxChoice).
-            if (cc.MaxChoice != null)
+            // Group limits and per-modifier limits must agree — the rules live in Domain so
+            // UpdateChoiceCategory enforces the identical set when the limits move instead.
+            Error? limitError = ChoiceCategoryLimitRules.Validate(
+                cc.MinChoice,
+                cc.MaxChoice,
+                request.Modifiers
+                    .Select(m => new ChoiceCategoryLimitRules.Row(
+                        m.ItemId, itemNames[m.ItemId], m.MinPerModifier, m.MaxPerModifier, m.IsActive))
+                    .ToList());
+            if (limitError is not null)
             {
-                ModifierInput? overshoot = request.Modifiers
-                    .FirstOrDefault(m => m.MaxPerModifier > cc.MaxChoice.Value);
-                if (overshoot is not null)
-                {
-                    return Result.Failure<Response>(ChoiceCategoryErrors.MaxPerModifierExceedsMaxChoice(
-                        itemNames[overshoot.ItemId], overshoot.MaxPerModifier, cc.MaxChoice.Value));
-                }
-            }
-
-            // MinPerModifier must not exceed MaxPerModifier on the same modifier row.
-            ModifierInput? inverted = request.Modifiers
-                .FirstOrDefault(m => m.MinPerModifier > m.MaxPerModifier);
-            if (inverted is not null)
-            {
-                return Result.Failure<Response>(ChoiceCategoryErrors.MinPerModifierExceedsMaxPerModifier(
-                    itemNames[inverted.ItemId], inverted.MinPerModifier, inverted.MaxPerModifier));
-            }
-
-            // Sum of MinPerModifier across all modifiers must not exceed MaxChoice.
-            // Otherwise it's impossible to satisfy every modifier's minimum.
-            if (cc.MaxChoice != null && request.Modifiers.Count > 0)
-            {
-                int sumMin = request.Modifiers.Sum(m => m.MinPerModifier);
-                if (sumMin > cc.MaxChoice.Value)
-                {
-                    return Result.Failure<Response>(ChoiceCategoryErrors.MinPerModifierSumExceedsMaxChoice(
-                        sumMin, cc.MaxChoice.Value));
-                }
+                return Result.Failure<Response>(limitError);
             }
 
             List<Modifier> existing = await db.Modifiers

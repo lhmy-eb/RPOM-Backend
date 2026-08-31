@@ -9,6 +9,7 @@ using Rpom.Application.ChoiceCategories.CreateChoiceCategory;
 using Rpom.Application.ChoiceCategories.DeleteChoiceCategory;
 using Rpom.Application.ChoiceCategories.GetChoiceCategory;
 using Rpom.Application.ChoiceCategories.SetModifiers;
+using Rpom.Application.ChoiceCategories.UpdateChoiceCategory;
 using Rpom.Application.SetMenus.DeleteSetMenu;
 using Rpom.Application.SetMenus.GetSetMenu;
 using Rpom.Application.SetMenus.UpsertSetMenu;
@@ -107,6 +108,108 @@ public sealed class ChoiceCategorySetMenuTests : IAsyncLifetime
         var get = new GetChoiceCategory.Handler(_ctx);
         var g = await get.Handle(new GetChoiceCategory.Query(ccId), CancellationToken.None);
         g.Value.Modifiers.Should().ContainSingle(m => m.ItemId == beef && m.ExtraPrice == 25000m);
+    }
+
+    [Fact]
+    public async Task SetModifiers_MinChoiceBeyondReach_Blocked()
+    {
+        // MinChoice=3, but the two options together top out at 2 units — never satisfiable.
+        var ccId = await SeedChoiceCategoryAsync("CC_Unreachable");
+        await SetMinMaxAsync(ccId, minChoice: 3, maxChoice: 4);
+        var beef = await SeedItemAsync("BEEF_U", "Thêm bò");
+        var egg = await SeedItemAsync("EGG_U", "Thêm trứng");
+        var set = new SetModifiers.Handler(_ctx, Staff(), Clock(), Substitute.For<IVersionService>());
+
+        var r = await set.Handle(new SetModifiers.Command(ccId, new[]
+        {
+            new SetModifiers.ModifierInput(beef, 0m, 0, 1, 1, true),
+            new SetModifiers.ModifierInput(egg, 0m, 0, 1, 2, true),
+        }), CancellationToken.None);
+
+        r.IsFailure.Should().BeTrue();
+        r.Error.Code.Should().Be("ChoiceCategory.MinChoiceUnreachable");
+    }
+
+    [Fact]
+    public async Task SetModifiers_InactiveRow_DoesNotSatisfyMinChoice()
+    {
+        // The cashier never sees a switched-off option, so it must not count toward MinChoice.
+        var ccId = await SeedChoiceCategoryAsync("CC_Inactive");
+        await SetMinMaxAsync(ccId, minChoice: 2, maxChoice: 2);
+        var beef = await SeedItemAsync("BEEF_I", "Thêm bò");
+        var egg = await SeedItemAsync("EGG_I", "Thêm trứng");
+        var set = new SetModifiers.Handler(_ctx, Staff(), Clock(), Substitute.For<IVersionService>());
+
+        var r = await set.Handle(new SetModifiers.Command(ccId, new[]
+        {
+            new SetModifiers.ModifierInput(beef, 0m, 0, 1, 1, true),
+            new SetModifiers.ModifierInput(egg, 0m, 0, 1, 2, false),
+        }), CancellationToken.None);
+
+        r.IsFailure.Should().BeTrue();
+        r.Error.Code.Should().Be("ChoiceCategory.MinChoiceUnreachable");
+    }
+
+    [Fact]
+    public async Task UpdateChoiceCategory_LoweringMaxChoice_BelowExistingModifier_Blocked()
+    {
+        // The invariant has to hold from both sides: SetModifiers rejects an oversized modifier,
+        // so editing MaxChoice down underneath an existing one must be rejected too.
+        var ccId = await SeedChoiceCategoryAsync("CC_Narrow");
+        await SetMinMaxAsync(ccId, minChoice: 0, maxChoice: 3);
+        var beef = await SeedItemAsync("BEEF_N", "Thêm bò");
+        var set = new SetModifiers.Handler(_ctx, Staff(), Clock(), Substitute.For<IVersionService>());
+        var seeded = await set.Handle(new SetModifiers.Command(ccId, new[]
+        {
+            new SetModifiers.ModifierInput(beef, 0m, 0, 3, 1, true),
+        }), CancellationToken.None);
+        seeded.IsSuccess.Should().BeTrue();
+
+        var update = new UpdateChoiceCategory.Handler(_ctx, Staff(), Clock(), Substitute.For<IVersionService>());
+        var r = await update.Handle(
+            new UpdateChoiceCategory.Command(ccId, "CC_Narrow", null, 0, 1, 1, true),
+            CancellationToken.None);
+
+        r.IsFailure.Should().BeTrue();
+        r.Error.Code.Should().Be("Modifier.MaxPerModifierExceedsMaxChoice");
+    }
+
+    [Fact]
+    public async Task UpdateChoiceCategory_RaisingMinChoice_BeyondReach_Blocked()
+    {
+        var ccId = await SeedChoiceCategoryAsync("CC_Raise");
+        await SetMinMaxAsync(ccId, minChoice: 0, maxChoice: 3);
+        var beef = await SeedItemAsync("BEEF_R", "Thêm bò");
+        var set = new SetModifiers.Handler(_ctx, Staff(), Clock(), Substitute.For<IVersionService>());
+        await set.Handle(new SetModifiers.Command(ccId, new[]
+        {
+            new SetModifiers.ModifierInput(beef, 0m, 0, 1, 1, true),
+        }), CancellationToken.None);
+
+        var update = new UpdateChoiceCategory.Handler(_ctx, Staff(), Clock(), Substitute.For<IVersionService>());
+        var r = await update.Handle(
+            new UpdateChoiceCategory.Command(ccId, "CC_Raise", null, 2, 3, 1, true),
+            CancellationToken.None);
+
+        r.IsFailure.Should().BeTrue();
+        r.Error.Code.Should().Be("ChoiceCategory.MinChoiceUnreachable");
+    }
+
+    [Fact]
+    public async Task UpdateChoiceCategory_LimitsUnchanged_SkipsModifierRecheck()
+    {
+        // Renaming must stay possible even for a group whose limits pre-date the rules.
+        var ccId = await SeedChoiceCategoryAsync("CC_Rename");
+        var update = new UpdateChoiceCategory.Handler(_ctx, Staff(), Clock(), Substitute.For<IVersionService>());
+
+        // MinChoice=1 with no modifiers would fail the rules, but the limits are untouched here
+        // so the rename goes through — the recheck only fires when Min/Max actually move.
+        var r = await update.Handle(
+            new UpdateChoiceCategory.Command(ccId, "CC_Renamed", "note", 1, null, 1, true),
+            CancellationToken.None);
+
+        r.IsSuccess.Should().BeTrue();
+        r.Value.Name.Should().Be("CC_Renamed");
     }
 
     [Fact]
@@ -269,6 +372,14 @@ public sealed class ChoiceCategorySetMenuTests : IAsyncLifetime
         _ctx.Add(cc);
         await _ctx.SaveChangesAsync();
         return cc.Id;
+    }
+
+    private async Task SetMinMaxAsync(int ccId, short minChoice, short? maxChoice)
+    {
+        var cc = await _ctx.ChoiceCategories.FirstAsync(c => c.Id == ccId);
+        cc.MinChoice = minChoice;
+        cc.MaxChoice = maxChoice;
+        await _ctx.SaveChangesAsync();
     }
 
     private async Task<int> SeedItemAsync(string code, string name)

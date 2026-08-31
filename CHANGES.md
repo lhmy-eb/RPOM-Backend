@@ -4,6 +4,28 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## MinChoice/MaxChoice count portions, and the group limits hold from both sides (2026-08-31)
+
+`SetMenuValidator` judged a choice category's MinChoice/MaxChoice on the number of *distinct*
+options ticked, while the cashier screen has always summed quantity. So "chọn 2 món" satisfied by
+two portions of one dish passed the FE and was rejected by the API, and the reverse — one dish at
+qty 3 inside a max-2 group — passed the API and was blocked by the FE. The limits now count the
+group's total selected quantity, which is the reading the cashier UI already shows.
+
+The per-modifier bounds were checked against a running sum as each detail row was folded in, so the
+same modifier arriving as two qty-1 rows tripped `MinPerModifier = 2` on the first row even though
+the total was right. Quantity is aggregated per modifier before any limit is applied.
+
+Configuration side: the three limit rules lived only in `SetModifiers`, so editing the group's
+MaxChoice down underneath an existing modifier, or raising MinChoice past what the modifiers add up
+to, silently broke the invariant from the other direction. They now live in
+`ChoiceCategoryLimitRules` (Domain) and `UpdateChoiceCategory` re-runs them whenever Min/Max move.
+Two gaps closed along the way: nothing checked that MinChoice was *reachable* at all — a required
+group with no options, or one whose options top out below MinChoice, made the set menu unorderable
+with no error at config time — and the sums counted switched-off modifiers, which `GetMenu` and
+`AddCartItem` both filter out, so disabling an option could quietly strand MinChoice. `MaxChoice = 0`
+is also rejected now; it rendered a group nobody could pick from.
+
 ## The final receipt prints what the customer handed over, and tells change from a refund (2026-08-30)
 
 `GetPrintData` gains `TenderedAmount` and `RefundedAmount` on the KET_THUC payload, and narrows
