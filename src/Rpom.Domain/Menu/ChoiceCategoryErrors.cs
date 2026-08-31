@@ -40,9 +40,15 @@ public static class ChoiceCategoryErrors
         $"Món “{itemName}” có Min ({minPerModifier}) lớn hơn Max ({maxPerModifier}). " +
         "Hãy nhập Min nhỏ hơn hoặc bằng Max.");
 
-    public static Error MinPerModifierSumExceedsMaxChoice(int sumMin, int maxChoice) => Error.BadRequest(
+    public static Error MinPerModifierSumExceedsMaxChoice(long sumMin, int maxChoice) => Error.BadRequest(
         "Modifier.MinPerModifierSumExceedsMaxChoice",
         $"Tổng Min của các món trong nhóm là {sumMin}, vượt mức tối đa {maxChoice} của cả nhóm " +
         "nên khách không thể chọn đủ số lượng bắt buộc. " +
         "Hãy giảm Min ở một vài món, hoặc tăng Max của nhóm lựa chọn.");
+
+    public static Error MinChoiceUnreachable(long reachable, int minChoice) => Error.BadRequest(
+        "ChoiceCategory.MinChoiceUnreachable",
+        $"Nhóm lựa chọn bắt khách chọn tối thiểu {minChoice}, nhưng các món đang bật trong nhóm " +
+        $"chỉ cho chọn tổng cộng {reachable} nên khách không bao giờ đặt được món này. " +
+        "Hãy thêm món vào nhóm, tăng Max của món, hoặc giảm Min của nhóm lựa chọn.");
 }

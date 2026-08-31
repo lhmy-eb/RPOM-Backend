@@ -43,6 +43,10 @@ public static class UpdateChoiceCategory
             RuleFor(x => x.Note).MaximumLength(200);
             RuleFor(x => x.MinChoice).GreaterThanOrEqualTo((short)0);
             RuleFor(x => x.MaxChoice)
+                .GreaterThanOrEqualTo((short)1)
+                .When(x => x.MaxChoice.HasValue)
+                .WithMessage("Max của Nhóm lựa chọn phải từ 1 trở lên — đặt Max = 0 thì khách không chọn được gì.");
+            RuleFor(x => x.MaxChoice)
                 .GreaterThanOrEqualTo(x => x.MinChoice)
                 .When(x => x.MaxChoice.HasValue);
             RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0L);
@@ -70,6 +74,25 @@ public static class UpdateChoiceCategory
             if (duplicate)
             {
                 return Result.Failure<Response>(ChoiceCategoryErrors.NameDuplicate);
+            }
+
+            // Moving the group limits re-opens every rule SetModifiers enforces from the other
+            // side: dropping MaxChoice below some modifier's MaxPerModifier, or raising MinChoice
+            // past what the group can add up to, breaks the same invariants.
+            if (entity.MinChoice != request.MinChoice || entity.MaxChoice != request.MaxChoice)
+            {
+                List<ChoiceCategoryLimitRules.Row> rows = await db.Modifiers
+                    .Where(m => m.ChoiceCategoryId == request.Id)
+                    .Select(m => new ChoiceCategoryLimitRules.Row(
+                        m.ItemId, m.Item.Name, m.MinPerModifier, m.MaxPerModifier, m.IsActive))
+                    .ToListAsync(ct);
+
+                Error? limitError = ChoiceCategoryLimitRules.Validate(
+                    request.MinChoice, request.MaxChoice, rows);
+                if (limitError is not null)
+                {
+                    return Result.Failure<Response>(limitError);
+                }
             }
 
             int staffId = currentStaff.StaffAccountId;

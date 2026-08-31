@@ -482,8 +482,9 @@ public sealed class DemoMenuSeeder(
 
     // ═══════════════════════════════════════════════════════════════════════
     // R6: Choice Categories & Modifiers
-    // MinChoice ≤ MaxChoice. MinPerModifier ≤ MaxPerModifier ≤ MaxChoice.
-    // Σ MinPerModifier ≤ MaxChoice.
+    // 1 ≤ MaxChoice, MinChoice ≤ MaxChoice. MinPerModifier ≤ MaxPerModifier ≤ MaxChoice.
+    // Σ MinPerModifier ≤ MaxChoice. MinChoice ≤ Σ MaxPerModifier (the group must be able to
+    // reach its own Min). Every sum counts IsActive modifiers only.
     // ═══════════════════════════════════════════════════════════════════════
 
     /// <summary>

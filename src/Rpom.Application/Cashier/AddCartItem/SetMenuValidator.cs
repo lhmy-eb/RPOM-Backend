@@ -4,8 +4,9 @@ namespace Rpom.Application.Cashier.AddCartItem;
 
 /// <summary>
 ///     Pure set-menu selection validator (no DB). Given the set menu's spec and the cashier's
-///     selected details, enforces fixed-component presence, per-choice-category min/max counts,
-///     per-modifier min/max quantity, and membership, then computes the extra ChoicePricePerUnit
+///     selected details, enforces fixed-component presence, per-choice-category min/max on the
+///     group's TOTAL selected quantity, per-modifier min/max quantity, and membership, then
+///     computes the extra ChoicePricePerUnit
 ///     (Σ modifier ExtraPrice × qty). Components carry no extra price — the set base price covers them.
 /// </summary>
 public static class SetMenuValidator
@@ -54,41 +55,42 @@ public static class SetMenuValidator
             List<Selection> sels = selByCc.GetValueOrDefault(cc.ChoiceCategoryId) ?? [];
             var modById = cc.Modifiers.ToDictionary(m => m.ItemId);
 
-            // Count of distinct chosen modifiers must respect MinChoice..MaxChoice.
-            int distinctCount = sels.Select(s => s.ItemId).Distinct().Count();
-            if (distinctCount < cc.MinChoice)
-            {
-                return Invalid;
-            }
-
-            if (cc.MaxChoice is { } max && distinctCount > max)
-            {
-                return Invalid;
-            }
-
-            // Aggregate qty by modifier before checking — prevents bypassing MaxPerModifier
-            // by sending the same modifier in multiple detail rows.
+            // Aggregate quantity per modifier BEFORE any limit check: the same modifier can
+            // arrive as several detail rows, so both the per-modifier bounds and the group total
+            // must be judged on the full quantity rather than a partial running sum.
             var qtyByMod = new Dictionary<int, decimal>();
             foreach (Selection sel in sels)
             {
-                if (!modById.TryGetValue(sel.ItemId, out ModifierSpec? mod))
+                if (!modById.ContainsKey(sel.ItemId))
                 {
                     return Invalid; // not an option of this CC
                 }
 
-                decimal agg = qtyByMod.GetValueOrDefault(sel.ItemId, 0m) + sel.Quantity;
-                qtyByMod[sel.ItemId] = agg;
-
-                if (agg < mod.MinPerModifier || agg > mod.MaxPerModifier)
-                {
-                    return Invalid;
-                }
+                qtyByMod[sel.ItemId] = qtyByMod.GetValueOrDefault(sel.ItemId, 0m) + sel.Quantity;
             }
 
             foreach ((int itemId, decimal totalQty) in qtyByMod)
             {
                 ModifierSpec mod = modById[itemId];
+                if (totalQty < mod.MinPerModifier || totalQty > mod.MaxPerModifier)
+                {
+                    return Invalid;
+                }
+
                 choicePrice += mod.ExtraPrice * totalQty;
+            }
+
+            // MinChoice/MaxChoice count the group's TOTAL QUANTITY — two portions of the same
+            // option count as 2, not 1. Matches how the cashier sums quantity per group on screen.
+            decimal chosenQty = qtyByMod.Values.Sum();
+            if (chosenQty < cc.MinChoice)
+            {
+                return Invalid;
+            }
+
+            if (cc.MaxChoice is { } max && chosenQty > max)
+            {
+                return Invalid;
             }
         }
 

@@ -41,6 +41,10 @@ public static class CreateChoiceCategory
             RuleFor(x => x.Note).MaximumLength(200);
             RuleFor(x => x.MinChoice).GreaterThanOrEqualTo((short)0);
             RuleFor(x => x.MaxChoice)
+                .GreaterThanOrEqualTo((short)1)
+                .When(x => x.MaxChoice.HasValue)
+                .WithMessage("Max của Nhóm lựa chọn phải từ 1 trở lên — đặt Max = 0 thì khách không chọn được gì.");
+            RuleFor(x => x.MaxChoice)
                 .GreaterThanOrEqualTo(x => x.MinChoice)
                 .When(x => x.MaxChoice.HasValue);
             RuleFor(x => x.DisplayOrder).GreaterThanOrEqualTo(0L);
