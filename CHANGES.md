@@ -4,6 +4,20 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## GetMenu hands the order screen an all-in modifier surcharge (2026-08-31)
+
+`Modifier.ExtraPrice` is stored pre-VAT — it feeds `CartItem.ChoicePricePerUnit`, and
+`PricingCalculator` folds that into `LineSubtotal` before any VAT is applied. The set-menu modal was
+showing that raw figure next to a base price it took from `BasePrice`, so the whole dialog quoted
+pre-VAT money while the menu card beside it, the info modal and the note modal all quote
+`DisplayPrice` (all-in). Staff read two different numbers for the same dish.
+
+`GetMenu.ModifierSpec` now carries `DisplayExtraPrice` alongside `ExtraPrice`, rounded with the same
+`RoundingKeys.MenuDisplay` key as `MenuItem.DisplayPrice`. It is derived with the **set menu's**
+VatPercent rather than the option's own, because the line carries a single rate: the surcharge is
+taxed at whatever the combo is taxed at. The pre-VAT value stays on the contract — the cart is
+written in pre-VAT money and still needs it.
+
 ## MinChoice/MaxChoice count portions, and the group limits hold from both sides (2026-08-31)
 
 `SetMenuValidator` judged a choice category's MinChoice/MaxChoice on the number of *distinct*
