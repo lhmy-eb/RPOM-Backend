@@ -526,6 +526,14 @@ ApplyDiscount → TicketRecomputeService (tính lại sau discount)
 - MinChoice ≤ distinct modifiers ≤ MaxChoice.
 - SetModifiers handler: `MinPerModifier ≤ MaxPerModifier`, `MaxPerModifier ≤ MaxChoice`, `Σ MinPerModifier ≤ MaxChoice`.
 
+### 28.1 Discount — chọn và áp chính sách
+
+- **QUANTITY_ITEM áp cho MỌI món khớp**, mỗi món một `LineDiscountPercent` riêng. Nhiều condition cùng một `ItemId` (bậc thang) thì chỉ lấy bậc cao nhất, KHÔNG cộng dồn.
+- `EffectiveDiscountAmount` dùng xếp hạng policy = **tổng** các món khớp, không phải condition tốt nhất — số dùng để chọn phải bằng số thực trả.
+- **TICKET_THRESHOLD không đổi**: một match, `ItemId = null`, áp cho mọi dòng.
+- `Dictionary` từ chối key `null`, nên hai nhánh tách riêng trong `DiscountEvaluator` (`bestTicket` vs `bestByItem`) — đừng gộp lại bằng key nullable.
+- Một phiếu vẫn chỉ gắn **một** policy. Recompute chỉ **gỡ**, không bao giờ tự gắn lại.
+
 ## 29. ListItems — isSetMenu Flag
 
 `GET /api/items?categoryId=&isActive=` trả `isSetMenu: true/false` cho mỗi item.

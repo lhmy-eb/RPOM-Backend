@@ -400,7 +400,11 @@ public static class SendOrder
                 ActorStaffAccountId = currentStaff.StaffAccountId,
                 ActorFullName = staff.FullName,
                 Timestamp = clock.UtcNow,
-                Summary = $"Auto discount \"{bestPolicy.Code}\" applied: {bestEval.ApplyType} {bestEval.DiscountValue}"
+                Summary = $"Auto discount \"{bestPolicy.Code}\" applied: "
+                          + string.Join(", ", bestEval.Matches.Select(m =>
+                              m.ItemId is { } id
+                                  ? $"item {id} {m.ApplyType} {m.DiscountValue}"
+                                  : $"{m.ApplyType} {m.DiscountValue}"))
             });
 
             // Percents derived by TicketRecomputeService; caller recomputes after this returns.

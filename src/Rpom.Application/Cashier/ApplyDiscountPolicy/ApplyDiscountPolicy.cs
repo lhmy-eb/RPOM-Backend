@@ -126,7 +126,11 @@ public static class ApplyDiscountPolicy
                 ActorStaffAccountId = currentStaff.StaffAccountId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Discount policy \"{policy.Code}\" applied: {evalResult.ApplyType} {evalResult.DiscountValue}",
+                Summary = $"Discount policy \"{policy.Code}\" applied: "
+                          + string.Join(", ", evalResult.Matches.Select(m =>
+                              m.ItemId is { } id
+                                  ? $"item {id} {m.ApplyType} {m.DiscountValue}"
+                                  : $"{m.ApplyType} {m.DiscountValue}")),
             });
 
             await db.SaveChangesAsync(ct);

@@ -25,7 +25,7 @@ public class DiscountEvaluatorTests
         var r = DiscountEvaluator.Evaluate(DiscountType.TicketThreshold, null, 1,
             600_000m, 1, [], new[] { T(500_000m) });
         r.Should().NotBeNull();
-        r!.DiscountValue.Should().Be(10m);
+        r!.Matches[0].DiscountValue.Should().Be(10m);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class DiscountEvaluatorTests
     {
         var r = DiscountEvaluator.Evaluate(DiscountType.TicketThreshold, null, 1,
             600_000m, 1, [], new[] { T(500_000m, value: 5m), T(600_000m, value: 15m) });
-        r!.DiscountValue.Should().Be(15m);
+        r!.Matches[0].DiscountValue.Should().Be(15m);
     }
 
     [Fact]
@@ -55,8 +55,8 @@ public class DiscountEvaluatorTests
             ]);
 
         r.Should().NotBeNull();
-        r!.ApplyType.Should().Be(DiscountApplyType.Percent);
-        r.DiscountValue.Should().Be(15m);
+        r!.Matches[0].ApplyType.Should().Be(DiscountApplyType.Percent);
+        r.Matches[0].DiscountValue.Should().Be(15m);
         r.EffectiveDiscountAmount.Should().Be(150_000m);
     }
 
@@ -71,8 +71,8 @@ public class DiscountEvaluatorTests
             ]);
 
         r.Should().NotBeNull();
-        r!.ApplyType.Should().Be(DiscountApplyType.Fixed);
-        r.DiscountValue.Should().Be(200_000m);
+        r!.Matches[0].ApplyType.Should().Be(DiscountApplyType.Fixed);
+        r.Matches[0].DiscountValue.Should().Be(200_000m);
         r.EffectiveDiscountAmount.Should().Be(200_000m);
     }
 
@@ -121,7 +121,7 @@ public class DiscountEvaluatorTests
     {
         var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
             0, 1, new[] { B(10, 10m, 1_000m) }, new[] { Q(10, 5m, value: 5m), Q(10, 10m, value: 20m) });
-        r!.DiscountValue.Should().Be(20m);
+        r!.Matches[0].DiscountValue.Should().Be(20m);
     }
 
     [Fact]
@@ -135,8 +135,8 @@ public class DiscountEvaluatorTests
             ]);
 
         r.Should().NotBeNull();
-        r!.ApplyType.Should().Be(DiscountApplyType.Fixed);
-        r.DiscountValue.Should().Be(100_000m);
+        r!.Matches[0].ApplyType.Should().Be(DiscountApplyType.Fixed);
+        r.Matches[0].DiscountValue.Should().Be(100_000m);
         r.EffectiveDiscountAmount.Should().Be(100_000m);
     }
 
@@ -185,7 +185,74 @@ public class DiscountEvaluatorTests
         var r = DiscountEvaluator.Evaluate(DiscountType.TicketThreshold, null, 1,
             600_000m, 1, [], new[] { T(500_000m, applyType: DiscountApplyType.Fixed, value: 50_000m) });
         r.Should().NotBeNull();
-        r!.ApplyType.Should().Be(DiscountApplyType.Fixed);
-        r.DiscountValue.Should().Be(50_000m);
+        r!.Matches[0].ApplyType.Should().Be(DiscountApplyType.Fixed);
+        r.Matches[0].DiscountValue.Should().Be(50_000m);
+    }
+
+    // ---- QUANTITY_ITEM multi-match ----
+
+    [Fact]
+    public void QuantityItem_TwoItemsMatch_ReturnsBoth()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
+            505_000m, 1,
+            new[] { B(42, 3m, 90_000m), B(77, 2m, 400_000m) },
+            new[] { Q(42, 3m, value: 10m), Q(77, 2m, value: 20m) });
+
+        r.Should().NotBeNull();
+        r!.Matches.Should().HaveCount(2);
+        r.Matches.Should().ContainSingle(m => m.ItemId == 42 && m.EffectiveAmount == 9_000m);
+        r.Matches.Should().ContainSingle(m => m.ItemId == 77 && m.EffectiveAmount == 80_000m);
+    }
+
+    [Fact]
+    public void QuantityItem_EffectiveAmountIsSumOfMatches()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
+            505_000m, 1,
+            new[] { B(42, 3m, 90_000m), B(77, 2m, 400_000m) },
+            new[] { Q(42, 3m, value: 10m), Q(77, 2m, value: 20m) });
+
+        r!.EffectiveDiscountAmount.Should().Be(89_000m);
+    }
+
+    [Fact]
+    public void QuantityItem_TieredConditionsOnSameItem_TakeHighestNotSum()
+    {
+        // Buying 5 matches both the qty-3 tier and the qty-5 tier. Only the better one counts,
+        // otherwise a ladder silently stacks into 25%.
+        var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
+            200_000m, 1,
+            new[] { B(42, 5m, 200_000m) },
+            new[] { Q(42, 3m, value: 10m), Q(42, 5m, value: 15m) });
+
+        r!.Matches.Should().ContainSingle();
+        r.Matches[0].DiscountValue.Should().Be(15m);
+        r.EffectiveDiscountAmount.Should().Be(30_000m);
+    }
+
+    [Fact]
+    public void QuantityItem_OnlyOneItemMatches_UnchangedBehaviour()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.QuantityItem, null, 1,
+            490_000m, 1,
+            new[] { B(42, 1m, 90_000m), B(77, 2m, 400_000m) },
+            new[] { Q(42, 3m, value: 10m), Q(77, 2m, value: 20m) });
+
+        r!.Matches.Should().ContainSingle();
+        r.Matches[0].ItemId.Should().Be(77);
+        r.EffectiveDiscountAmount.Should().Be(80_000m);
+    }
+
+    [Fact]
+    public void TicketThreshold_StillReturnsExactlyOneMatchWithNullItemId()
+    {
+        var r = DiscountEvaluator.Evaluate(DiscountType.TicketThreshold, null, 1,
+            600_000m, 1, [], new[] { T(500_000m, value: 5m), T(600_000m, value: 15m) });
+
+        r!.Matches.Should().ContainSingle();
+        r.Matches[0].ItemId.Should().BeNull();
+        r.Matches[0].DiscountValue.Should().Be(15m);
+        r.EffectiveDiscountAmount.Should().Be(90_000m);
     }
 }
