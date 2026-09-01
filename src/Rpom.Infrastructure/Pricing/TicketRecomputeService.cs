@@ -68,13 +68,16 @@ internal sealed class TicketRecomputeService(
                 {
                     ticket.DiscountPolicyId = null;   // no longer qualifies → remove
                 }
-                else if (res.MatchedItemId is { } matchedId)
-                {
-                    lineDiscountPercentByItem[matchedId] = res.LineDiscountPercent;
-                }
                 else
                 {
+                    // A QUANTITY_ITEM policy can name several items, so every matched item gets its
+                    // own percent; a TICKET_THRESHOLD policy leaves this map empty and fills the
+                    // ticket-wide percent instead.
                     ticketDiscountPercent = res.TicketDiscountPercent;
+                    foreach ((int itemId, decimal percent) in res.LineDiscountPercentByItem)
+                    {
+                        lineDiscountPercentByItem[itemId] = percent;
+                    }
                 }
             }
         }

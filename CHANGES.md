@@ -4,6 +4,44 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## A QUANTITY_ITEM policy discounts every item it names (2026-09-01)
+
+`DiscountEvaluator` collapsed a policy to one winning condition, so a policy naming three items
+discounted only the highest-scoring one and the other conditions went silently unused — no error, no
+warning, and nothing on screen to say the configuration was half-ignored. It now returns the best
+condition **per ItemId**, and `DiscountResolver` turns that into a percent per item.
+`TicketRecomputeService` needed only to copy the map; the line that reads it was already keyed by
+ItemId, so the dictionary that only ever held one entry now holds them all.
+
+Tiered conditions on one item still collapse to their best tier. Summing them would stack
+"buy 3 → 10%" and "buy 5 → 15%" into 25% for a customer who bought 5, and `HasDuplicateTriggers` does
+not prevent that — tiers are a legitimate configuration, not a duplicate.
+
+Policy ranking follows: `EffectiveDiscountAmount` is now the sum across matched items, because the
+number that picks a policy has to equal the money that policy gives away. Ranking a multi-item policy
+by its single best condition would let a smaller ticket-wide policy win while handing the customer
+less. A multi-item policy can therefore now beat a TICKET_THRESHOLD policy that previously beat it —
+a real behaviour change on existing configurations, not only new ones.
+
+The total needs no separate cap: each condition is already clamped to its own item's subtotal, and
+each item appears once after grouping, so the sum cannot exceed the ticket.
+
+TICKET_THRESHOLD is unchanged end to end. No stored contract moved either —
+`OrderItem.LineDiscountPercent` keeps its shape, so print, e-invoice, customer display, reports,
+merge, split and `TicketItemSum` all needed no change, and there is no migration.
+
+Demo seed data is unaffected: `GIAM10` and `GIAM100` are TICKET_THRESHOLD, and `GIAM_BIA` names a
+single item, where the sum of one match equals the old max of one.
+
+Ranking ties are deterministic now too. Both comparisons use a strict `>`, so a tie falls to whatever
+is iterated first — and neither the policy query nor its `Include` in `SendOrder` had an `OrderBy`, so
+that was whatever Postgres returned. Two policies worth the same money could print a different name on
+the bill and in the AuditLog from one run to the next. Policies now order by `Id` (oldest wins, and it
+survives a code rename the way ordering by `Code` would not) and conditions by `DisplayOrder` then
+`Id` — `DisplayOrder` defaults to 0 and is not unique, so it is not a total order on its own.
+`ApplyDiscountPolicy` gained the same `ThenBy(Id)` for the same reason. Summing across items makes
+ties slightly likelier than a single value did, which is what surfaced this.
+=======
 ## GetMenu hands the order screen an all-in modifier surcharge (2026-08-31)
 
 `Modifier.ExtraPrice` is stored pre-VAT — it feeds `CartItem.ChoicePricePerUnit`, and

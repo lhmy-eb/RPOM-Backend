@@ -3,10 +3,11 @@ using Rpom.Domain.Operations;
 namespace Rpom.Application.DiscountPolicies;
 
 /// <summary>
-/// Pure (no DB) discount-policy condition evaluator. Given the ticket state and a policy,
-/// finds the matching condition with the highest effective discount amount. For FIXED-amount
-/// conditions, DiscountResolver (called from TicketRecomputeService) still derives the percent
-/// used by pricing; the effective amount here only makes mixed PERCENT/FIXED comparisons valid.
+/// Pure (no DB) discount-policy condition evaluator. Given the ticket state and a policy, returns
+/// the condition it wins with per ItemId — one match for TICKET_THRESHOLD, up to one per named item
+/// for QUANTITY_ITEM. For FIXED-amount conditions, DiscountResolver (called from
+/// TicketRecomputeService) still derives the percent used by pricing; the effective amounts here
+/// only make mixed PERCENT/FIXED comparisons valid, and their sum is what ranks policies.
 /// </summary>
 public static class DiscountEvaluator
 {
@@ -18,13 +19,20 @@ public static class DiscountEvaluator
         decimal? ThresholdAmount, int? ItemId, decimal? QuantityThreshold,
         int? AreaId, string ApplyType, decimal DiscountValue);
 
-    /// <summary>Result of a successful evaluation, including the normalized amount used for ranking.</summary>
-    public sealed record Result(
-        string ApplyType, decimal DiscountValue, int? MatchedItemId, decimal EffectiveDiscountAmount);
+    /// <summary>One winning condition. ItemId is null for TICKET_THRESHOLD.</summary>
+    public sealed record Match(
+        int? ItemId, string ApplyType, decimal DiscountValue, decimal EffectiveAmount);
 
     /// <summary>
-    /// Evaluate a policy's conditions against the current ticket state.
-    /// Returns the best-matching condition (highest effective discount amount), or null if nothing matches.
+    ///     Every condition this policy wins with, plus the total used to rank policies against each
+    ///     other. TICKET_THRESHOLD yields exactly one match; QUANTITY_ITEM yields the best condition
+    ///     per ItemId, so a policy naming three items can discount all three.
+    /// </summary>
+    public sealed record Result(IReadOnlyList<Match> Matches, decimal EffectiveDiscountAmount);
+
+    /// <summary>
+    /// Evaluate a policy's conditions against the current ticket state. Returns the best-scoring
+    /// condition per ItemId plus their summed effective amount, or null if nothing matches.
     /// </summary>
     /// <param name="discountType">TICKET_THRESHOLD or QUANTITY_ITEM.</param>
     /// <param name="daysOfWeek">CSV "1..7" from the policy; null = all days.</param>
@@ -52,8 +60,10 @@ public static class DiscountEvaluator
             }
         }
 
-        ConditionSpec? best = null;
-        decimal bestEffectiveAmount = 0m;
+        // TICKET_THRESHOLD keeps one winner for the whole policy; QUANTITY_ITEM keeps one per named
+        // item. They are tracked separately because a Dictionary rejects a null key outright.
+        Match? bestTicket = null;
+        var bestByItem = new Dictionary<int, Match>();
 
         foreach (var c in conditions)
         {
@@ -83,16 +93,38 @@ public static class DiscountEvaluator
             decimal effectiveAmount = GetEffectiveDiscountAmount(
                 discountType, ticketSubtotal, items, c);
 
-            if (best is null || effectiveAmount > bestEffectiveAmount)
+            if (discountType == DiscountType.TicketThreshold)
             {
-                best = c;
-                bestEffectiveAmount = effectiveAmount;
+                if (bestTicket is null || effectiveAmount > bestTicket.EffectiveAmount)
+                {
+                    bestTicket = new Match(null, c.ApplyType, c.DiscountValue, effectiveAmount);
+                }
+
+                continue;
+            }
+
+            // Tiered conditions on the same item both match; only the better one may count, or a
+            // ladder would stack into a discount neither tier promised.
+            int itemKey = c.ItemId!.Value;   // matching above already proved this is set
+            if (!bestByItem.TryGetValue(itemKey, out Match? current)
+                || effectiveAmount > current.EffectiveAmount)
+            {
+                bestByItem[itemKey] = new Match(itemKey, c.ApplyType, c.DiscountValue, effectiveAmount);
             }
         }
 
-        return best is null
-            ? null
-            : new Result(best.ApplyType, best.DiscountValue, best.ItemId, bestEffectiveAmount);
+        if (bestTicket is not null)
+        {
+            return new Result([bestTicket], bestTicket.EffectiveAmount);
+        }
+
+        if (bestByItem.Count == 0)
+        {
+            return null;
+        }
+
+        var matches = bestByItem.Values.OrderBy(m => m.ItemId).ToList();
+        return new Result(matches, matches.Sum(m => m.EffectiveAmount));
     }
 
     private static decimal GetEffectiveDiscountAmount(

@@ -326,9 +326,14 @@ public static class SendOrder
         /// </summary>
         private async Task<bool> TryAutoApplyDiscountAsync(long ticketId, CancellationToken ct)
         {
+            // Ranking uses a strict >, so ties fall to whichever row is iterated first. Without a
+            // total order that was whatever Postgres happened to return, and two policies worth the
+            // same money could print a different name on the bill from one run to the next. Oldest
+            // policy wins a tie; DisplayOrder is not unique, so Id settles conditions too.
             var policies = await db.DiscountPolicies
                 .Where(p => p.IsAutoApply && p.IsActive)
-                .Include(p => p.Conditions)
+                .OrderBy(p => p.Id)
+                .Include(p => p.Conditions.OrderBy(c => c.DisplayOrder).ThenBy(c => c.Id))
                 .ToListAsync(ct);
 
             if (policies.Count == 0)
@@ -400,7 +405,11 @@ public static class SendOrder
                 ActorStaffAccountId = currentStaff.StaffAccountId,
                 ActorFullName = staff.FullName,
                 Timestamp = clock.UtcNow,
-                Summary = $"Auto discount \"{bestPolicy.Code}\" applied: {bestEval.ApplyType} {bestEval.DiscountValue}"
+                Summary = $"Auto discount \"{bestPolicy.Code}\" applied: "
+                          + string.Join(", ", bestEval.Matches.Select(m =>
+                              m.ItemId is { } id
+                                  ? $"item {id} {m.ApplyType} {m.DiscountValue}"
+                                  : $"{m.ApplyType} {m.DiscountValue}"))
             });
 
             // Percents derived by TicketRecomputeService; caller recomputes after this returns.

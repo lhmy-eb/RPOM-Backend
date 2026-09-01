@@ -446,4 +446,89 @@ public sealed class DiscountIntegrationTests : IAsyncLifetime
         return stock;
     }
 
+
+    [Fact]
+    public async Task Apply_QuantityItem_TwoMatchingItems_DiscountsBoth()
+    {
+        // Phở 3 × 50.000 = 150.000 → condition qty>=3 → 10% → 15.000
+        // Bún 2 × 40.000 =  80.000 → condition qty>=2 → 20% → 16.000
+        // Both conditions live on ONE policy. Before this change only Bún was discounted,
+        // because its 16.000 beat Phở's 15.000 and the evaluator kept only the winner.
+        var comboId = await SeedTwoItemQuantityPolicyAsync();
+        var ticketId = await OpenAndSendAsync(quantity1: 3m, quantity2: 2m);
+
+        var apply = await new ApplyDiscountPolicy.Handler(
+                _ctx, Staff(), Clock(), Guard(), TicketRecompute(), Version())
+            .Handle(new ApplyDiscountPolicy.Command(ticketId, comboId), CancellationToken.None);
+        apply.IsSuccess.Should().BeTrue();
+
+        _ctx.ChangeTracker.Clear();
+        var lines = await _ctx.OrderItems.Where(o => o.TicketId == ticketId).ToListAsync();
+
+        lines.Where(l => l.ItemId == _item1Id)
+            .Should().OnlyContain(l => l.LineDiscountPercent == 10m);
+        lines.Where(l => l.ItemId == _item2Id)
+            .Should().OnlyContain(l => l.LineDiscountPercent == 20m);
+
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        ticket.DiscountAmount.Should().Be(31_000m);   // 15.000 + 16.000
+    }
+
+    [Fact]
+    public async Task SendOrder_PrefersMultiItemPolicy_WhenItsTotalIsLarger()
+    {
+        // Two auto policies compete on the same ticket (subtotal 230.000):
+        //   COMBO2 (QUANTITY_ITEM): Phở 15.000 + Bún 16.000 = 31.000
+        //   AUTO15 at 10%          : 10% of 230.000          = 23.000
+        // Ranking on the single best condition scored COMBO2 at 16.000 and picked the bill policy,
+        // handing the customer less than the system could give.
+        var comboId = await SeedTwoItemQuantityPolicyAsync(isAutoApply: true);
+        await SeedAutoPolicyAsync(percent: 10m);
+
+        var ticketId = await OpenAndSendAsync(quantity1: 3m, quantity2: 2m);
+
+        _ctx.ChangeTracker.Clear();
+        var ticket = await _ctx.Tickets.FirstAsync(t => t.Id == ticketId);
+        ticket.DiscountPolicyId.Should().Be(comboId);
+        ticket.DiscountAmount.Should().Be(31_000m);
+    }
+
+    /// <summary>QUANTITY_ITEM policy naming BOTH seeded items — Phở at 10%, Bún at 20%.</summary>
+    private async Task<int> SeedTwoItemQuantityPolicyAsync(bool isAutoApply = false)
+    {
+        var now = DateTime.UtcNow;
+        var policy = new DiscountPolicy
+        {
+            Code = "COMBO2",
+            Name = "Giảm theo món",
+            DiscountType = DiscountType.QuantityItem,
+            IsAutoApply = isAutoApply,
+            IsActive = true,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        policy.Conditions.Add(new DiscountPolicyCondition
+        {
+            ItemId = _item1Id,
+            QuantityThreshold = 3m,
+            ApplyType = DiscountApplyType.Percent,
+            DiscountValue = 10m,
+            DisplayOrder = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        policy.Conditions.Add(new DiscountPolicyCondition
+        {
+            ItemId = _item2Id,
+            QuantityThreshold = 2m,
+            ApplyType = DiscountApplyType.Percent,
+            DiscountValue = 20m,
+            DisplayOrder = 2,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        _ctx.DiscountPolicies.Add(policy);
+        await _ctx.SaveChangesAsync();
+        return policy.Id;
+    }
 }

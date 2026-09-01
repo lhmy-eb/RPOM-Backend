@@ -25,6 +25,12 @@ public sealed class DiscountResolverTests
                     null, itemId, quantity, null, applyType, value),
             });
 
+    private static DiscountResolver.PolicySpec QuantityItems(
+        params (int ItemId, decimal Quantity, string ApplyType, decimal Value)[] rows) =>
+        new(DiscountType.QuantityItem, DaysOfWeek: null,
+            rows.Select(r => new DiscountEvaluator.ConditionSpec(
+                null, r.ItemId, r.Quantity, null, r.ApplyType, r.Value)).ToList());
+
     [Fact]
     public void FixedTicketDiscount_DerivesPercentFromCurrentSubtotal()
     {
@@ -34,7 +40,7 @@ public sealed class DiscountResolverTests
 
         r.Applies.Should().BeTrue();
         r.TicketDiscountPercent.Should().BeApproximately(40m, 0.0001m);
-        r.MatchedItemId.Should().BeNull();
+        r.LineDiscountPercentByItem.Should().BeEmpty();
     }
 
     [Fact]
@@ -90,8 +96,7 @@ public sealed class DiscountResolverTests
             ]);
 
         r.Applies.Should().BeTrue();
-        r.LineDiscountPercent.Should().Be(20m);
-        r.MatchedItemId.Should().Be(10);
+        r.LineDiscountPercentByItem[10].Should().Be(20m);
     }
 
     [Fact]
@@ -103,7 +108,75 @@ public sealed class DiscountResolverTests
             buckets: [new DiscountEvaluator.ItemBucket(10, 5m, 500_000m)]);
 
         r.Applies.Should().BeTrue();
-        r.LineDiscountPercent.Should().Be(15m);
-        r.MatchedItemId.Should().Be(10);
+        r.LineDiscountPercentByItem[10].Should().Be(15m);
+    }
+
+    [Fact]
+    public void QuantityItem_TwoMatchingItems_EachGetsItsOwnPercent()
+    {
+        var r = DiscountResolver.Resolve(
+            QuantityItems(
+                (42, 3m, DiscountApplyType.Percent, 10m),
+                (77, 2m, DiscountApplyType.Percent, 20m)),
+            today: 1, ticketSubtotal: 505_000m, ticketAreaId: 1,
+            buckets:
+            [
+                new DiscountEvaluator.ItemBucket(42, 3m, 90_000m),
+                new DiscountEvaluator.ItemBucket(77, 2m, 400_000m),
+            ]);
+
+        r.Applies.Should().BeTrue();
+        r.TicketDiscountPercent.Should().Be(0m);
+        r.LineDiscountPercentByItem.Should().HaveCount(2);
+        r.LineDiscountPercentByItem[42].Should().Be(10m);
+        r.LineDiscountPercentByItem[77].Should().Be(20m);
+    }
+
+    [Fact]
+    public void QuantityItem_FixedAmount_DerivedAgainstThatItemsOwnSubtotal()
+    {
+        var r = DiscountResolver.Resolve(
+            QuantityItems(
+                (42, 3m, DiscountApplyType.Fixed, 9_000m),
+                (77, 2m, DiscountApplyType.Fixed, 40_000m)),
+            today: 1, ticketSubtotal: 490_000m, ticketAreaId: 1,
+            buckets:
+            [
+                new DiscountEvaluator.ItemBucket(42, 3m, 90_000m),
+                new DiscountEvaluator.ItemBucket(77, 2m, 400_000m),
+            ]);
+
+        r.LineDiscountPercentByItem[42].Should().BeApproximately(10m, 0.0001m);
+        r.LineDiscountPercentByItem[77].Should().BeApproximately(10m, 0.0001m);
+    }
+
+    [Fact]
+    public void QuantityItem_FixedAboveItemSubtotal_CappedPerItemAt100()
+    {
+        var r = DiscountResolver.Resolve(
+            QuantityItems(
+                (42, 3m, DiscountApplyType.Fixed, 500_000m),
+                (77, 2m, DiscountApplyType.Percent, 20m)),
+            today: 1, ticketSubtotal: 490_000m, ticketAreaId: 1,
+            buckets:
+            [
+                new DiscountEvaluator.ItemBucket(42, 3m, 90_000m),
+                new DiscountEvaluator.ItemBucket(77, 2m, 400_000m),
+            ]);
+
+        r.LineDiscountPercentByItem[42].Should().Be(100m);
+        r.LineDiscountPercentByItem[77].Should().Be(20m);
+    }
+
+    [Fact]
+    public void TicketThreshold_LeavesTheItemMapEmpty()
+    {
+        var r = DiscountResolver.Resolve(
+            TicketThresholdPercent(200_000m, 10m),
+            today: 1, ticketSubtotal: 250_000m, ticketAreaId: 1, buckets: []);
+
+        r.Applies.Should().BeTrue();
+        r.TicketDiscountPercent.Should().Be(10m);
+        r.LineDiscountPercentByItem.Should().BeEmpty();
     }
 }

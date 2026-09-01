@@ -66,7 +66,7 @@ public static class ApplyDiscountPolicy
 
             var policy = await db.DiscountPolicies
                 .Where(p => p.Id == request.DiscountPolicyId && p.IsActive)
-                .Include(p => p.Conditions.OrderBy(c => c.DisplayOrder))
+                .Include(p => p.Conditions.OrderBy(c => c.DisplayOrder).ThenBy(c => c.Id))
                 .FirstOrDefaultAsync(ct);
             if (policy is null)
             {
@@ -126,7 +126,11 @@ public static class ApplyDiscountPolicy
                 ActorStaffAccountId = currentStaff.StaffAccountId,
                 ActorFullName = staff.FullName,
                 Timestamp = now,
-                Summary = $"Discount policy \"{policy.Code}\" applied: {evalResult.ApplyType} {evalResult.DiscountValue}",
+                Summary = $"Discount policy \"{policy.Code}\" applied: "
+                          + string.Join(", ", evalResult.Matches.Select(m =>
+                              m.ItemId is { } id
+                                  ? $"item {id} {m.ApplyType} {m.DiscountValue}"
+                                  : $"{m.ApplyType} {m.DiscountValue}")),
             });
 
             await db.SaveChangesAsync(ct);

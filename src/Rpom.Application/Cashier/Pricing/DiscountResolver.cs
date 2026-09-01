@@ -18,9 +18,12 @@ public static class DiscountResolver
         IReadOnlyList<DiscountEvaluator.ConditionSpec> Conditions);
 
     public sealed record Result(
-        bool Applies, decimal TicketDiscountPercent, decimal LineDiscountPercent, int? MatchedItemId)
+        bool Applies,
+        decimal TicketDiscountPercent,
+        IReadOnlyDictionary<int, decimal> LineDiscountPercentByItem)
     {
-        public static readonly Result None = new(false, 0m, 0m, null);
+        public static readonly Result None =
+            new(false, 0m, new Dictionary<int, decimal>());
     }
 
     public static Result Resolve(
@@ -39,30 +42,39 @@ public static class DiscountResolver
             return Result.None;
         }
 
-        decimal percent;
-        if (eval.ApplyType == DiscountApplyType.Percent)
+        if (policy.DiscountType == DiscountType.TicketThreshold)
         {
-            percent = eval.DiscountValue;
+            DiscountEvaluator.Match m = eval.Matches[0];
+            decimal ticketPercent = m.ApplyType == DiscountApplyType.Percent
+                ? m.DiscountValue
+                : ticketSubtotal == 0m ? 0m : m.DiscountValue / ticketSubtotal * 100m;
+
+            return new Result(true, Cap(ticketPercent), new Dictionary<int, decimal>());
         }
-        else if (policy.DiscountType == DiscountType.TicketThreshold)
+
+        var byItem = new Dictionary<int, decimal>();
+        foreach (DiscountEvaluator.Match m in eval.Matches)
         {
-            percent = ticketSubtotal == 0m ? 0m : eval.DiscountValue / ticketSubtotal * 100m;
-        }
-        else
-        {
+            if (m.ItemId is not { } itemId)
+            {
+                continue;
+            }
+
             decimal itemSubtotal = buckets
-                .Where(b => b.ItemId == eval.MatchedItemId)
+                .Where(b => b.ItemId == itemId)
                 .Sum(b => b.TotalLineSubtotal);
-            percent = itemSubtotal == 0m ? 0m : eval.DiscountValue / itemSubtotal * 100m;
+
+            decimal percent = m.ApplyType == DiscountApplyType.Percent
+                ? m.DiscountValue
+                // A FIXED amount is derived against the item it names, not the whole bill, so two
+                // items each carrying their own fixed amount stay independent.
+                : itemSubtotal == 0m ? 0m : m.DiscountValue / itemSubtotal * 100m;
+
+            byItem[itemId] = Cap(percent);
         }
 
-        if (percent > 100m)
-        {
-            percent = 100m;
-        }
-
-        return policy.DiscountType == DiscountType.TicketThreshold
-            ? new Result(true, percent, 0m, null)
-            : new Result(true, 0m, percent, eval.MatchedItemId);
+        return new Result(true, 0m, byItem);
     }
+
+    private static decimal Cap(decimal percent) => percent > 100m ? 100m : percent;
 }
