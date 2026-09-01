@@ -33,6 +33,15 @@ merge, split and `TicketItemSum` all needed no change, and there is no migration
 Demo seed data is unaffected: `GIAM10` and `GIAM100` are TICKET_THRESHOLD, and `GIAM_BIA` names a
 single item, where the sum of one match equals the old max of one.
 
+Ranking ties are deterministic now too. Both comparisons use a strict `>`, so a tie falls to whatever
+is iterated first — and neither the policy query nor its `Include` in `SendOrder` had an `OrderBy`, so
+that was whatever Postgres returned. Two policies worth the same money could print a different name on
+the bill and in the AuditLog from one run to the next. Policies now order by `Id` (oldest wins, and it
+survives a code rename the way ordering by `Code` would not) and conditions by `DisplayOrder` then
+`Id` — `DisplayOrder` defaults to 0 and is not unique, so it is not a total order on its own.
+`ApplyDiscountPolicy` gained the same `ThenBy(Id)` for the same reason. Summing across items makes
+ties slightly likelier than a single value did, which is what surfaced this.
+
 ## The final receipt prints what the customer handed over, and tells change from a refund (2026-08-30)
 
 `GetPrintData` gains `TenderedAmount` and `RefundedAmount` on the KET_THUC payload, and narrows

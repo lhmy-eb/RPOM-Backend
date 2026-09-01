@@ -66,7 +66,7 @@ public static class ApplyDiscountPolicy
 
             var policy = await db.DiscountPolicies
                 .Where(p => p.Id == request.DiscountPolicyId && p.IsActive)
-                .Include(p => p.Conditions.OrderBy(c => c.DisplayOrder))
+                .Include(p => p.Conditions.OrderBy(c => c.DisplayOrder).ThenBy(c => c.Id))
                 .FirstOrDefaultAsync(ct);
             if (policy is null)
             {
