@@ -61,8 +61,7 @@ public class SetMenuValidatorTests
     [Fact]
     public void TooManyChoices_AboveMax_Invalid()
     {
-        // three distinct modifiers but only 20 and 21 exist; add 21 twice won't be distinct.
-        // Use a spec with max 1 to exercise the ceiling.
+        // Max 1 for the whole group, two options ticked once each → total 2 > 1.
         var spec = new SetMenuValidator.Spec(
             new[] { new SetMenuValidator.ComponentSpec(10, true) },
             new[]
@@ -75,6 +74,60 @@ public class SetMenuValidatorTests
             });
         var r = SetMenuValidator.Validate(spec, new[] { Comp(10), Mod(100, 20, 1m), Mod(100, 21, 1m) });
         r.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MaxChoice_CountsQuantity_NotDistinctOptions()
+    {
+        // cc 100 allows max 2; item 20 alone at qty 2 already fills the group.
+        var r = SetMenuValidator.Validate(BuildSpec(), new[] { Comp(10), Mod(100, 20, 2m) });
+        r.IsValid.Should().BeTrue();
+
+        // Adding item 21 on top pushes the group total to 3 — over MaxChoice 2 — even though
+        // only two distinct options are ticked.
+        var over = SetMenuValidator.Validate(
+            BuildSpec(), new[] { Comp(10), Mod(100, 20, 2m), Mod(100, 21, 1m) });
+        over.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MinChoice_SatisfiedByQuantityOnASingleOption()
+    {
+        // MinChoice 2 reached by one option at qty 2 — invalid under the old distinct-count rule.
+        var spec = new SetMenuValidator.Spec(
+            new[] { new SetMenuValidator.ComponentSpec(10, true) },
+            new[]
+            {
+                new SetMenuValidator.ChoiceCategorySpec(100, 2, 3, new[]
+                {
+                    new SetMenuValidator.ModifierSpec(20, 0, 3, 5000m),
+                }),
+            });
+        var r = SetMenuValidator.Validate(spec, new[] { Comp(10), Mod(100, 20, 2m) });
+        r.IsValid.Should().BeTrue();
+        r.ChoicePricePerUnit.Should().Be(10000m);
+
+        var short1 = SetMenuValidator.Validate(spec, new[] { Comp(10), Mod(100, 20, 1m) });
+        short1.IsValid.Should().BeFalse();
+    }
+
+    [Fact]
+    public void SameModifier_SplitAcrossRows_JudgedOnTheAggregate()
+    {
+        // MinPerModifier 2 arriving as two qty-1 rows must pass: the bound is on the total,
+        // not on the running sum as each row is folded in.
+        var spec = new SetMenuValidator.Spec(
+            new[] { new SetMenuValidator.ComponentSpec(10, true) },
+            new[]
+            {
+                new SetMenuValidator.ChoiceCategorySpec(100, 0, 4, new[]
+                {
+                    new SetMenuValidator.ModifierSpec(20, 2, 4, 1000m),
+                }),
+            });
+        var r = SetMenuValidator.Validate(spec, new[] { Comp(10), Mod(100, 20, 1m), Mod(100, 20, 1m) });
+        r.IsValid.Should().BeTrue();
+        r.ChoicePricePerUnit.Should().Be(2000m);
     }
 
     [Fact]

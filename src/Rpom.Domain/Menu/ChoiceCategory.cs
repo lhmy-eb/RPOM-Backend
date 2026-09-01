@@ -13,10 +13,13 @@ public class ChoiceCategory : Entity
     public string Name { get; set; } = null!;
     public string? Note { get; set; }
 
-    /// <summary>Minimum number of options customer must select from this group.</summary>
+    /// <summary>
+    ///     Minimum TOTAL QUANTITY the customer must select from this group — two portions of the
+    ///     same option count as 2, not 1. Must stay within reach of Σ MaxPerModifier.
+    /// </summary>
     public short MinChoice { get; set; } = 1;
 
-    /// <summary>Maximum; NULL = unlimited.</summary>
+    /// <summary>Maximum total quantity; NULL = unlimited. When set, at least 1.</summary>
     public short? MaxChoice { get; set; }
 
     public long DisplayOrder { get; set; }

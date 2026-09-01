@@ -41,6 +41,42 @@ survives a code rename the way ordering by `Code` would not) and conditions by `
 `Id` — `DisplayOrder` defaults to 0 and is not unique, so it is not a total order on its own.
 `ApplyDiscountPolicy` gained the same `ThenBy(Id)` for the same reason. Summing across items makes
 ties slightly likelier than a single value did, which is what surfaced this.
+=======
+## GetMenu hands the order screen an all-in modifier surcharge (2026-08-31)
+
+`Modifier.ExtraPrice` is stored pre-VAT — it feeds `CartItem.ChoicePricePerUnit`, and
+`PricingCalculator` folds that into `LineSubtotal` before any VAT is applied. The set-menu modal was
+showing that raw figure next to a base price it took from `BasePrice`, so the whole dialog quoted
+pre-VAT money while the menu card beside it, the info modal and the note modal all quote
+`DisplayPrice` (all-in). Staff read two different numbers for the same dish.
+
+`GetMenu.ModifierSpec` now carries `DisplayExtraPrice` alongside `ExtraPrice`, rounded with the same
+`RoundingKeys.MenuDisplay` key as `MenuItem.DisplayPrice`. It is derived with the **set menu's**
+VatPercent rather than the option's own, because the line carries a single rate: the surcharge is
+taxed at whatever the combo is taxed at. The pre-VAT value stays on the contract — the cart is
+written in pre-VAT money and still needs it.
+
+## MinChoice/MaxChoice count portions, and the group limits hold from both sides (2026-08-31)
+
+`SetMenuValidator` judged a choice category's MinChoice/MaxChoice on the number of *distinct*
+options ticked, while the cashier screen has always summed quantity. So "chọn 2 món" satisfied by
+two portions of one dish passed the FE and was rejected by the API, and the reverse — one dish at
+qty 3 inside a max-2 group — passed the API and was blocked by the FE. The limits now count the
+group's total selected quantity, which is the reading the cashier UI already shows.
+
+The per-modifier bounds were checked against a running sum as each detail row was folded in, so the
+same modifier arriving as two qty-1 rows tripped `MinPerModifier = 2` on the first row even though
+the total was right. Quantity is aggregated per modifier before any limit is applied.
+
+Configuration side: the three limit rules lived only in `SetModifiers`, so editing the group's
+MaxChoice down underneath an existing modifier, or raising MinChoice past what the modifiers add up
+to, silently broke the invariant from the other direction. They now live in
+`ChoiceCategoryLimitRules` (Domain) and `UpdateChoiceCategory` re-runs them whenever Min/Max move.
+Two gaps closed along the way: nothing checked that MinChoice was *reachable* at all — a required
+group with no options, or one whose options top out below MinChoice, made the set menu unorderable
+with no error at config time — and the sums counted switched-off modifiers, which `GetMenu` and
+`AddCartItem` both filter out, so disabling an option could quietly strand MinChoice. `MaxChoice = 0`
+is also rejected now; it rendered a group nobody could pick from.
 
 ## The final receipt prints what the customer handed over, and tells change from a refund (2026-08-30)
 

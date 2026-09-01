@@ -522,9 +522,15 @@ ApplyDiscount → TicketRecomputeService (tính lại sau discount)
 ## 28. SetMenuValidator — Rules
 
 - Fixed components phải có mặt.
-- Modifier qty aggregated trước khi check MinPerModifier ≤ Σqty ≤ MaxPerModifier.
-- MinChoice ≤ distinct modifiers ≤ MaxChoice.
-- SetModifiers handler: `MinPerModifier ≤ MaxPerModifier`, `MaxPerModifier ≤ MaxChoice`, `Σ MinPerModifier ≤ MaxChoice`.
+- Modifier qty aggregated trước khi check MinPerModifier ≤ Σqty ≤ MaxPerModifier — aggregate xong hết rồi mới check, KHÔNG check trên tổng đang cộng dở.
+- **MinChoice ≤ TỔNG SỐ LƯỢNG chọn trong nhóm ≤ MaxChoice** — đếm theo số lượng, KHÔNG phải số món khác nhau (2 phần cùng 1 món = 2). Khớp với cách cashier cộng số lượng khi hiển thị.
+- Rule cấu hình nằm ở `Rpom.Domain/Menu/ChoiceCategoryLimitRules.cs`, dùng chung cho **cả** `SetModifiers` (đổi list modifier) và `UpdateChoiceCategory` (đổi Min/Max) — invariant phải giữ từ cả hai phía:
+  - `MinPerModifier ≤ MaxPerModifier` (mọi row, kể cả IsActive=false)
+  - `MaxPerModifier ≤ MaxChoice`
+  - `Σ MinPerModifier ≤ MaxChoice`
+  - `MinChoice ≤ Σ MaxPerModifier` — nhóm phải với tới được Min của chính nó
+  - Mọi phép tổng chỉ đếm modifier `IsActive` (GetMenu + AddCartItem đều lọc IsActive).
+- Validator của Create/UpdateChoiceCategory: `MaxChoice ≥ 1` khi có giá trị.
 
 ### 28.1 Discount — chọn và áp chính sách
 
