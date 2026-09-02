@@ -9,12 +9,11 @@ The operator has explicitly chosen not to retain a database backup. After the Po
 The completed reset contains:
 
 - essential access, account, lookup and configuration catalogs;
-- the presentation restaurant baseline: two counters, four areas, 23 tables, three kitchen stations, menu, pricing, BOM and opening stock;
+- the presentation restaurant baseline in Restaurant mode: two counters, four areas, 23 tables, two kitchen stations (`BN` and `BL`), menu, pricing, BOM and opening stock;
 - the fixed July 2026 report history: 31 dates and 62 closed tickets;
-- 63 completed ATC timing samples across nine curated `BN` dishes;
-- the marked KDS scenario: five open tickets and nine pending `BN` lines, including one rushed line.
+- no seeded orders, order items, ATC timing samples or pending KDS tickets.
 
-It does not run the alternative 20-order stress scenario or the legacy AI-lock stock/BOM rewrite.
+The ATC SQL scenarios remain available as optional legacy tools but are not part of this reset.
 
 ## 1. Deploy the intended code first
 
@@ -26,8 +25,6 @@ On the home server, enter the Actions checkout used by the deployment and verify
 cd "$HOME/actions-runner/_work/RPOM-Backend/RPOM-Backend"
 git fetch origin main
 test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
-test -f scripts/atc_demo_seed.sql
-grep -q '__ATC_SEED_CONTEXT__' scripts/atc_demo_seed.sql
 ```
 
 Every command below is run from that backend checkout unless stated otherwise.
@@ -175,7 +172,7 @@ docker compose --env-file "$RPOM_ENV_FILE" -f "$RPOM_COMPOSE_FILE" logs --since=
   | grep -F 'Presentation July 2026 report history seeded: 31 days, 62 tickets.'
 ```
 
-If health or either log check fails, stop here and follow the failure section. Do not run ATC scripts against a partial seed.
+If health or either log check fails, stop here and follow the failure section.
 
 ## 6. Disable one-time seed flags immediately
 
@@ -213,37 +210,7 @@ docker compose --env-file "$RPOM_ENV_FILE" -f "$RPOM_COMPOSE_FILE" restart api
 rpom_wait_for_api
 ```
 
-## 8. Seed ATC history and the official KDS scenario
-
-The fixed ATC history script owns its technical context and no longer requires a sacrificial order created through UI/API.
-
-```bash
-docker exec -i rpom-prod-postgres \
-  psql -U postgres -d rpom -v ON_ERROR_STOP=1 \
-  < scripts/atc_demo_seed.sql
-
-docker exec -i rpom-prod-postgres \
-  psql -U postgres -d rpom -v ON_ERROR_STOP=1 \
-  < scripts/atc_demo_scenario.sql
-
-docker compose --env-file "$RPOM_ENV_FILE" -f "$RPOM_COMPOSE_FILE" restart api
-rpom_wait_for_api
-```
-
-Both scripts print their invariant reports. Required results are:
-
-- ATC history: `history_rows=63`, `items_covered=9`, `invariant=PASS`;
-- KDS scenario: `pending_rows=9`, `distinct_items=9`, `rushed_rows=1`, `invariant=PASS`;
-- unmarked active BN details: `unmarked_active_bn_details=0`, `invariant=PASS`.
-
-Do not run either of these scripts for the official five-flow demo:
-
-```text
-scripts/atc_demo_20orders.sql
-scripts/seed-ai-lock-suggestion-data.sql
-```
-
-## 9. Final database verification
+## 8. Final database verification
 
 ```bash
 docker exec -i rpom-prod-postgres psql -U postgres -d rpom -v ON_ERROR_STOP=1 <<'SQL'
@@ -258,40 +225,15 @@ SELECT 'presentation_report_dates', count(DISTINCT closed_at::date)::text
 FROM ticket_invoices
 WHERE ticket_code LIKE 'RPT-202607-%';
 
-SELECT 'atc_history_rows', count(*)::text
-FROM order_items
-WHERE notes = '__ATC_SEED__';
+SELECT 'ticket_mode', value
+FROM config_values
+WHERE code = 'ticket.allow_multiple_open_per_table';
 
-SELECT 'atc_history_items', count(DISTINCT item_id)::text
-FROM order_items
-WHERE notes = '__ATC_SEED__';
+SELECT 'kitchen_stations', string_agg(code, ',' ORDER BY display_order)
+FROM kitchen_stations;
 
-SELECT 'atc_context_tickets', count(*)::text
-FROM tickets
-WHERE notes = '__ATC_SEED_CONTEXT__';
-
-SELECT 'atc_pending_rows', count(*)::text
-FROM order_items oi
-JOIN tickets tk ON tk.id = oi.ticket_id
-JOIN kitchen_stations ks ON ks.id = oi.kitchen_station_id
-WHERE tk.notes = '__ATC_KDS__'
-  AND ks.code = 'BN'
-  AND oi.status = 'PENDING';
-
-SELECT 'atc_pending_items', count(DISTINCT oi.item_id)::text
-FROM order_items oi
-JOIN tickets tk ON tk.id = oi.ticket_id
-JOIN kitchen_stations ks ON ks.id = oi.kitchen_station_id
-WHERE tk.notes = '__ATC_KDS__'
-  AND ks.code = 'BN'
-  AND oi.status = 'PENDING';
-
-SELECT 'atc_rushed_rows', count(*)::text
-FROM order_items oi
-JOIN tickets tk ON tk.id = oi.ticket_id
-WHERE tk.notes = '__ATC_KDS__'
-  AND oi.status = 'PENDING'
-  AND oi.is_rushed;
+SELECT 'orders', count(*)::text FROM orders;
+SELECT 'order_items', count(*)::text FROM order_items;
 SQL
 ```
 
@@ -300,12 +242,10 @@ Expected values, in order:
 - `migrations`: non-zero;
 - `presentation_report_tickets`: `62`;
 - `presentation_report_dates`: `31`;
-- `atc_history_rows`: `63`;
-- `atc_history_items`: `9`;
-- `atc_context_tickets`: `1`;
-- `atc_pending_rows`: `9`;
-- `atc_pending_items`: `9`;
-- `atc_rushed_rows`: `1`.
+- `ticket_mode`: `false` (Restaurant);
+- `kitchen_stations`: `BN,BL`;
+- `orders`: `0`;
+- `order_items`: `0`.
 
 Finally verify runtime and preserved Seq state:
 
@@ -318,15 +258,16 @@ grep -E '^Seed__(Demo|PresentationBaseline|PresentationReportHistory)=false$' "$
   | grep -qx '3'
 ```
 
-## 10. UI preparation immediately before the defence
+## 9. UI preparation immediately before the defence
 
 The database is now at the shared presentation baseline. Complete the live-state preparation from the official five-flow runbook:
 
 1. Enter the two seeded POS device tokens in the intended browser profiles.
 2. Prepare the `T04` return-dish ticket through OMS/KDS and leave it open with the original dish in `DONE`.
 3. Leave both cashier profiles at `Vào ca` with no open drawer.
-4. Open `BN` on the ATC kitchen profile and verify the marked queue without processing it.
-5. Confirm July reports return 31 dates and 62 tickets.
+4. Confirm the order screen is operating in Restaurant mode and shows the seeded tables.
+5. Confirm both kitchen profiles resolve to `BN` and `BL`, with no stale `BN2` station.
+6. Confirm July reports return 31 dates and 62 tickets.
 
 ## Failure handling
 
@@ -351,7 +292,3 @@ docker compose --env-file "$RPOM_ENV_FILE" -f "$RPOM_COMPOSE_FILE" up -d --build
 ```
 
 The baseline and report-history seeders are marker/idempotency guarded. Do not disable their flags until health and both completion log checks pass.
-
-### ATC script failure
-
-Both ATC scripts use transactions and `ON_ERROR_STOP`. Fix the reported precondition and rerun the failed script. Their marker-scoped cleanup makes reruns deterministic.
