@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Rpom.Application.Cashier.GetTicketInvoiceLines;
+using Rpom.Application.EInvoicing;
 using Rpom.Domain.Access;
 using Rpom.Domain.Restaurant;
 using Rpom.Domain.Operations;
@@ -50,11 +51,39 @@ public sealed class GetTicketInvoiceLinesTests : IAsyncLifetime
         var result = await handler.Handle(new GetTicketInvoiceLines.Query(ticketId), default);
 
         result.IsSuccess.Should().BeTrue();
-        result.Value.Lines.Should().HaveCount(1);
+        result.Value.Lines.Should().HaveCount(2);
         var line = result.Value.Lines[0];
         line.ItemName.Should().Be("Phở");
-        // Derived backwards (Total - Vat), same invariant as GetEInvoiceDetail.
-        line.AmountWithoutVat.Should().Be(105000m);
+        line.AmountWithoutVat.Should().Be(100000m);
+        line.VatAmount.Should().Be(8000m);
+
+        var serviceCharge = result.Value.Lines[1];
+        serviceCharge.ItemCode.Should().Be("SERVICE_CHARGE");
+        serviceCharge.AmountWithoutVat.Should().Be(5000m);
+        serviceCharge.VatAmount.Should().Be(400m);
+        result.Value.Lines.Sum(x => x.TotalAmount).Should().Be(113400m);
+
+        TicketInvoice snapshot = await _ctx.TicketInvoices.AsNoTracking()
+            .SingleAsync(x => x.TicketId == ticketId);
+        List<TicketInvoiceLine> snapshotLines = await _ctx.TicketInvoiceLines.AsNoTracking()
+            .Where(x => x.TicketInvoiceId == snapshot.Id)
+            .OrderBy(x => x.DisplayOrder)
+            .ToListAsync();
+        var payload = EInvoicePayloadBuilder.Build(
+            new EInvoice { TicketId = ticketId, CustomerName = "Khách lẻ" },
+            snapshot, snapshotLines, "1C25MYY", "TM/CK", new DateOnly(2026, 1, 15)).Value;
+
+        result.Value.Lines.Select(x => new
+            {
+                x.ItemCode, x.ItemName, x.UomName, x.Quantity, x.UnitPrice, x.VatPercent,
+                x.AmountWithoutVat, x.VatAmount, x.TotalAmount, Order = x.DisplayOrder
+            })
+            .Should().Equal(payload.Lines.Select(x => new
+            {
+                x.ItemCode, x.ItemName, UomName = x.UnitName, x.Quantity, x.UnitPrice,
+                VatPercent = decimal.Parse(x.TaxRateCode),
+                x.AmountWithoutVat, x.VatAmount, x.TotalAmount, Order = x.Ordinal
+            }));
     }
 
     [Fact]
@@ -140,6 +169,7 @@ public sealed class GetTicketInvoiceLinesTests : IAsyncLifetime
             TableId = table.Id, TableCode = table.Code,
             GuestCount = 2, WaiterName = "Staff", ClosedByName = "Staff",
             Subtotal = subtotal, DiscountAmount = discountAmount, ServiceChargeAmount = serviceChargeAmount,
+            ServiceChargeVatPercent = serviceChargeAmount > 0 ? 8m : 0m,
             VatAmount = vatAmount, TotalAmount = totalAmount,
             OpenedAt = ticket.OpenedAt, ClosedAt = _now, CreatedAt = _now,
             Lines = new List<TicketInvoiceLine>
@@ -148,7 +178,11 @@ public sealed class GetTicketInvoiceLinesTests : IAsyncLifetime
                 {
                     ItemId = 1, ItemCode = "HH001", ItemName = "Phở", UomCode = "PHAN", UomName = "Phần",
                     Quantity = 1, UnitPrice = subtotal, LineSubtotal = subtotal, TotalDiscount = discountAmount,
-                    ServiceChargeAmount = serviceChargeAmount, VatPercent = 8, VatAmount = vatAmount, TotalAmount = totalAmount,
+                    ServiceChargeAmount = serviceChargeAmount, VatPercent = 8,
+                    VatItemAmount = serviceChargeAmount > 0 ? 8000m : vatAmount,
+                    ServiceChargeVatPercent = serviceChargeAmount > 0 ? 8m : 0m,
+                    VatScAmount = serviceChargeAmount > 0 ? 400m : 0m,
+                    VatAmount = vatAmount, TotalAmount = totalAmount,
                     DisplayOrder = 1, CreatedAt = _now
                 }
             }

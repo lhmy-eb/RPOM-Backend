@@ -171,6 +171,35 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
         einv.LookupCode.Should().Be("SBM-PARTIAL");
     }
 
+    [Fact]
+    public async Task Invalid_document_is_rejected_before_status_change_and_gateway_call()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync("T-PUB-BAD");
+        TicketInvoiceLine line = await _ctx.TicketInvoiceLines.SingleAsync();
+        line.VatItemAmount = 1m;
+        await _ctx.SaveChangesAsync();
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        gateway.PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EInvoicePublishResult(
+                true, EInvoiceStatus.Published, "M1", "SBM1", "guid-1", 1, null, null));
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
+        config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var service = new EInvoicePublishService(_ctx, gateway, config, clock);
+        Result result = await service.PublishAsync(ticketId, CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Should().Be(BillingDocumentErrors.DataIntegrity);
+        await gateway.DidNotReceiveWithAnyArgs().PublishAsync(default!, default);
+
+        EInvoice einv = await _ctx.EInvoices.AsNoTracking().SingleAsync(e => e.TicketId == ticketId);
+        einv.Status.Should().Be(EInvoiceStatus.Pending);
+    }
+
     // ==================== Seed helpers ====================
 
     /// <summary>

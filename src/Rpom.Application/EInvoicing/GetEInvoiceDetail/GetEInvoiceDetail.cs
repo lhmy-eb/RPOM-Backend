@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Clock;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Billing.DocumentProjection;
 using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
 
@@ -81,28 +82,32 @@ public static class GetEInvoiceDetail
             TicketInvoice? snap = await db.TicketInvoices
                 .FirstOrDefaultAsync(t => t.TicketId == request.TicketId, ct);
 
-            List<Line> lines = snap is null
-                ? []
-                : await db.TicketInvoiceLines
+            List<Line> lines = [];
+            BillingDocument? document = null;
+            if (snap is not null)
+            {
+                List<TicketInvoiceLine> sourceLines = await db.TicketInvoiceLines
                     .Where(l => l.TicketInvoiceId == snap.Id)
                     .OrderBy(l => l.DisplayOrder)
-                    .Select(l => new Line(
-                        l.ItemCode,
-                        l.ItemName,
-                        l.UomName,
-                        l.Quantity,
-                        l.UnitPrice,
-                        l.VatPercent,
-                        // Derived backwards (Total - Vat), not forward (Subtotal - Discount + SC):
-                        // RoundingKeys rounds LineSubtotal/LineDiscount/LineSc to 2dp but
-                        // LineVatItem/LineTotal to 0dp, so the forward sum can be off by ~1 VND.
-                        // MInvoice validates AmountWithoutVat + VatAmount == TotalAmount on SaveSign,
-                        // so the base must come from the two authoritative rounded figures.
-                        l.TotalAmount - l.VatAmount,
-                        l.VatAmount,
-                        l.TotalAmount,
-                        l.DisplayOrder))
                     .ToListAsync(ct);
+
+                Result<BillingDocument> projected = BillingDocumentProjector.Project(
+                    BillingDocumentSourceFactory.FromInvoice(snap, sourceLines));
+                if (projected.IsFailure) return Result.Failure<Response>(projected.Error);
+
+                document = projected.Value;
+                lines = document.Lines.Select(line => new Line(
+                    line.ItemCode,
+                    line.ItemName,
+                    line.UomName,
+                    line.Quantity,
+                    line.UnitPrice,
+                    line.VatPercent,
+                    line.AmountWithoutVat,
+                    line.VatAmount,
+                    line.TotalAmount,
+                    line.DisplayOrder)).ToList();
+            }
 
             var header = new Header(
                 TicketId: e.TicketId,
@@ -119,12 +124,9 @@ public static class GetEInvoiceDetail
                 PhoneNumber: e.PhoneNumber,
                 Cccd: e.Cccd,
                 Notes: e.Notes,
-                // Same backwards derivation as the line level — see comment above.
-                AmountWithoutVat: snap is null
-                    ? 0m
-                    : snap.TotalAmount - snap.VatAmount,
-                VatAmount: snap?.VatAmount ?? 0m,
-                TotalAmount: snap?.TotalAmount ?? 0m,
+                AmountWithoutVat: document?.AmountWithoutVat ?? 0m,
+                VatAmount: document?.VatAmount ?? 0m,
+                TotalAmount: document?.TotalAmount ?? 0m,
                 Status: e.Status,
                 Mcqt: e.Mcqt,
                 LookupCode: e.LookupCode,

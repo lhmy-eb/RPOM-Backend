@@ -1,6 +1,8 @@
 using System.Globalization;
 using Rpom.Application.Abstraction.EInvoicing;
+using Rpom.Application.Billing.DocumentProjection;
 using Rpom.Application.Common;
+using Rpom.Domain.Common;
 using Rpom.Domain.Sales;
 
 namespace Rpom.Application.EInvoicing;
@@ -13,7 +15,7 @@ public static class EInvoicePayloadBuilder
     /// <param name="issueDate">
     ///     Ngày lập hóa đơn, tính sẵn bởi caller — xem <see cref="ResolveIssueDate"/>.
     /// </param>
-    public static EInvoicePublishRequest Build(
+    public static Result<EInvoicePublishRequest> Build(
         EInvoice einvoice,
         TicketInvoice snapshot,
         IReadOnlyList<TicketInvoiceLine> lines,
@@ -23,28 +25,29 @@ public static class EInvoicePayloadBuilder
     {
         bool isCompany = einvoice.BuyerType == EInvoiceBuyerType.Company;
 
-        var mappedLines = lines
-            .OrderBy(l => l.DisplayOrder)
-            .Select((l, i) => new EInvoiceLineData(
+        Result<BillingDocument> projected = BillingDocumentProjector.Project(
+            BillingDocumentSourceFactory.FromInvoice(snapshot, lines));
+        if (projected.IsFailure)
+        {
+            return Result.Failure<EInvoicePublishRequest>(projected.Error);
+        }
+
+        var mappedLines = projected.Value.Lines
+            .Select((line, i) => new EInvoiceLineData(
                 Ordinal: i + 1,
-                ItemCode: l.ItemCode,
-                ItemName: l.ItemName,
-                UnitName: l.UomName,
-                Quantity: l.Quantity,
-                UnitPrice: l.UnitPrice,
-                DiscountAmount: l.TotalDiscount,
-                // Derived backwards (Total - Vat), not forward (Subtotal - Discount + SC): RoundingKeys
-                // rounds LineSubtotal/LineDiscount/LineSc to 2dp but LineVatItem/LineTotal to 0dp, so the
-                // forward sum can be off by ~1 VND against the rounded Total/Vat actually charged. MInvoice
-                // validates AmountWithoutVat + VatAmount == TotalAmount on SaveSign, so we must derive the
-                // base from the two authoritative rounded figures instead of re-deriving it forward.
-                AmountWithoutVat: l.TotalAmount - l.VatAmount,
-                TaxRateCode: MapTaxRate(l.VatPercent),
-                VatAmount: l.VatAmount,
-                TotalAmount: l.TotalAmount))
+                ItemCode: line.ItemCode,
+                ItemName: line.ItemName,
+                UnitName: line.UomName,
+                Quantity: line.Quantity,
+                UnitPrice: line.UnitPrice,
+                DiscountAmount: line.DiscountAmount,
+                AmountWithoutVat: line.AmountWithoutVat,
+                TaxRateCode: MapTaxRate(line.VatPercent),
+                VatAmount: line.VatAmount,
+                TotalAmount: line.TotalAmount))
             .ToList();
 
-        return new EInvoicePublishRequest(
+        return Result.Success(new EInvoicePublishRequest(
             Series: series,
             IssuedDate: issueDate,
             PaymentMethodName: paymentMethod,
@@ -56,14 +59,13 @@ public static class EInvoicePayloadBuilder
             BuyerEmail: einvoice.Email,
             BuyerPhone: einvoice.PhoneNumber,
             BuyerCccd: einvoice.Cccd,
-            // Same backwards derivation as the line level — see comment above.
-            AmountWithoutVat: snapshot.TotalAmount - snapshot.VatAmount,
-            VatAmount: snapshot.VatAmount,
-            TotalAmount: snapshot.TotalAmount,
-            DiscountAmount: snapshot.DiscountAmount,
+            AmountWithoutVat: projected.Value.AmountWithoutVat,
+            VatAmount: projected.Value.VatAmount,
+            TotalAmount: projected.Value.TotalAmount,
+            DiscountAmount: projected.Value.Lines.Sum(line => line.DiscountAmount),
             // The persisted per-request GUID, never the ticket id — see EInvoice.KeyApi.
             KeyApi: einvoice.KeyApi,
-            Lines: mappedLines);
+            Lines: mappedLines));
     }
 
     /// <summary>
