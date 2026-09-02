@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Billing.DocumentProjection;
 using Rpom.Application.Reports;
 using Rpom.Application.Reports.IngredientConsumption;
 using Rpom.Application.Reports.ItemReport;
@@ -49,6 +50,25 @@ public sealed class PresentationReportHistorySeederTests : IAsyncLifetime
                 .Where(x => x.TicketInvoice.ClosedAt >= from && x.TicketInvoice.ClosedAt < to)
                 .AnyAsync(x => atcIds.Contains(x.ItemId)))
             .Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SeedAsync_CreatesDocumentSafeInvoiceSnapshots()
+    {
+        List<TicketInvoice> invoices = await _host.Db.TicketInvoices
+            .AsNoTracking()
+            .Include(x => x.Lines)
+            .Where(x => x.TicketCode.StartsWith("RPT-202607-"))
+            .ToListAsync();
+
+        invoices.Should().HaveCount(62);
+        foreach (TicketInvoice invoice in invoices)
+        {
+            var result = BillingDocumentProjector.Project(
+                BillingDocumentSourceFactory.FromInvoice(invoice, invoice.Lines.ToList()));
+
+            result.IsSuccess.Should().BeTrue($"presentation invoice {invoice.TicketCode} must be document-safe");
+        }
     }
 
     [Fact]

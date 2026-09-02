@@ -54,8 +54,26 @@ public static class ProcessPendingEInvoices
             {
                 try
                 {
-                    await publisher.PublishAsync(ticketId, ct); // persists status; idempotent via key_api
-                    processed++;
+                    Result publish = await publisher.PublishAsync(ticketId, ct);
+                    if (publish.IsSuccess)
+                    {
+                        processed++;
+                        continue;
+                    }
+
+                    failed++;
+                    if (publish.Error == BillingDocumentErrors.DataIntegrity)
+                    {
+                        // Projection errors are deterministic for the immutable invoice snapshot.
+                        // Exhaust automatic retries immediately while leaving the row diagnosable and
+                        // manually correctable; retrying the same snapshot every tick cannot heal it.
+                        EInvoice einvoice = await db.EInvoices.FirstAsync(e => e.TicketId == ticketId, ct);
+                        einvoice.Status = EInvoiceStatus.Failed;
+                        einvoice.RetryCount = maxRetry;
+                        einvoice.LastError = $"[{publish.Error.Code}] {publish.Error.Description}";
+                        einvoice.UpdatedAt = now;
+                        await db.SaveChangesAsync(ct);
+                    }
                 }
                 catch
                 {

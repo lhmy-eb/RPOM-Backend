@@ -17,14 +17,17 @@ public static class BillingDocumentProjector
             .OrderBy(x => x.DisplayOrder)
             .ToList();
 
-        if (!IsWhole(source.TotalAmount) || !IsWhole(source.VatAmount))
+        if (!IsWhole(source.TotalAmount) || !IsWhole(source.VatAmount) ||
+            source.ServiceChargeVatPercent is < 0m or > 100m)
         {
             return Failure();
         }
 
         foreach (BillingDocumentSourceLine line in ordered)
         {
-            if (line.VatAmount != line.VatItemAmount + line.VatScAmount)
+            if (line.VatPercent is < 0m or > 100m ||
+                line.ServiceChargeVatPercent is < 0m or > 100m ||
+                line.VatAmount != line.VatItemAmount + line.VatScAmount)
             {
                 return Failure();
             }
@@ -43,7 +46,10 @@ public static class BillingDocumentProjector
             }
 
             decimal discount = RoundWhole(line.DiscountAmount);
-            if (discount < 0m || discount > totalGoods)
+            bool invalidPositiveLineDiscount =
+                totalGoods >= 0m && (discount < 0m || discount > totalGoods);
+            bool invalidRefundLineDiscount = totalGoods < 0m && discount != 0m;
+            if (invalidPositiveLineDiscount || invalidRefundLineDiscount)
             {
                 return Failure();
             }
@@ -144,7 +150,7 @@ public static class BillingDocumentProjector
     private static bool BalanceDiscounts(List<WorkingLine> items, decimal targetAmountWithoutVat)
     {
         decimal delta = targetAmountWithoutVat - items.Sum(x => x.AmountWithoutVat);
-        if (!IsWhole(delta))
+        if (!IsWhole(delta) || Math.Abs(delta) > items.Count)
         {
             return false;
         }
@@ -155,21 +161,30 @@ public static class BillingDocumentProjector
 
         while (delta != 0m)
         {
-            WorkingLine? candidate = delta > 0m
-                ? candidates.FirstOrDefault(x => x.DiscountAmount > 0m)
-                : candidates.FirstOrDefault(x => x.DiscountAmount < x.TotalGoods);
+            decimal step = delta > 0m ? 1m : -1m;
+            WorkingLine? candidate = candidates.FirstOrDefault(x =>
+                CanApplyDiscountAdjustment(x, step));
             if (candidate is null)
             {
                 return false;
             }
 
-            decimal step = delta > 0m ? 1m : -1m;
             candidate.DiscountAmount -= step;
             candidate.AmountWithoutVat += step;
             delta -= step;
         }
 
         return true;
+    }
+
+    private static bool CanApplyDiscountAdjustment(WorkingLine line, decimal baseStep)
+    {
+        decimal adjustedDiscount = line.DiscountAmount - baseStep;
+        decimal adjustedBase = line.AmountWithoutVat + baseStep;
+        return adjustedDiscount >= 0m &&
+               adjustedDiscount <= line.TotalGoods &&
+               RoundWhole(adjustedBase * line.Source.VatPercent / 100m) ==
+               line.Source.VatItemAmount;
     }
 
     private static decimal RoundWhole(decimal value) =>

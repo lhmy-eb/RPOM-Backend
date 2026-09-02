@@ -62,6 +62,9 @@ public static class EInvoicePayloadBuilder
             AmountWithoutVat: projected.Value.AmountWithoutVat,
             VatAmount: projected.Value.VatAmount,
             TotalAmount: projected.Value.TotalAmount,
+            // The provider header must describe the transmitted whole-VND rows. The immutable
+            // snapshot keeps the original 2-decimal discount, while projection may round/balance
+            // its displayed discounts by one VND to preserve the authoritative invoice total.
             DiscountAmount: projected.Value.Lines.Sum(line => line.DiscountAmount),
             // The persisted per-request GUID, never the ticket id — see EInvoice.KeyApi.
             KeyApi: einvoice.KeyApi,

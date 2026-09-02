@@ -246,13 +246,36 @@ public sealed class DemoOperationsSeeder(
             }
 
             bool hasDiscount = rng.NextDouble() < 0.15; // 15% chance
-            decimal discountAmount = hasDiscount
-                ? Math.Round(subtotal * 0.1m / 1000) * 1000   // ~10%, rounded
-                : 0m;
             decimal scPercent = 5m;
-            decimal scAmount = Math.Round(subtotal * scPercent / 100 / 1000) * 1000;
-            decimal vatAmount = Math.Round((subtotal - discountAmount) * 0.08m / 1000) * 1000;
-            decimal total = subtotal - discountAmount + scAmount + vatAmount;
+            var pricedLines = ticketLines.Select(line =>
+            {
+                decimal lineSubtotal = line.Price * line.Qty;
+                decimal lineDiscount = hasDiscount
+                    ? Math.Round(lineSubtotal * 0.1m / 1000) * 1000
+                    : 0m;
+                decimal lineServiceCharge =
+                    Math.Round(lineSubtotal * scPercent / 100 / 1000) * 1000;
+                decimal lineVatItem = Math.Round(
+                    (lineSubtotal - lineDiscount) * 0.08m,
+                    0,
+                    MidpointRounding.AwayFromZero);
+                decimal lineTotal =
+                    lineSubtotal - lineDiscount + lineServiceCharge + lineVatItem;
+                return (
+                    line.Item,
+                    line.Qty,
+                    line.Price,
+                    LineSubtotal: lineSubtotal,
+                    LineDiscount: lineDiscount,
+                    LineServiceCharge: lineServiceCharge,
+                    LineVatItem: lineVatItem,
+                    LineTotal: lineTotal);
+            }).ToList();
+
+            decimal discountAmount = pricedLines.Sum(x => x.LineDiscount);
+            decimal scAmount = pricedLines.Sum(x => x.LineServiceCharge);
+            decimal vatAmount = pricedLines.Sum(x => x.LineVatItem);
+            decimal total = pricedLines.Sum(x => x.LineTotal);
 
             ticket.Subtotal = subtotal;
             ticket.DiscountAmount = discountAmount;
@@ -269,16 +292,17 @@ public sealed class DemoOperationsSeeder(
             int displayOrder = 0;
             var invoiceLines = new List<TicketInvoiceLine>();
 
-            foreach (var (item, qty, price) in ticketLines)
+            foreach (var pricedLine in pricedLines)
             {
                 displayOrder++;
-                decimal lineSub = price * qty;
-                decimal lineDisc = hasDiscount
-                    ? Math.Round(lineSub * 0.1m / 1000) * 1000
-                    : 0m;
-                decimal lineSc = Math.Round(lineSub * scPercent / 100 / 1000) * 1000;
-                decimal lineVat = Math.Round((lineSub - lineDisc) * 0.08m / 1000) * 1000;
-                decimal lineTotal = lineSub - lineDisc + lineSc + lineVat;
+                Item item = pricedLine.Item;
+                int qty = pricedLine.Qty;
+                decimal price = pricedLine.Price;
+                decimal lineSub = pricedLine.LineSubtotal;
+                decimal lineDisc = pricedLine.LineDiscount;
+                decimal lineSc = pricedLine.LineServiceCharge;
+                decimal lineVat = pricedLine.LineVatItem;
+                decimal lineTotal = pricedLine.LineTotal;
 
                 string uomCode = item.BaseUom?.Code ?? "EA";
                 string uomName = item.BaseUom?.Name ?? "Each";
@@ -304,6 +328,8 @@ public sealed class DemoOperationsSeeder(
                     TotalLineSubtotal = lineSub,
                     TotalDiscount = lineDisc,
                     TotalServiceCharge = lineSc,
+                    TotalVatItem = lineVat,
+                    TotalVatSc = 0m,
                     TotalVat = lineVat,
                     TotalAmount = lineTotal,
                     MaxOrderItemId = 0,
@@ -331,6 +357,8 @@ public sealed class DemoOperationsSeeder(
                     LineSubtotal = lineSub,
                     TotalDiscount = lineDisc,
                     ServiceChargeAmount = lineSc,
+                    VatItemAmount = lineVat,
+                    VatScAmount = 0m,
                     VatAmount = lineVat,
                     TotalAmount = lineTotal,
                     DisplayOrder = displayOrder,
@@ -363,6 +391,7 @@ public sealed class DemoOperationsSeeder(
                     DiscountPercent = ticket.DiscountPercent,
                     ServiceChargeAmount = scAmount,
                     ServiceChargePercent = scPercent,
+                    ServiceChargeVatPercent = 0m,
                     VatAmount = vatAmount,
                     TotalAmount = total,
                     PaidAmount = total,

@@ -86,6 +86,58 @@ public sealed class BillingDocumentProjectorTests
     }
 
     [Fact]
+    public void DiscountBalancingSkipsCandidateWhoseVatWouldChange()
+    {
+        BillingDocumentSource source = Source(
+            110_104m,
+            10_000m,
+            0m,
+            0m,
+            Line("VAT10", "Món VAT 10%", 100_005m, .5m, 10m, 10_000m, 0m, 0m, 1),
+            Line("VAT0", "Món VAT 0%", 100m, 1m, 0m, 0m, 0m, 0m, 2));
+
+        BillingDocument projection = BillingDocumentProjector.Project(source).Value;
+
+        projection.Lines[0].DiscountAmount.Should().Be(1m);
+        projection.Lines[0].VatAmount.Should().Be(10_000m);
+        projection.Lines[1].DiscountAmount.Should().Be(0m);
+        projection.Lines.Sum(x => x.TotalAmount).Should().Be(110_104m);
+    }
+
+    [Fact]
+    public void RejectsNegativeVatRateEvenWhenArithmeticBalances()
+    {
+        BillingDocumentSourceLine line = Line(
+            "MON", "Món", 100m, 0m, -10m, -10m, 0m, 0m, 1,
+            serviceChargeVatPercent: 0m);
+
+        AssertDataIntegrityFailure(Source(90m, -10m, 0m, 0m, line));
+    }
+
+    [Fact]
+    public void SupportsNegativeQuantityRefundLineFromTheSalesDomain()
+    {
+        BillingDocumentSource source = Source(
+            54m,
+            4m,
+            0m,
+            0m,
+            Line("SALE", "Món bán", 100m, 0m, 8m, 8m, 0m, 0m, 1),
+            Line(
+                "REFUND", "Món hoàn", -50m, 0m, 8m, -4m, 0m, 0m, 2,
+                quantity: -1m, unitPrice: 50m, serviceChargeVatPercent: 0m));
+
+        BillingDocument projection = BillingDocumentProjector.Project(source).Value;
+
+        BillingDocumentLine refund = projection.Lines.Single(x => x.ItemCode == "REFUND");
+        refund.Quantity.Should().Be(-1m);
+        refund.AmountWithoutVat.Should().Be(-50m);
+        refund.VatAmount.Should().Be(-4m);
+        refund.TotalAmount.Should().Be(-54m);
+        projection.Lines.Sum(x => x.TotalAmount).Should().Be(54m);
+    }
+
+    [Fact]
     public void RejectsMismatchedVatComponents()
     {
         BillingDocumentSourceLine line = Line(

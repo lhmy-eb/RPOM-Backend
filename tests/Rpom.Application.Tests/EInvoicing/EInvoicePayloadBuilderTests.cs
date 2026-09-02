@@ -209,6 +209,42 @@ public class EInvoicePayloadBuilderTests
     }
 
     [Fact]
+    public void Header_discount_equals_projected_whole_vnd_line_discounts()
+    {
+        var einv = new EInvoice
+        {
+            TicketId = 42,
+            CustomerName = "Khách lẻ",
+            BuyerType = EInvoiceBuyerType.Individual
+        };
+        var snap = new TicketInvoice
+        {
+            TicketId = 42,
+            ClosedAt = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+            Subtotal = 100m,
+            DiscountAmount = .5m,
+            VatAmount = 8m,
+            TotalAmount = 108m
+        };
+        var lines = new List<TicketInvoiceLine>
+        {
+            new()
+            {
+                ItemCode = "MON", ItemName = "Món", UomCode = "PHAN", UomName = "Phần",
+                Quantity = 1m, UnitPrice = 100m, LineSubtotal = 100m, TotalDiscount = .5m,
+                VatPercent = 8m, VatItemAmount = 8m, VatAmount = 8m,
+                TotalAmount = 108m, DisplayOrder = 1
+            }
+        };
+
+        var req = EInvoicePayloadBuilder.Build(einv, snap, lines, "1C25MYY", "TM/CK", SaleDate).Value;
+
+        req.DiscountAmount.Should().Be(0m);
+        req.DiscountAmount.Should().Be(req.Lines.Sum(x => x.DiscountAmount));
+        req.AmountWithoutVat.Should().Be(req.Lines.Sum(x => x.AmountWithoutVat));
+    }
+
+    [Fact]
     public void Rounding_mismatch_between_subtotal_and_vat_precision_still_keeps_invariant()
     {
         // Real production row (ticket 77): Subtotal/DiscountAmount round to 2dp, VatAmount/TotalAmount
