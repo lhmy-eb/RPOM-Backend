@@ -89,6 +89,9 @@ public sealed class TicketRecomputeIntegrationTests : IAsyncLifetime
         var buckets = await _ctx.TicketItemSums.AsNoTracking()
             .Where(s => s.TicketId == ticketId).ToListAsync();
         buckets.Should().HaveCount(2);
+        buckets.Sum(x => x.TotalVatItem).Should().Be(16400m);
+        buckets.Sum(x => x.TotalVatSc).Should().Be(1800m);
+        buckets.Should().OnlyContain(x => x.TotalVat == x.TotalVatItem + x.TotalVatSc);
     }
 
     [Fact] // a discount applied after the customer already paid must surface the overpayment

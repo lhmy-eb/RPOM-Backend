@@ -5665,6 +5665,13 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("service_charge_percent");
 
+                    b.Property<decimal>("ServiceChargeVatPercent")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("service_charge_vat_percent");
+
                     b.Property<int>("ShiftId")
                         .HasColumnType("integer")
                         .HasColumnName("shift_id");
@@ -5863,12 +5870,26 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasDefaultValue(0m)
                         .HasColumnName("vat_amount");
 
+                    b.Property<decimal>("VatItemAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("vat_item_amount");
+
                     b.Property<decimal>("VatPercent")
                         .ValueGeneratedOnAdd()
                         .HasPrecision(5, 2)
                         .HasColumnType("numeric(5,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("vat_percent");
+
+                    b.Property<decimal>("VatScAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("vat_sc_amount");
 
                     b.HasKey("Id")
                         .HasName("pk_ticket_invoice_lines");
@@ -6026,6 +6047,20 @@ namespace Rpom.Infrastructure.Database.Migrations
                         .HasColumnType("numeric(22,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("total_vat");
+
+                    b.Property<decimal>("TotalVatItem")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(22, 2)
+                        .HasColumnType("numeric(22,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_vat_item");
+
+                    b.Property<decimal>("TotalVatSc")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(22, 2)
+                        .HasColumnType("numeric(22,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("total_vat_sc");
 
                     b.Property<decimal>("UnitPrice")
                         .HasPrecision(18, 2)

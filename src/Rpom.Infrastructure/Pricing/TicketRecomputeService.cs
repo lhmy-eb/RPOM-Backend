@@ -191,6 +191,8 @@ internal sealed class TicketRecomputeService(
                 TotalLineSubtotal = g.Sum(o => o.LineSubtotal),
                 TotalDiscount = g.Sum(o => o.TotalDiscountAmount),
                 TotalServiceCharge = g.Sum(o => o.ServiceChargeAmount),
+                TotalVatItem = g.Sum(o => o.VatItemAmount),
+                TotalVatSc = g.Sum(o => o.VatScAmount),
                 TotalVat = g.Sum(o => o.VatAmount),
                 TotalAmount = g.Sum(o => o.LineTotal),
                 MaxOrderItemId = g.Max(o => o.Id),

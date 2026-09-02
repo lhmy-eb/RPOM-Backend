@@ -109,6 +109,77 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
         eInvoices.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task CloseTicket_SnapshotsServiceChargeVatRateAndVatComponents()
+    {
+        var ticket = await SeedOpenTicketAsync();
+        ticket.Subtotal = 200000m;
+        ticket.ServiceChargePercent = 5m;
+        ticket.ServiceChargeAmount = 10000m;
+        ticket.ServiceChargeVatPercent = 10m;
+        ticket.VatAmount = 17000m;
+        ticket.TotalAmount = 227000m;
+        ticket.PaidAmount = 227000m;
+
+        var uom = new Rpom.Domain.Menu.Uom
+        {
+            Code = "phan", Name = "Phần", IsActive = true,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        var item = new Rpom.Domain.Menu.Item
+        {
+            Code = "MON01", Name = "Món 1", BaseUom = uom,
+            VatPercent = 8m, IsActive = true,
+            CreatedAt = _now, UpdatedAt = _now
+        };
+        var sum = new TicketItemSum
+        {
+            Ticket = ticket,
+            Item = item,
+            Uom = uom,
+            ItemCode = item.Code,
+            ItemName = item.Name,
+            UomCode = uom.Code,
+            UomName = uom.Name,
+            UnitPrice = 200000m,
+            TotalQuantity = 1m,
+            TotalLineSubtotal = 200000m,
+            ServiceChargePercent = 5m,
+            TotalServiceCharge = 10000m,
+            VatPercent = 8m,
+            ServiceChargeVatPercent = 10m,
+            TotalVatItem = 16000m,
+            TotalVatSc = 1000m,
+            TotalVat = 17000m,
+            TotalAmount = 227000m,
+            DisplayOrder = 1,
+            CreatedAt = _now,
+            UpdatedAt = _now
+        };
+        _ctx.AddRange(uom, item, sum);
+        await _ctx.SaveChangesAsync();
+
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceEnabled, Arg.Any<CancellationToken>()).Returns("false");
+        var handler = new CloseTicket.Handler(
+            _ctx, _currentStaff, _clock, _guard, _versionService, _printEnqueuer, config,
+            TicketTableTestDoubles.RowLock(_ctx));
+
+        Result<CloseTicket.Response> result = await handler.Handle(
+            new CloseTicket.Command(ticket.Id), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        TicketInvoice invoice = await _ctx.TicketInvoices
+            .AsNoTracking()
+            .Include(x => x.Lines)
+            .SingleAsync(x => x.TicketId == ticket.Id);
+        invoice.ServiceChargeVatPercent.Should().Be(10m);
+        TicketInvoiceLine line = invoice.Lines.Should().ContainSingle().Subject;
+        line.VatItemAmount.Should().Be(16000m);
+        line.VatScAmount.Should().Be(1000m);
+        line.VatAmount.Should().Be(line.VatItemAmount + line.VatScAmount);
+    }
+
     [Fact] // overpaid ticket must not close — the refund obligation dies with the OPEN status
     public async Task CloseTicket_WhenCustomerOverpaid_IsRejected()
     {

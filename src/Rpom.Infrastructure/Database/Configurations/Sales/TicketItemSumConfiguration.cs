@@ -27,6 +27,8 @@ internal sealed class TicketItemSumConfiguration : IEntityTypeConfiguration<Tick
         builder.Property(x => x.TotalLineSubtotal).HasPrecision(22, 2).HasDefaultValue(0m);
         builder.Property(x => x.TotalServiceCharge).HasPrecision(22, 2).HasDefaultValue(0m);
         builder.Property(x => x.TotalDiscount).HasPrecision(22, 2).HasDefaultValue(0m);
+        builder.Property(x => x.TotalVatItem).HasPrecision(22, 2).HasDefaultValue(0m);
+        builder.Property(x => x.TotalVatSc).HasPrecision(22, 2).HasDefaultValue(0m);
         builder.Property(x => x.TotalVat).HasPrecision(22, 2).HasDefaultValue(0m);
         builder.Property(x => x.TotalAmount).HasPrecision(22, 2).HasDefaultValue(0m);
 

@@ -53,6 +53,12 @@ public class TicketItemSum : Entity
     /// <summary>Σ OrderItem.ServiceChargeAmount for this bucket.</summary>
     public decimal TotalServiceCharge { get; set; }
 
+    /// <summary>Σ OrderItem.VatItemAmount for this bucket.</summary>
+    public decimal TotalVatItem { get; set; }
+
+    /// <summary>Σ OrderItem.VatScAmount for this bucket.</summary>
+    public decimal TotalVatSc { get; set; }
+
     public decimal TotalVat { get; set; }
 
     /// <summary>Final amount for this aggregated bucket.</summary>

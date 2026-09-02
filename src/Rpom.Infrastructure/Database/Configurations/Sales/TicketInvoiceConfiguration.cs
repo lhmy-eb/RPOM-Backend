@@ -20,6 +20,7 @@ internal sealed class TicketInvoiceConfiguration : IEntityTypeConfiguration<Tick
         builder.Property(x => x.DiscountPercent).HasPrecision(9, 6).HasDefaultValue(0m);
         builder.Property(x => x.ServiceChargeAmount).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.ServiceChargePercent).HasPrecision(5, 2).HasDefaultValue(0m);
+        builder.Property(x => x.ServiceChargeVatPercent).HasPrecision(5, 2).HasDefaultValue(0m);
         builder.Property(x => x.VatAmount).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.TotalAmount).HasPrecision(18, 2);
         builder.Property(x => x.RoundingAdjustment).HasPrecision(18, 2).HasDefaultValue(0m);

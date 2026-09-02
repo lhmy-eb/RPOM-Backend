@@ -34,6 +34,7 @@ public class TicketInvoice : Entity
     public decimal DiscountPercent { get; set; }
     public decimal ServiceChargeAmount { get; set; }
     public decimal ServiceChargePercent { get; set; }
+    public decimal ServiceChargeVatPercent { get; set; }
     public decimal VatAmount { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal RoundingAdjustment { get; set; }
