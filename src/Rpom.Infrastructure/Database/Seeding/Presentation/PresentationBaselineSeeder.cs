@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using Rpom.Application.Abstraction.Clock;
+using Rpom.Application.Configuration;
+using Rpom.Domain.Configuration;
 
 namespace Rpom.Infrastructure.Database.Seeding.Presentation;
 
@@ -12,6 +15,7 @@ public sealed class PresentationBaselineSeeder(
     PresentationMenuSeeder menu,
     PresentationPricingSeeder pricing,
     PresentationInventorySeeder inventory,
+    IDateTimeProvider dateTimeProvider,
     ILogger<PresentationBaselineSeeder> logger)
 {
     /// <summary>
@@ -35,6 +39,13 @@ public sealed class PresentationBaselineSeeder(
                 // Released automatically when the transaction ends, so a rerun never sees a stale lock.
                 await db.Database.ExecuteSqlAsync(
                     $"SELECT pg_advisory_xact_lock({AdvisoryLockKey})", ct);
+
+                ConfigValue ticketMode = await db.ConfigValues.SingleAsync(
+                    x => x.Code == ConfigCodes.TicketAllowMultipleOpenTicketsPerTable, ct);
+                ticketMode.Value = "false";
+                ticketMode.UpdatedAt = dateTimeProvider.UtcNow;
+                ticketMode.UpdatedByStaffAccountId = null;
+                await db.SaveChangesAsync(ct);
 
                 await restaurant.SeedAsync(ct);
                 await menu.SeedAsync(ct);
