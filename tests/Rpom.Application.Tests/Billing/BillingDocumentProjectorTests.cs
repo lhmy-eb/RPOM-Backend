@@ -138,6 +138,39 @@ public sealed class BillingDocumentProjectorTests
     }
 
     [Fact]
+    public void SupportsDiscountedNegativeQuantityRefundLine()
+    {
+        BillingDocumentSource source = Source(
+            119m,
+            9m,
+            0m,
+            0m,
+            Line("SALE", "Món bán", 200m, 0m, 8m, 16m, 0m, 0m, 1),
+            Line(
+                "REFUND", "Món hoàn có chiết khấu", -100m, -10m, 8m, -7m, 0m, 0m, 2,
+                quantity: -1m, unitPrice: 100m, serviceChargeVatPercent: 0m));
+
+        BillingDocument projection = BillingDocumentProjector.Project(source).Value;
+
+        BillingDocumentLine refund = projection.Lines.Single(x => x.ItemCode == "REFUND");
+        refund.TotalGoods.Should().Be(-100m);
+        refund.DiscountAmount.Should().Be(-10m);
+        refund.AmountWithoutVat.Should().Be(-90m);
+        refund.VatAmount.Should().Be(-7m);
+        refund.TotalAmount.Should().Be(-97m);
+    }
+
+    [Fact]
+    public void RejectsPositiveQuantityWithNegativeUnitPrice()
+    {
+        BillingDocumentSourceLine line = Line(
+            "BAD", "Giá âm không phải refund", -100m, 0m, 8m, -8m, 0m, 0m, 1,
+            quantity: 1m, unitPrice: -100m, serviceChargeVatPercent: 0m);
+
+        AssertDataIntegrityFailure(Source(-108m, -8m, 0m, 0m, line));
+    }
+
+    [Fact]
     public void RejectsMismatchedVatComponents()
     {
         BillingDocumentSourceLine line = Line(

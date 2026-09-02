@@ -129,6 +129,14 @@ public sealed class ProcessPendingEInvoicesTests : IAsyncLifetime
         einvoice.Status.Should().Be(EInvoiceStatus.Failed);
         einvoice.RetryCount.Should().Be(5);
         einvoice.LastError.Should().Contain("BillingDocument.DataIntegrity");
+
+        config.GetAsync(ConfigCodes.EInvoiceMaxRetry, Arg.Any<CancellationToken>()).Returns("10");
+        var laterTick = await handler.Handle(
+            new ProcessPendingEInvoices.Command(), CancellationToken.None);
+
+        laterTick.Value.Processed.Should().Be(0);
+        laterTick.Value.Failed.Should().Be(0);
+        await publisher.Received(1).PublishAsync(ticketId, Arg.Any<CancellationToken>());
     }
 
     [Fact]

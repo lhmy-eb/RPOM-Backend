@@ -26,6 +26,7 @@ public static class ProcessPendingEInvoices
         private static readonly TimeSpan StuckThreshold = TimeSpan.FromMinutes(2);
 
         private const int BatchSize = 50;
+        private const string DataIntegrityErrorPrefix = "[BillingDocument.DataIntegrity]";
 
         public async Task<Result<Response>> Handle(Command request, CancellationToken ct)
         {
@@ -41,7 +42,8 @@ public static class ProcessPendingEInvoices
             var due = await db.EInvoices
                 .Where(e =>
                     (e.Status == EInvoiceStatus.Pending && e.ScheduledPublishAt <= now)
-                    || (e.Status == EInvoiceStatus.Failed && e.RetryCount < maxRetry)
+                    || (e.Status == EInvoiceStatus.Failed && e.RetryCount < maxRetry &&
+                        (e.LastError == null || !e.LastError.StartsWith(DataIntegrityErrorPrefix)))
                     || (e.Status == EInvoiceStatus.Publishing && e.UpdatedAt < stuckBefore))
                 .OrderBy(e => e.TicketId)
                 .Select(e => e.TicketId)
@@ -70,7 +72,7 @@ public static class ProcessPendingEInvoices
                         EInvoice einvoice = await db.EInvoices.FirstAsync(e => e.TicketId == ticketId, ct);
                         einvoice.Status = EInvoiceStatus.Failed;
                         einvoice.RetryCount = maxRetry;
-                        einvoice.LastError = $"[{publish.Error.Code}] {publish.Error.Description}";
+                        einvoice.LastError = $"{DataIntegrityErrorPrefix} {publish.Error.Description}";
                         einvoice.UpdatedAt = now;
                         await db.SaveChangesAsync(ct);
                     }
