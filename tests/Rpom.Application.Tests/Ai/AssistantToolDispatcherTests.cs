@@ -51,7 +51,7 @@ public sealed class AssistantToolDispatcherTests
         var dispatcher = CreateDispatcher(sender);
         string arguments = toolName switch
         {
-            "presentReport" => "{\"visualizations\":[]}",
+            "presentReport" => """{"visualizations":[{"kind":"chart","title":"Test","chartType":"bar","xField":"name","series":[{"name":"Số lượng","field":"count"}],"inlineData":[{"name":"A","count":1}]}]}""",
             "explainConcept" => "{}",
             _ => "{not valid json}",
         };

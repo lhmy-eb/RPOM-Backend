@@ -14,11 +14,12 @@ public class AgentVisualizationTests
             ["r1"] = JsonDocument.Parse("""{"summary":{"total":7},"breakdowns":{"byStatus":[{"status":"DONE","count":7}]},"rows":[{"id":1}],"returnedCount":1,"totalCount":7,"isTruncated":true}""").RootElement,
         };
 
-        AgentService.BuildVisualizations(Args("r1.breakdowns.byStatus"), cache)[0].Data.Should().ContainSingle();
-        AgentService.BuildVisualizations(Args("r1.rows"), cache)[0].Data.Should().BeNull();
-        AgentService.BuildVisualizations(Args("r1"), cache)[0].Data.Should().BeNull();
-        AgentService.BuildVisualizations(Args("r1.data"), cache)[0].Data.Should().BeNull();
-        AgentService.BuildVisualizations(Args("r1.breakdowns"), cache)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1.breakdowns.byStatus"), cache)
+            .Single().Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r1.rows"), cache).Should().BeEmpty();
+        AgentService.BuildVisualizations(Args("r1"), cache).Should().BeEmpty();
+        AgentService.BuildVisualizations(Args("r1.data"), cache).Should().BeEmpty();
+        AgentService.BuildVisualizations(Args("r1.breakdowns"), cache).Should().BeEmpty();
     }
 
     [Fact]
@@ -29,8 +30,9 @@ public class AgentVisualizationTests
             ["r1"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{"byStatus":[[{"status":"DONE"}]]},"rows":[{"id":1}],"totalCount":1,"isTruncated":false}""").RootElement,
         };
 
-        AgentService.BuildVisualizations(Args("r1.rows"), cache)[0].Data.Should().ContainSingle();
-        AgentService.BuildVisualizations(Args("r1.breakdowns.byStatus"), cache)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1.rows", "id", "id"), cache)
+            .Single().Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r1.breakdowns.byStatus"), cache).Should().BeEmpty();
     }
 
     [Fact]
@@ -41,14 +43,17 @@ public class AgentVisualizationTests
             ["r1"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{"topStaffByItem":[{"itemName":"Coffee","staffName":"Alice","quantity":3}]},"rows":[{"itemName":"Coffee","topStaff":[{"staffName":"Alice","quantity":3}]}],"totalCount":1,"isTruncated":false}""").RootElement,
         };
 
-        AgentService.BuildVisualizations(Args("r1.rows"), cache)[0].Data.Should().BeNull();
-        AgentService.BuildVisualizations(Args("r1.breakdowns.topStaffByItem"), cache)[0].Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r1.rows"), cache).Should().BeEmpty();
+        AgentService.BuildVisualizations(
+                Args("r1.breakdowns.topStaffByItem", "itemName", "quantity"), cache)
+            .Single().Data.Should().ContainSingle();
 
         var flatRows = new Dictionary<string, JsonElement>
         {
             ["r2"] = JsonDocument.Parse("""{"summary":{},"breakdowns":{},"rows":[{"itemName":"Coffee","quantity":3,"active":true,"note":null}],"totalCount":1,"isTruncated":false}""").RootElement,
         };
-        AgentService.BuildVisualizations(Args("r2.rows"), flatRows)[0].Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r2.rows", "itemName", "quantity"), flatRows)
+            .Single().Data.Should().ContainSingle();
     }
 
     [Fact]
@@ -63,12 +68,60 @@ public class AgentVisualizationTests
             ["r1"] = JsonDocument.Parse("""{"requestedGroupBy":"DAY","effectiveGroupBy":"DAY","rows":[{"label":"2026-09-01","totalRevenue":100}],"totalCount":2,"isTruncated":true}""").RootElement,
         };
 
-        AgentService.BuildVisualizations(Args("r1.rows"), complete)[0].Data.Should().ContainSingle();
-        AgentService.BuildVisualizations(Args("r1.rows"), truncated)[0].Data.Should().BeNull();
+        AgentService.BuildVisualizations(Args("r1.rows", "label", "totalRevenue"), complete)
+            .Single().Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r1.rows", "label", "totalRevenue"), truncated)
+            .Should().BeEmpty();
     }
 
-    private static JsonElement Args(string dataRef) => JsonDocument.Parse(
-        $$"""{"visualizations":[{"kind":"chart","title":"test","dataRef":"{{dataRef}}"}]}""").RootElement;
+    private static JsonElement Args(
+        string dataRef,
+        string xField = "status",
+        string seriesField = "count") => JsonDocument.Parse(
+        $$"""{"visualizations":[{"kind":"chart","title":"test","chartType":"bar","xField":"{{xField}}","series":[{"name":"Số lượng","field":"{{seriesField}}"}],"dataRef":"{{dataRef}}"}]}""").RootElement;
+
+    [Fact]
+    public void BuildVisualizations_OmitsChart_WhenRequiredMetadataIsMissing()
+    {
+        JsonElement args = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"chart","title":"Thiếu loại","xField":"day","series":[{"name":"Doanh thu","field":"revenue"}],"inlineData":[{"day":"01","revenue":10}]}]}""").RootElement;
+
+        AgentService.BuildVisualizations(args, new Dictionary<string, JsonElement>())
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BuildVisualizations_OmitsEntries_WithoutRenderableContent()
+    {
+        JsonElement args = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"chart","title":"Rỗng","chartType":"bar","xField":"name","series":[{"name":"Số lượng","field":"quantity"}],"inlineData":[]},{"kind":"table","title":"Rỗng","columns":[{"field":"name","header":"Tên"}],"inlineData":[]},{"kind":"kpi","title":"Rỗng","metrics":[]}]}""").RootElement;
+
+        AgentService.BuildVisualizations(args, new Dictionary<string, JsonElement>())
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BuildVisualizations_OmitsChart_WhenSelectedFieldsAreAbsentFromData()
+    {
+        JsonElement args = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"chart","title":"Sai field","chartType":"bar","xField":"name","series":[{"name":"Doanh thu","field":"revenue"}],"inlineData":[{"itemName":"Phở","total":100000}]}]}""").RootElement;
+
+        AgentService.BuildVisualizations(args, new Dictionary<string, JsonElement>())
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BuildVisualizations_AcceptsCompleteChart_WithFlatInlineReportData()
+    {
+        JsonElement args = JsonDocument.Parse(
+            """{"visualizations":[{"kind":"chart","title":"Doanh thu","chartType":"line","xField":"day","series":[{"name":"Doanh thu","field":"revenue"}],"inlineData":[{"day":"01","revenue":10}]}]}""").RootElement;
+
+        var result = AgentService.BuildVisualizations(
+            args, new Dictionary<string, JsonElement>());
+
+        result.Should().ContainSingle();
+        result.Single().Data.Should().ContainSingle();
+    }
 
     [Fact]
     public void ResolveDataRef_InjectsRowsFromCachedToolResult()

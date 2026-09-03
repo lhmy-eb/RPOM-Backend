@@ -40,6 +40,12 @@ public readonly record struct HeaderPricingResult(
 /// </summary>
 public static class PricingCalculator
 {
+    public static decimal ComputeItemTotalAmount(
+        decimal lineSubtotal,
+        decimal totalDiscount,
+        decimal vatItemAmount) =>
+        lineSubtotal - totalDiscount + vatItemAmount;
+
     public static LinePricingResult ComputeLine(LinePricingInput i, IRoundingConfig rc)
     {
         // Step 1 — gross line
