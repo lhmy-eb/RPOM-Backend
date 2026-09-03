@@ -9,37 +9,25 @@ using Rpom.Application.Ai.SalesOperations.GetCartOperations;
 using Rpom.Application.Ai.SalesOperations.GetOrderItemOperations;
 using Rpom.Application.Ai.SalesOperations.GetPaymentOperations;
 using Rpom.Application.Ai.SalesOperations.GetTicketOperations;
-using Rpom.Application.Inventory.GetStockDashboard;
 using Rpom.Application.Reports;
-using Rpom.Application.Reports.IngredientConsumption;
-using Rpom.Application.Reports.ItemReport;
-using Rpom.Application.Reports.RevenueReport;
-using Rpom.Application.Reports.ShiftReport;
-using Rpom.Application.Reports.TopOrderStaffByItemReport;
-using Rpom.Application.Reports.TopSellerReport;
 using Rpom.Domain.Ai;
 using Rpom.Domain.Common;
+using Rpom.Infrastructure.Ai.Chat.ReportTools;
 
 namespace Rpom.Infrastructure.Ai.Chat;
 
 /// <summary>Authorizes, validates, and dispatches read-only assistant tools.</summary>
 internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService embedding, IDbContext db)
 {
+    private readonly AssistantReportToolDispatcher _reportDispatcher = new(sender, db);
+
     private static readonly IReadOnlyDictionary<string, string> RequiredPermissions =
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["getSalesByPeriod"] = Permissions.ReportRevenue,
-            ["compareSalesPeriods"] = Permissions.ReportRevenue,
             ["getTicketOperations"] = Permissions.ReportRevenue,
             ["getPaymentOperations"] = Permissions.ReportRevenue,
-            ["getTopSellers"] = Permissions.ReportItemConsumption,
-            ["analyzeItemPerformance"] = Permissions.ReportItemConsumption,
-            ["getIngredientConsumption"] = Permissions.ReportItemConsumption,
-            ["getTopOrderStaffByItem"] = Permissions.ReportItemConsumption,
             ["getCartOperations"] = Permissions.ReportItemConsumption,
             ["getOrderItemOperations"] = Permissions.ReportItemConsumption,
-            ["getCashVariance"] = Permissions.ReportShift,
-            ["getStockLevel"] = Permissions.InventoryView,
         };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -56,6 +44,12 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         int rid,
         CancellationToken ct)
     {
+        if (_reportDispatcher.CanHandle(name))
+        {
+            return await _reportDispatcher.DispatchAsync(
+                name, argsJson, effectivePermissions, toolResults, rid, ct);
+        }
+
         // Authorization intentionally precedes parsing: a caller without a business permission
         // must not learn which argument values or data shapes a tool accepts.
         if (RequiredPermissions.TryGetValue(name, out string? permission)
@@ -74,139 +68,6 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         if (!TryParseObject(argsJson, out JsonElement args, out AssistantToolPayloadResult? parseError))
         {
             return FromPayload(parseError!, AiToolCallStatus.Error, parseError!.Error!.Message, rid);
-        }
-
-        if (name == "getSalesByPeriod")
-        {
-            if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            return await DispatchSimpleAsync(
-                () => sender.Send(new RevenueReport.Query(filter, "day"), ct),
-                value => new
-                {
-                    total = value.TotalRevenue,
-                    bills = value.BillCount,
-                    avgPerBill = value.AverageBill,
-                    daily = value.RevenueTrend.Select(point => new { day = point.Label, revenue = point.CurrentRevenue }),
-                }, toolResults, rid);
-        }
-
-        if (name == "getTopSellers")
-        {
-            if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error)
-                || !TryInt(args, "topN", 10, 1, AssistantToolPayload.MaximumRowLimit, out int topN, out error)
-                || !TryEnum(args, "by", "revenue", ["revenue", "quantity", "qty"], out string? by, out error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            return await DispatchSimpleAsync(
-                () => sender.Send(new TopSellerReport.Query(filter, topN, by!), ct),
-                value => new { items = value.Select(item => new { rank = item.Rank, itemName = item.ItemName, quantity = item.TotalQuantity, revenue = item.TotalRevenue, pct = item.PercentageOfTotal }) },
-                toolResults, rid);
-        }
-
-        if (name == "analyzeItemPerformance")
-        {
-            if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            return await DispatchSimpleAsync(
-                () => sender.Send(new ItemReport.Query(filter), ct),
-                value => new { items = value.Select(item => new { itemName = item.ItemName, uom = item.UomCode, quantity = item.TotalQuantity, revenue = item.TotalRevenue, discount = item.TotalDiscount, bills = item.BillCount }) },
-                toolResults, rid);
-        }
-
-        if (name == "compareSalesPeriods")
-        {
-            if (!TryDateRange(args, "fromA", "toA", out DateTime? fromA, out DateTime? toA, out AssistantToolPayloadResult? error)
-                || !TryDateRange(args, "fromB", "toB", out DateTime? fromB, out DateTime? toB, out error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            Result<RevenueReport.Response> first = await sender.Send(new RevenueReport.Query(new ReportFilter(fromA, toA, null, null, null, null), "day"), ct);
-            if (first.IsFailure)
-            {
-                return QueryFailure(first.Error, rid);
-            }
-
-            Result<RevenueReport.Response> second = await sender.Send(new RevenueReport.Query(new ReportFilter(fromB, toB, null, null, null, null), "day"), ct);
-            if (second.IsFailure)
-            {
-                return QueryFailure(second.Error, rid);
-            }
-
-            decimal changePct = second.Value.TotalRevenue > 0m
-                ? (first.Value.TotalRevenue - second.Value.TotalRevenue) / second.Value.TotalRevenue * 100m
-                : 0m;
-            return Success(new
-            {
-                periodA = new { revenue = first.Value.TotalRevenue, bills = first.Value.BillCount, avgPerBill = first.Value.AverageBill },
-                periodB = new { revenue = second.Value.TotalRevenue, bills = second.Value.BillCount, avgPerBill = second.Value.AverageBill },
-                changePct,
-            }, toolResults, rid);
-        }
-
-        if (name == "getStockLevel")
-        {
-            if (!TryString(args, "search", out string? search, out AssistantToolPayloadResult? error)
-                || !TryBool(args, "lowOnly", out bool? lowOnly, out error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            return await DispatchSimpleAsync(
-                () => sender.Send(new GetStockDashboard.Query(search, lowOnly), ct),
-                value => new { items = value.Select(item => new { itemName = item.ItemName, uom = item.BaseUomCode, currentQty = item.CurrentQty, reserved = item.ReservedQty, threshold = item.LowStockThreshold }) },
-                toolResults, rid);
-        }
-
-        if (name == "getIngredientConsumption")
-        {
-            if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error)
-                || !TryNullableInt(args, "itemId", out int? itemId, out error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            return await DispatchSimpleAsync(
-                () => sender.Send(new IngredientConsumption.Query(filter, itemId), ct),
-                value => new { items = value.Select(item => new { ingredient = item.IngredientName, uom = item.BaseUomCode, consumed = item.TotalConsumedQty, currentStock = item.CurrentStock, percentUsed = item.PercentUsed }) },
-                toolResults, rid);
-        }
-
-        if (name == "getCashVariance")
-        {
-            if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            return await DispatchSimpleAsync(
-                () => sender.Send(new ShiftReport.Query(filter), ct),
-                value => new { sessions = value.Select(item => new { counter = item.CounterName, shift = item.ShiftName, staff = item.ClosedByStaffName, openingCash = item.OpeningCash, expected = item.ExpectedClosingCash, actual = item.ActualClosingCash, variance = item.Variance, revenue = item.TotalRevenue }) },
-                toolResults, rid);
-        }
-
-        if (name == "getTopOrderStaffByItem")
-        {
-            if (!TryReportFilter(args, out ReportFilter filter, out AssistantToolPayloadResult? error)
-                || !TryNullableInt(args, "itemId", out int? itemId, out error)
-                || !TryString(args, "search", out string? search, out error))
-            {
-                return FromPayload(error!, AiToolCallStatus.Error, error!.Error!.Message, rid);
-            }
-
-            return await DispatchTopOrderStaffByItemAsync(
-                () => sender.Send(new TopOrderStaffByItemReport.Query(filter, itemId, search), ct),
-                toolResults,
-                rid);
         }
 
         if (name == "getTicketOperations")
@@ -312,21 +173,6 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
     internal static string? BoundErrorMessage(string? message) =>
         string.IsNullOrEmpty(message) || message.Length <= 500 ? message : message[..500];
 
-    private async Task<AssistantToolExecution> DispatchSimpleAsync<T>(
-        Func<Task<Result<T>>> send,
-        Func<T, object> buildPayload,
-        Dictionary<string, JsonElement> toolResults,
-        int rid)
-    {
-        Result<T> result = await send();
-        if (result.IsFailure)
-        {
-            return QueryFailure(result.Error, rid);
-        }
-
-        return Success(buildPayload(result.Value), toolResults, rid);
-    }
-
     private async Task<AssistantToolExecution> DispatchOperationAsync<T>(
         Func<Task<Result<T>>> send,
         Func<T, AssistantToolPayloadResult> buildPayload,
@@ -350,118 +196,10 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
         return new AssistantToolExecution(payload.Json, AiToolCallStatus.Success, null, nextRid);
     }
 
-    private async Task<AssistantToolExecution> DispatchTopOrderStaffByItemAsync(
-        Func<Task<Result<IReadOnlyList<TopOrderStaffByItemReport.Response>>>> send,
-        Dictionary<string, JsonElement> toolResults,
-        int rid)
-    {
-        Result<IReadOnlyList<TopOrderStaffByItemReport.Response>> result = await send();
-        if (result.IsFailure)
-        {
-            return QueryFailure(result.Error, rid);
-        }
-
-        IReadOnlyList<TopOrderStaffByItemReport.Response> items = result.Value;
-        var topItems = items.Take(10).ToList();
-        var flat = new List<object>();
-        foreach (TopOrderStaffByItemReport.Response item in topItems)
-        {
-            foreach (TopOrderStaffByItemReport.StaffRank staff in item.TopStaff)
-            {
-                flat.Add(new
-                {
-                    item.ItemId,
-                    item.ItemCode,
-                    item.ItemName,
-                    item.UomCode,
-                    ItemTotalQuantity = item.TotalQuantity,
-                    rank = (int?)staff.Rank,
-                    staffAccountId = (int?)staff.StaffAccountId,
-                    staffName = staff.StaffName,
-                    staffQuantity = staff.Quantity,
-                    percentageOfItemQuantity = staff.PercentageOfItemQuantity,
-                });
-            }
-
-            decimal otherQuantity = item.TotalQuantity - item.TopStaff.Sum(staff => staff.Quantity);
-            if (otherQuantity != 0m)
-            {
-                flat.Add(new
-                {
-                    item.ItemId,
-                    item.ItemCode,
-                    item.ItemName,
-                    item.UomCode,
-                    ItemTotalQuantity = item.TotalQuantity,
-                    rank = (int?)null,
-                    staffAccountId = (int?)null,
-                    staffName = "Other staff",
-                    staffQuantity = otherQuantity,
-                    percentageOfItemQuantity = Percent(otherQuantity, item.TotalQuantity),
-                });
-            }
-        }
-
-        if (items.Count > topItems.Count)
-        {
-            decimal otherItemsQuantity = items.Skip(topItems.Count).Sum(item => item.TotalQuantity);
-            flat.Add(new
-            {
-                itemId = (int?)null,
-                itemCode = "OTHER",
-                itemName = "Other items",
-                uomCode = (string?)null,
-                itemTotalQuantity = otherItemsQuantity,
-                rank = (int?)null,
-                staffAccountId = (int?)null,
-                staffName = "Other staff",
-                staffQuantity = otherItemsQuantity,
-                percentageOfItemQuantity = Percent(otherItemsQuantity, otherItemsQuantity),
-            });
-        }
-
-        var summary = new
-        {
-            dateBasis = "Ticket.ClosedAt",
-            totalItems = items.Count,
-            totalQuantity = items.Sum(item => item.TotalQuantity),
-        };
-        var breakdowns = new { topStaffByItem = flat };
-        AssistantToolPayloadResult payload = AssistantToolPayload.Create(
-            $"r{rid + 1}", summary, breakdowns, items, items.Count, AssistantToolPayload.DefaultRowLimit);
-        if (payload.Error is not null)
-        {
-            return FromPayload(payload, AiToolCallStatus.Error, payload.Error.Message, rid);
-        }
-
-        int nextRid = rid + 1;
-        toolResults[$"r{nextRid}"] = JsonDocument.Parse(payload.Json).RootElement.GetProperty("data").Clone();
-        return new AssistantToolExecution(payload.Json, AiToolCallStatus.Success, null, nextRid);
-    }
-
-    private static decimal Percent(decimal numerator, decimal denominator) => denominator == 0m
-        ? 0m
-        : Math.Round(numerator / denominator * 100m, 2, MidpointRounding.AwayFromZero);
-
     private static AssistantToolExecution QueryFailure(Error error, int rid)
     {
         AssistantToolPayloadResult payload = AssistantToolPayload.QueryFailure(error);
         return FromPayload(payload, AiToolCallStatus.Error, error.Description, rid);
-    }
-
-    private static AssistantToolExecution Success(object data, Dictionary<string, JsonElement> toolResults, int rid)
-    {
-        int nextRid = rid + 1;
-        string resultId = $"r{nextRid}";
-        string json = JsonSerializer.Serialize(new { resultId, data }, JsonOptions);
-        if (Encoding.UTF8.GetByteCount(json) > AssistantToolPayload.MaximumPayloadBytes)
-        {
-            AssistantToolPayloadResult error = AssistantToolPayload.PayloadTooLarge();
-            return FromPayload(error, AiToolCallStatus.Error, error.Error!.Message, rid);
-        }
-
-        toolResults[resultId] = JsonSerializer.SerializeToElement(data, JsonOptions);
-        return new AssistantToolExecution(json, AiToolCallStatus.Success, null, nextRid);
     }
 
     private static AssistantToolExecution NonDataSuccess(object payload, int rid)

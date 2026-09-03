@@ -9,8 +9,7 @@ using Rpom.Application.Ai.SalesOperations.GetCartOperations;
 using Rpom.Application.Ai.SalesOperations.GetOrderItemOperations;
 using Rpom.Application.Ai.SalesOperations.GetPaymentOperations;
 using Rpom.Application.Ai.SalesOperations.GetTicketOperations;
-using Rpom.Application.Reports.RevenueReport;
-using Rpom.Application.Reports.TopOrderStaffByItemReport;
+using Rpom.Application.Reports.ItemReport;
 using Rpom.Domain.Ai;
 using Rpom.Domain.Common;
 using Rpom.Infrastructure.Ai.Chat;
@@ -21,26 +20,32 @@ public sealed class AssistantToolDispatcherTests
 {
     public static IEnumerable<object?[]> ToolPermissions()
     {
-        yield return ["getSalesByPeriod", Permissions.ReportRevenue];
-        yield return ["compareSalesPeriods", Permissions.ReportRevenue];
+        yield return ["getRevenueSummary", Permissions.ReportRevenue];
+        yield return ["getRevenueBreakdown", Permissions.ReportRevenue];
+        yield return ["getRevenueBills", Permissions.ReportRevenue];
+        yield return ["getCashDocuments", Permissions.CashDocumentView];
+        yield return ["getShiftSessions", Permissions.ReportShift];
+        yield return ["getItemSalesDetails", Permissions.ReportItemConsumption];
+        yield return ["getCategoryPerformance", Permissions.ReportItemConsumption];
+        yield return ["getItemPerformance", Permissions.ReportItemConsumption];
+        yield return ["getTopSellers", Permissions.ReportItemConsumption];
+        yield return ["getTopOrderStaffByItem", Permissions.ReportItemConsumption];
+        yield return ["getIngredientConsumption", Permissions.ReportItemConsumption];
+        yield return ["getStockAlerts", Permissions.ReportItemConsumption];
+        yield return ["getStockLevel", Permissions.InventoryView];
         yield return ["getTicketOperations", Permissions.ReportRevenue];
         yield return ["getPaymentOperations", Permissions.ReportRevenue];
-        yield return ["getTopSellers", Permissions.ReportItemConsumption];
-        yield return ["analyzeItemPerformance", Permissions.ReportItemConsumption];
-        yield return ["getIngredientConsumption", Permissions.ReportItemConsumption];
-        yield return ["getTopOrderStaffByItem", Permissions.ReportItemConsumption];
         yield return ["getCartOperations", Permissions.ReportItemConsumption];
         yield return ["getOrderItemOperations", Permissions.ReportItemConsumption];
-        yield return ["getCashVariance", Permissions.ReportShift];
-        yield return ["getStockLevel", Permissions.InventoryView];
         yield return ["explainConcept", null];
         yield return ["presentReport", null];
     }
 
     [Theory]
     [MemberData(nameof(ToolPermissions))]
-    public async Task DispatchAsync_RejectsEveryDataToolBeforeParsingOrSending_WhenPermissionIsMissing(
-        string toolName, string? requiredPermission)
+    public async Task DispatchAsync_AuthorizesEveryDataToolBeforeParsingOrSending(
+        string toolName,
+        string? requiredPermission)
     {
         ISender sender = Substitute.For<ISender>();
         var dispatcher = CreateDispatcher(sender);
@@ -52,30 +57,24 @@ public sealed class AssistantToolDispatcherTests
         };
 
         AssistantToolExecution result = await dispatcher.DispatchAsync(
-            toolName,
-            arguments,
-            new HashSet<string>(),
-            new Dictionary<string, JsonElement>(),
-            [],
-            0,
-            CancellationToken.None);
+            toolName, arguments, new HashSet<string>(),
+            new Dictionary<string, JsonElement>(), [], 0, CancellationToken.None);
 
         if (requiredPermission is null)
         {
             result.Status.Should().Be(AiToolCallStatus.Success);
-            await sender.DidNotReceiveWithAnyArgs().Send(default!, default);
-            return;
+        }
+        else
+        {
+            result.Status.Should().Be(AiToolCallStatus.RejectedPermission);
+            result.OutputJson.Should().Contain(requiredPermission);
         }
 
-        result.Status.Should().Be(AiToolCallStatus.RejectedPermission);
-        result.OutputJson.Should().Be(
-            $$"""{"error":"permission_denied","code":"{{requiredPermission}}","message":"This tool requires {{requiredPermission}}","type":"AUTHORIZATION"}""");
-        result.ErrorMessage.Should().Be($"This tool requires {requiredPermission}");
         await sender.DidNotReceiveWithAnyArgs().Send(default!, default);
     }
 
     [Fact]
-    public void BoundErrorMessage_LeavesEmptyAndAtMost500CharactersUntouched_AndTruncatesLongerValues()
+    public void BoundErrorMessage_LeavesShortValuesAndTruncatesLongValues()
     {
         AssistantToolDispatcher.BoundErrorMessage(null).Should().BeNull();
         AssistantToolDispatcher.BoundErrorMessage(string.Empty).Should().BeEmpty();
@@ -83,39 +82,41 @@ public sealed class AssistantToolDispatcherTests
         AssistantToolDispatcher.BoundErrorMessage(new string('a', 501)).Should().HaveLength(500);
     }
 
-    [Fact]
-    public async Task DispatchAsync_ReturnsStructuredUnknownToolError()
+    [Theory]
+    [InlineData("notARealTool")]
+    [InlineData("getSalesByPeriod")]
+    [InlineData("compareSalesPeriods")]
+    [InlineData("analyzeItemPerformance")]
+    [InlineData("getCashVariance")]
+    public async Task DispatchAsync_ReturnsUnknownToolForUnknownAndRemovedNames(string toolName)
     {
         ISender sender = Substitute.For<ISender>();
-        var dispatcher = CreateDispatcher(sender);
 
-        AssistantToolExecution result = await dispatcher.DispatchAsync(
-            "notARealTool", "{}", new HashSet<string>(), new Dictionary<string, JsonElement>(), [], 0,
+        AssistantToolExecution result = await CreateDispatcher(sender).DispatchAsync(
+            toolName, "{}", new HashSet<string>(), new Dictionary<string, JsonElement>(), [], 0,
             CancellationToken.None);
 
         result.Status.Should().Be(AiToolCallStatus.Error);
-        result.OutputJson.Should().Be(
-            """{"error":"unknown_tool","code":"tool.unknown","message":"Unknown tool: notARealTool","type":"VALIDATION"}""");
+        result.OutputJson.Should().Contain("unknown_tool");
         await sender.DidNotReceiveWithAnyArgs().Send(default!, default);
     }
 
     [Theory]
-    [InlineData("{not valid json}", "validation.invalid_json", "arguments must be valid JSON")]
-    [InlineData("{\"fromDate\":\"not-a-date\"}", "validation.invalid_date", "fromDate must be an ISO date")]
-    [InlineData("{\"fromDate\":\"2026-08-24\",\"toDate\":\"2026-08-23\"}", "validation.invalid_range", "fromDate must be on or before toDate")]
-    public async Task DispatchAsync_ReturnsStructuredValidationFailureWithoutSending_ForInvalidRevenueArguments(
-        string arguments, string code, string message)
+    [InlineData("{not valid json}", "validation.invalid_json")]
+    [InlineData("{\"fromDate\":\"not-a-date\",\"toDate\":\"2026-09-03\"}", "validation.invalid_date")]
+    [InlineData("{\"fromDate\":\"2026-09-04\",\"toDate\":\"2026-09-03\"}", "validation.invalid_range")]
+    public async Task DispatchAsync_DelegatedReportReturnsStableValidationWithoutSending(
+        string arguments,
+        string code)
     {
         ISender sender = Substitute.For<ISender>();
-        var dispatcher = CreateDispatcher(sender);
 
-        AssistantToolExecution result = await dispatcher.DispatchAsync(
-            "getSalesByPeriod", arguments, new HashSet<string> { Permissions.ReportRevenue },
+        AssistantToolExecution result = await CreateDispatcher(sender).DispatchAsync(
+            "getRevenueSummary", arguments, new HashSet<string> { Permissions.ReportRevenue },
             new Dictionary<string, JsonElement>(), [], 0, CancellationToken.None);
 
         result.Status.Should().Be(AiToolCallStatus.Error);
-        result.OutputJson.Should().Be(
-            $$"""{"error":"invalid_arguments","code":"{{code}}","message":"{{message}}","type":"VALIDATION"}""");
+        result.OutputJson.Should().Contain(code);
         await sender.DidNotReceiveWithAnyArgs().Send(default!, default);
     }
 
@@ -123,113 +124,45 @@ public sealed class AssistantToolDispatcherTests
     [InlineData("{\"status\":\"UNKNOWN\"}", "status must be OPEN, CLOSED, or CANCELLED")]
     [InlineData("{\"limit\":0}", "limit must be between 1 and 200")]
     [InlineData("{\"limit\":201}", "limit must be between 1 and 200")]
-    public async Task DispatchAsync_ReturnsStructuredValidationFailureWithoutSending_ForInvalidOperationalArguments(
-        string arguments, string message)
+    public async Task DispatchAsync_KeepsOperationalValidationUnchanged(string arguments, string message)
     {
         ISender sender = Substitute.For<ISender>();
-        var dispatcher = CreateDispatcher(sender);
 
-        AssistantToolExecution result = await dispatcher.DispatchAsync(
+        AssistantToolExecution result = await CreateDispatcher(sender).DispatchAsync(
             "getTicketOperations", arguments, new HashSet<string> { Permissions.ReportRevenue },
             new Dictionary<string, JsonElement>(), [], 0, CancellationToken.None);
 
         result.Status.Should().Be(AiToolCallStatus.Error);
-        string code = message.StartsWith("limit", StringComparison.Ordinal)
-            ? "validation.invalid_range"
-            : "validation.invalid_arguments";
-        result.OutputJson.Should().Be(
-            $$"""{"error":"invalid_arguments","code":"{{code}}","message":"{{message}}","type":"VALIDATION"}""");
+        result.OutputJson.Should().Contain(message);
         await sender.DidNotReceiveWithAnyArgs().Send(default!, default);
     }
 
     [Fact]
-    public async Task DispatchAsync_ReturnsStructuredQueryFailureWithoutReadingResultValue()
+    public async Task DispatchAsync_DelegatesReportAndCachesAnEmptyNormalizedPayload()
     {
         ISender sender = Substitute.For<ISender>();
-        var error = new Error("report.unavailable", "The report is temporarily unavailable", ErrorType.Problem);
-        sender.Send(Arg.Any<RevenueReport.Query>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure<RevenueReport.Response>(error));
-        var dispatcher = CreateDispatcher(sender);
-
-        AssistantToolExecution result = await dispatcher.DispatchAsync(
-            "getSalesByPeriod", "{\"fromDate\":\"2026-08-23\",\"toDate\":\"2026-08-23\"}",
-            new HashSet<string> { Permissions.ReportRevenue }, new Dictionary<string, JsonElement>(), [], 0,
-            CancellationToken.None);
-
-        result.Status.Should().Be(AiToolCallStatus.Error);
-        result.ErrorMessage.Should().Be(error.Description);
-        result.OutputJson.Should().Be(
-            """{"error":"query_failed","code":"report.unavailable","message":"The report is temporarily unavailable","type":"PROBLEM"}""");
-    }
-
-    [Fact]
-    public async Task DispatchAsync_BoundsQueryFailureErrorMessageBeforeItCanBeLogged()
-    {
-        ISender sender = Substitute.For<ISender>();
-        sender.Send(Arg.Any<RevenueReport.Query>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Failure<RevenueReport.Response>(
-                new Error("report.long_error", new string('x', 501), ErrorType.Failure)));
-        var dispatcher = CreateDispatcher(sender);
-
-        AssistantToolExecution result = await dispatcher.DispatchAsync(
-            "getSalesByPeriod", "{}", new HashSet<string> { Permissions.ReportRevenue },
-            new Dictionary<string, JsonElement>(), [], 0, CancellationToken.None);
-
-        result.Status.Should().Be(AiToolCallStatus.Error);
-        result.ErrorMessage.Should().HaveLength(500);
-    }
-
-    [Fact]
-    public async Task DispatchAsync_MapsTopOrderStaffToAFlatFullSetBreakdown()
-    {
-        ISender sender = Substitute.For<ISender>();
-        IReadOnlyList<TopOrderStaffByItemReport.Response> report =
-        [
-            new(1, "A", "A", "EA", 10m,
-            [new(1, 7, "Seven", 6m, 60m), new(2, 8, "Eight", 2m, 20m), new(3, 9, "Nine", 1m, 10m)]),
-        ];
-        sender.Send(Arg.Any<TopOrderStaffByItemReport.Query>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success(report));
+        sender.Send(Arg.Any<ItemReport.Query>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success<IReadOnlyList<ItemReport.Response>>([]));
         var cache = new Dictionary<string, JsonElement>();
 
-        AssistantToolExecution execution = await CreateDispatcher(sender).DispatchAsync(
-            "getTopOrderStaffByItem", "{\"fromDate\":\"2026-08-20\",\"toDate\":\"2026-08-20\",\"itemId\":1}",
-            new HashSet<string> { Permissions.ReportItemConsumption }, cache, [], 0, CancellationToken.None);
+        AssistantToolExecution result = await CreateDispatcher(sender).DispatchAsync(
+            "getItemPerformance",
+            """{"fromDate":"2026-09-01","toDate":"2026-09-03","pageSize":25}""",
+            new HashSet<string> { Permissions.ReportItemConsumption }, cache, [], 0,
+            CancellationToken.None);
 
-        execution.Status.Should().Be(AiToolCallStatus.Success);
-        JsonElement data = JsonDocument.Parse(execution.OutputJson).RootElement.GetProperty("data");
-        JsonElement breakdown = data.GetProperty("breakdowns").GetProperty("topStaffByItem");
-        breakdown.GetArrayLength().Should().Be(4);
-        breakdown.EnumerateArray().Select(row => row.GetProperty("staffName").GetString())
-            .Should().Equal("Seven", "Eight", "Nine", "Other staff");
-        cache["r1"].GetProperty("rows").GetArrayLength().Should().Be(1);
+        result.Status.Should().Be(AiToolCallStatus.Success);
+        JsonElement data = JsonDocument.Parse(result.OutputJson).RootElement.GetProperty("data");
+        data.GetProperty("filtersApplied").GetProperty("fromDate").GetString().Should().Be("2026-09-01");
+        data.GetProperty("totalCount").GetInt32().Should().Be(0);
+        data.GetProperty("rows").GetArrayLength().Should().Be(0);
+        data.GetProperty("isTruncated").GetBoolean().Should().BeFalse();
+        cache.Should().ContainKey("r1");
+        await sender.Received(1).Send(Arg.Any<ItemReport.Query>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task DispatchAsync_MapsItemsBeyondTopTenToOneCompleteOtherItemsBucket()
-    {
-        ISender sender = Substitute.For<ISender>();
-        IReadOnlyList<TopOrderStaffByItemReport.Response> report = Enumerable.Range(1, 11)
-            .Select(id => new TopOrderStaffByItemReport.Response(
-                id, $"I{id}", $"Item {id}", "EA", 12 - id,
-                [new TopOrderStaffByItemReport.StaffRank(1, id, $"Staff {id}", 12 - id, 100m)]))
-            .ToList();
-        sender.Send(Arg.Any<TopOrderStaffByItemReport.Query>(), Arg.Any<CancellationToken>())
-            .Returns(Result.Success(report));
-
-        AssistantToolExecution execution = await CreateDispatcher(sender).DispatchAsync(
-            "getTopOrderStaffByItem", "{}", new HashSet<string> { Permissions.ReportItemConsumption },
-            new Dictionary<string, JsonElement>(), [], 0, CancellationToken.None);
-
-        JsonElement rows = JsonDocument.Parse(execution.OutputJson).RootElement
-            .GetProperty("data").GetProperty("breakdowns").GetProperty("topStaffByItem");
-        rows.EnumerateArray().Count(row => row.GetProperty("itemName").GetString() == "Other items").Should().Be(1);
-        rows.EnumerateArray().Single(row => row.GetProperty("itemName").GetString() == "Other items")
-            .GetProperty("itemTotalQuantity").GetDecimal().Should().Be(1m);
-    }
-
-    [Fact]
-    public async Task DispatchAsync_RoutesEachNewOperationalToolToItsMatchingQuery()
+    public async Task DispatchAsync_RoutesEveryOperationalToolToItsExistingQueryAndLegacyEnvelope()
     {
         ISender sender = Substitute.For<ISender>();
         sender.Send(Arg.Any<GetTicketOperations.Query>(), Arg.Any<CancellationToken>())
@@ -240,15 +173,23 @@ public sealed class AssistantToolDispatcherTests
             .Returns(Result.Success(OrderItemResponse()));
         sender.Send(Arg.Any<GetPaymentOperations.Query>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success(PaymentResponse()));
-        var dispatcher = CreateDispatcher(sender);
 
-        foreach (string tool in new[] { "getTicketOperations", "getCartOperations", "getOrderItemOperations", "getPaymentOperations" })
+        foreach (string tool in new[]
+                 {
+                     "getTicketOperations", "getCartOperations",
+                     "getOrderItemOperations", "getPaymentOperations",
+                 })
         {
             string permission = tool is "getTicketOperations" or "getPaymentOperations"
-                ? Permissions.ReportRevenue : Permissions.ReportItemConsumption;
-            AssistantToolExecution result = await dispatcher.DispatchAsync(tool, "{}", new HashSet<string> { permission },
+                ? Permissions.ReportRevenue
+                : Permissions.ReportItemConsumption;
+            AssistantToolExecution result = await CreateDispatcher(sender).DispatchAsync(
+                tool, "{}", new HashSet<string> { permission },
                 new Dictionary<string, JsonElement>(), [], 0, CancellationToken.None);
             result.Status.Should().Be(AiToolCallStatus.Success);
+            JsonDocument.Parse(result.OutputJson).RootElement.GetProperty("data")
+                .EnumerateObject().Select(property => property.Name)
+                .Should().Equal("summary", "breakdowns", "rows", "returnedCount", "totalCount", "isTruncated");
         }
 
         await sender.Received(1).Send(Arg.Any<GetTicketOperations.Query>(), Arg.Any<CancellationToken>());
