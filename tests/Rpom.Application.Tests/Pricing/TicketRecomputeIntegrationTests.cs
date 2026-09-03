@@ -94,6 +94,135 @@ public sealed class TicketRecomputeIntegrationTests : IAsyncLifetime
         buckets.Should().OnlyContain(x => x.TotalVat == x.TotalVatItem + x.TotalVatSc);
     }
 
+    [Fact]
+    public async Task Recompute_UsesVatOfAggregateServiceChargeAndRemainsDeterministic()
+    {
+        long ticketId = await SeedTicketWithTwoLinesAsync();
+        Ticket ticketToAdjust = await _ctx.Tickets.FirstAsync(x => x.Id == ticketId);
+        ticketToAdjust.ServiceChargePercent = 5m;
+        ticketToAdjust.ServiceChargeVatPercent = 8m;
+
+        List<OrderItem> linesToAdjust = await _ctx.OrderItems
+            .Where(x => x.TicketId == ticketId)
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+        foreach (OrderItem line in linesToAdjust)
+        {
+            line.Quantity = 1m;
+            line.UnitPrice = 80_100m;
+        }
+
+        await _ctx.SaveChangesAsync();
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(new DateTime(2026, 6, 6, 8, 0, 0, DateTimeKind.Utc));
+        TicketRecomputeService service = BuildService(clock);
+
+        await service.RecomputeAsync(ticketId, CancellationToken.None);
+        await _ctx.SaveChangesAsync();
+
+        Ticket ticket = await _ctx.Tickets.AsNoTracking().SingleAsync(x => x.Id == ticketId);
+        List<TicketItemSum> sums = await _ctx.TicketItemSums.AsNoTracking()
+            .Where(x => x.TicketId == ticketId)
+            .ToListAsync();
+        List<OrderItem> firstPass = await _ctx.OrderItems.AsNoTracking()
+            .Where(x => x.TicketId == ticketId)
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+
+        ticket.ServiceChargeAmount.Should().Be(8_010m);
+        sums.Sum(x => x.TotalVatSc).Should().Be(641m);
+        ticket.VatAmount.Should().Be(sums.Sum(x => x.TotalVat));
+        ticket.TotalAmount.Should().Be(sums.Sum(x => x.TotalAmount));
+        firstPass.Select(x => x.VatScAmount).Should().Equal(321m, 320m);
+
+        await service.RecomputeAsync(ticketId, CancellationToken.None);
+        await _ctx.SaveChangesAsync();
+
+        List<OrderItem> secondPass = await _ctx.OrderItems.AsNoTracking()
+            .Where(x => x.TicketId == ticketId)
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+        secondPass.Select(x => new { x.VatScAmount, x.VatAmount, x.LineTotal })
+            .Should().BeEquivalentTo(
+                firstPass.Select(x => new { x.VatScAmount, x.VatAmount, x.LineTotal }),
+                options => options.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task CartRecompute_UsesVatOfAggregateDraftServiceCharge()
+    {
+        long ticketId = await SeedTicketWithTwoLinesAsync();
+        Ticket ticket = await _ctx.Tickets.FirstAsync(x => x.Id == ticketId);
+        ticket.ServiceChargePercent = 5m;
+        ticket.ServiceChargeVatPercent = 8m;
+
+        Item[] items = await _ctx.Items.OrderBy(x => x.Id).Take(2).ToArrayAsync();
+        Uom uom = await _ctx.Uoms.FirstAsync();
+        var now = new DateTime(2026, 6, 6, 8, 0, 0, DateTimeKind.Utc);
+        var order = new Order
+        {
+            TicketId = ticketId,
+            OrderNumber = 2,
+            Status = OrderStatus.Draft,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        var first = new CartItem
+        {
+            Order = order,
+            Item = items[0],
+            ItemCode = items[0].Code,
+            ItemName = items[0].Name,
+            Uom = uom,
+            UomCode = uom.Code,
+            UomName = uom.Name,
+            Quantity = 1m,
+            UnitPrice = 100m,
+            VatPercent = 0m,
+            ServiceChargePercent = 5m,
+            ServiceChargeVatPercent = 8m,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        var second = new CartItem
+        {
+            Order = order,
+            Item = items[1],
+            ItemCode = items[1].Code,
+            ItemName = items[1].Name,
+            Uom = uom,
+            UomCode = uom.Code,
+            UomName = uom.Name,
+            Quantity = 1m,
+            UnitPrice = 100m,
+            VatPercent = 0m,
+            ServiceChargePercent = 5m,
+            ServiceChargeVatPercent = 8m,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        _ctx.AddRange(order, first, second);
+        await _ctx.SaveChangesAsync();
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(now);
+        var service = new CartRecomputeService(_ctx, DefaultRc(), clock);
+
+        await service.RecomputeAsync(order.Id, CancellationToken.None);
+        await _ctx.SaveChangesAsync();
+
+        List<CartItem> cartItems = await _ctx.CartItems.AsNoTracking()
+            .Where(x => x.OrderId == order.Id)
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+        cartItems.Sum(x => x.VatScAmount).Should().Be(1m);
+        cartItems.Sum(x => x.VatAmount).Should().Be(
+            cartItems.Sum(x => x.VatItemAmount) + 1m);
+        cartItems.Select(x => x.VatScAmount).Should().Equal(1m, 0m);
+        cartItems.Select(x => x.LineTotal).Should().Equal(106m, 105m);
+    }
+
     [Fact] // a discount applied after the customer already paid must surface the overpayment
     public async Task Recompute_WhenPaidExceedsTotal_SetsRefundAmountToTheOverpayment()
     {

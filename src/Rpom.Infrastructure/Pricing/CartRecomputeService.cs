@@ -16,18 +16,37 @@ internal sealed class CartRecomputeService(
     {
         List<CartItem> cartItems = await dbContext.CartItems
             .Where(c => c.OrderId == orderId)
+            .OrderBy(c => c.Id)
             .ToListAsync(ct);
 
+        decimal serviceChargeVatPercent = await dbContext.Orders
+            .Where(o => o.Id == orderId)
+            .Select(o => o.Ticket.ServiceChargeVatPercent)
+            .SingleAsync(ct);
+
         DateTime now = clock.UtcNow;
+        var provisional = new List<ServiceChargeVatAllocationLine>(cartItems.Count);
         foreach (CartItem c in cartItems)
         {
             // Cart is DRAFT — no discount applied (pricing spec §3.5).
+            c.ServiceChargeVatPercent = serviceChargeVatPercent;
             var input = new LinePricingInput(
                 c.Quantity, c.UnitPrice, c.ChoicePricePerUnit,
                 c.VatPercent, c.ServiceChargePercent, c.ServiceChargeVatPercent,
                 0m, 0m);
 
             LinePricingResult r = PricingCalculator.ComputeLine(input, rc);
+
+            provisional.Add(new ServiceChargeVatAllocationLine(c.Id, r));
+        }
+
+        ServiceChargeVatAllocationResult allocation =
+            ServiceChargeVatAllocator.Allocate(provisional, serviceChargeVatPercent);
+
+        for (int i = 0; i < cartItems.Count; i++)
+        {
+            CartItem c = cartItems[i];
+            LinePricingResult r = allocation.Lines[i];
 
             c.LineSubtotal = r.LineSubtotal;
             c.ServiceChargeAmount = r.ServiceChargeAmount;

@@ -64,6 +64,11 @@ public class OrderItem : Entity
 
     public decimal ServiceChargeAmount { get; set; }
     public decimal VatItemAmount { get; set; }
+
+    /// <summary>
+    ///     Allocated share of VAT on the ticket's aggregate service charge. A positive source line
+    ///     may carry a whole-VND adjustment so ticket, print, and e-invoice totals remain identical.
+    /// </summary>
     public decimal VatScAmount { get; set; }
     public decimal VatAmount { get; set; }
 

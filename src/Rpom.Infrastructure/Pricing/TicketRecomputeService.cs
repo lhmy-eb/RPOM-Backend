@@ -22,6 +22,7 @@ internal sealed class TicketRecomputeService(
 
         List<OrderItem> orderItems = await dbContext.OrderItems
             .Where(o => o.TicketId == ticketId && o.Status != OrderItemStatus.Cancelled && o.Quantity != 0)
+            .OrderBy(o => o.Id)
             .ToListAsync(ct);
 
         DateTime now = clock.UtcNow;
@@ -84,7 +85,7 @@ internal sealed class TicketRecomputeService(
 
         ticket.DiscountPercent = ticketDiscountPercent;
 
-        var lineResults = new List<LinePricingResult>(orderItems.Count);
+        var provisional = new List<ServiceChargeVatAllocationLine>(orderItems.Count);
 
         foreach (OrderItem o in orderItems)
         {
@@ -105,6 +106,17 @@ internal sealed class TicketRecomputeService(
 
             LinePricingResult r = PricingCalculator.ComputeLine(input, rc);
 
+            provisional.Add(new ServiceChargeVatAllocationLine(o.Id, r));
+        }
+
+        ServiceChargeVatAllocationResult allocation =
+            ServiceChargeVatAllocator.Allocate(provisional, ticket.ServiceChargeVatPercent);
+
+        for (int i = 0; i < orderItems.Count; i++)
+        {
+            OrderItem o = orderItems[i];
+            LinePricingResult r = allocation.Lines[i];
+
             o.LineSubtotal = r.LineSubtotal;
             o.LineDiscountAmount = r.LineDiscountAmount;
             o.TicketDiscountAmount = r.TicketDiscountAmount;
@@ -115,13 +127,11 @@ internal sealed class TicketRecomputeService(
             o.VatAmount = r.VatAmount;
             o.LineTotal = r.LineTotal;
             o.UpdatedAt = now;
-
-            lineResults.Add(r);
         }
 
         await RebuildBucketsAsync(ticket, orderItems, now, ct);
 
-        HeaderPricingResult h = PricingCalculator.ComputeHeader(lineResults, rc);
+        HeaderPricingResult h = PricingCalculator.ComputeHeader(allocation.Lines, rc);
         ticket.Subtotal = h.Subtotal;
         ticket.LineDiscountTotal = h.LineDiscountTotal;
         ticket.TicketDiscountTotal = h.TicketDiscountTotal;
