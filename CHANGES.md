@@ -4,6 +4,23 @@ Branch: `feature/cashier-pricing`
 
 ---
 
+## Presentation resets use one hot kitchen and Restaurant mode (2026-09-02)
+
+The production Presentation seed now creates only `BN` (Bếp Nóng) and `BL` (Bếp Lạnh). Items that
+previously targeted `BN2` now target `BN`; drinks, cold dishes and desserts retain their `BL`
+routing, while the Set Menu container remains unrouted so its component items determine kitchen
+destinations. Postflight validation and July report-history generation now follow this unified
+routing instead of reserving `BN` for historical ATC items.
+
+Presentation baseline startup also sets `ticket.allow_multiple_open_per_table=false` inside the
+baseline transaction, selecting Restaurant mode without changing the Essential seed's defensive
+Quick Service default. A failed baseline rolls the mode change back together with all other seed
+writes.
+
+The home-server reset runbook no longer runs ATC history/KDS SQL by default. Existing ATC runtime
+features and optional scripts remain available. Because Presentation seeding is create-or-verify,
+production must remove and recreate its PostgreSQL volume once after deploying this change.
+
 ## A QUANTITY_ITEM policy discounts every item it names (2026-09-01)
 
 `DiscountEvaluator` collapsed a policy to one winning condition, so a policy naming three items

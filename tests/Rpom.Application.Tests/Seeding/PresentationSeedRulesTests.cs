@@ -34,7 +34,7 @@ public sealed class PresentationSeedRulesTests(PresentationInventorySeedFixture 
     public async Task OperationalLookups_ContainExactRequiredRows()
     {
         (await _host.Db.KitchenStations.Select(x => x.Code).ToListAsync())
-            .Should().BeEquivalentTo("BN", "BN2", "BL");
+            .Should().BeEquivalentTo("BN", "BL");
         (await _host.Db.CancellationReasons.Where(x => x.IsActive).Select(x => x.Code).ToListAsync())
             .Should().Contain(["QUALITY", "MERGE"]);
         (await _host.Db.PosTerminals.Select(x => x.DeviceToken).ToListAsync())
@@ -68,31 +68,33 @@ public sealed class PresentationSeedRulesTests(PresentationInventorySeedFixture 
     }
 
     [Fact]
-    public async Task Menu_PreservesAtcAndOperationsRouting()
+    public async Task Menu_PersistsUnifiedHotKitchenAndColdDrinkRouting()
     {
-        int[] atcIds = PresentationSeedCatalog.AtcItemIds.ToArray();
-        var atc = await _host.Db.Items
-            .Where(x => atcIds.Contains(x.Id))
-            .Select(x => new { x.Id, Station = x.KitchenStation!.Code })
-            .ToListAsync();
-
-        atc.Should().HaveCount(9).And.OnlyContain(x => x.Station == "BN");
-
-        var nonAtcAtBn = await _host.Db.Items
-            .Where(x => x.KitchenStation != null
-                        && x.KitchenStation.Code == "BN"
-                        && !atcIds.Contains(x.Id))
+        string[] hotCodes = PresentationSeedCatalog.SellableItems
+            .Where(x => x.StationCode == "BN")
             .Select(x => x.Code)
+            .ToArray();
+        var hotItems = await _host.Db.Items
+            .Where(x => hotCodes.Contains(x.Code))
+            .Select(x => new { x.Code, Station = x.KitchenStation!.Code })
             .ToListAsync();
-        nonAtcAtBn.Should().BeEmpty();
 
-        string[] operationsCodes =
+        hotItems.Should().HaveCount(hotCodes.Length)
+            .And.OnlyContain(x => x.Station == "BN");
+
+        string[] drinkCodes =
         [
-            "KV_CHIEN_013", "KV_CHIEN_017", "MC_COM_037", "MC_PHO_057", "MC_PHO_063"
+            "DOUONG_NGOT_131", "DOUONG_NGOT_132", "DOUONG_NGOT_133",
+            "DOUONG_NGOT_134", "DOUONG_NGOT_135", "DOUONG_NGOT_141",
+            "DOUONG_NGOT_142"
         ];
-        (await _host.Db.Items.Where(x => operationsCodes.Contains(x.Code))
+        (await _host.Db.Items.Where(x => drinkCodes.Contains(x.Code))
                 .Select(x => x.KitchenStation!.Code).ToListAsync())
-            .Should().OnlyContain(x => x == "BN2");
+            .Should().HaveCount(drinkCodes.Length).And.OnlyContain(x => x == "BL");
+
+        (await _host.Db.Items.Where(x => x.Code == "CB_TRUA_VAN_PHONG")
+                .Select(x => x.KitchenStationId).SingleAsync())
+            .Should().BeNull();
     }
 
     [Fact]

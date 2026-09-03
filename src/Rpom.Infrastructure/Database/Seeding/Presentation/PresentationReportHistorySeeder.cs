@@ -12,7 +12,7 @@ namespace Rpom.Infrastructure.Database.Seeding.Presentation;
 /// <summary>
 ///     Creates deterministic July 2026 report snapshots without creating Order/OrderItem rows.
 ///     Consequently this history can drive revenue, item and ingredient reports but can never enter
-///     either KDS queue or the ATC estimator. The five operational BN2 dishes are the only sellable
+///     either KDS queue or the ATC estimator. The five operational BN dishes are the only sellable
 ///     items used.
 /// </summary>
 public sealed class PresentationReportHistorySeeder(
@@ -83,10 +83,10 @@ public sealed class PresentationReportHistorySeeder(
                     .ToDictionaryAsync(x => x.Code, ct);
                 if (items.Count != OperationalItemCodes.Length)
                     throw Missing("all five operational report items");
-                if (items.Values.Any(x => x.KitchenStation?.Code != "BN2"
+                if (items.Values.Any(x => x.KitchenStation?.Code != "BN"
                                           || PresentationSeedCatalog.AtcItemIds.Contains(x.Id)))
                     throw new InvalidOperationException(
-                        "Presentation July report history may use only non-ATC operational items routed to BN2.");
+                        "Presentation July report history may use only non-ATC operational items routed to BN.");
 
                 var soldQuantities = OperationalItemCodes.ToDictionary(x => x, _ => 0m);
                 for (int day = 1; day <= 31; day++)

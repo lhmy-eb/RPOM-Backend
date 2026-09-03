@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Rpom.Application.Configuration;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Restaurant;
@@ -11,6 +12,17 @@ public sealed class PresentationBaselineSeederTests(PresentationBaselineSeedFixt
     : IClassFixture<PresentationBaselineSeedFixture>
 {
     private readonly SeedTestHost _host = fixture;
+
+    [Fact]
+    public async Task SeedAsync_SelectsRestaurantTicketMode()
+    {
+        string? value = await _host.Db.ConfigValues
+            .Where(x => x.Code == ConfigCodes.TicketAllowMultipleOpenTicketsPerTable)
+            .Select(x => x.Value)
+            .SingleAsync();
+
+        value.Should().Be("false");
+    }
 
     [Fact]
     public async Task SeedAsync_RerunIsIdempotent()
@@ -117,33 +129,11 @@ public sealed class PresentationBaselineSeederTests(PresentationBaselineSeedFixt
         (await host.Db.Counters.CountAsync()).Should().Be(0);
         (await host.Db.Items.CountAsync(x => x.Code == "KV_GOI_005")).Should().Be(0);
         (await host.Db.StockMovements.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task SeedAsync_RejectsAnyNonAtcItemRoutedToBn()
-    {
-        await using var host = new SeedTestHost();
-        await host.StartAsync(withDemo: false, withPresentationBaseline: true);
-        int uomId = await host.Db.Uoms.Where(x => x.Code == "phan").Select(x => x.Id).SingleAsync();
-        int stationId = await host.Db.KitchenStations.Where(x => x.Code == "BN")
-            .Select(x => x.Id).SingleAsync();
-        host.Db.Items.Add(new Item
-        {
-            Code = "MON_NGOAI_ATC",
-            Name = "Món ngoài ATC",
-            BaseUomId = uomId,
-            VatPercent = 8m,
-            PrepMinutes = 5,
-            KitchenStationId = stationId,
-            IsActive = true,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow
-        });
-        await host.Db.SaveChangesAsync();
-
-        Func<Task> act = host.SeedPresentationBaselineAgainAsync;
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*Non-ATC*station 'BN'*");
+        (await host.Db.ConfigValues
+                .Where(x => x.Code == ConfigCodes.TicketAllowMultipleOpenTicketsPerTable)
+                .Select(x => x.Value)
+                .SingleAsync())
+            .Should().Be("true");
     }
 
     [Fact]

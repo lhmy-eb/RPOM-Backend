@@ -36,9 +36,20 @@ public sealed class PresentationSeedContractTests
         PresentationSeedCatalog.SellableItems.Should().HaveCount(57);
         PresentationSeedCatalog.SellableItems.Count(x => x.Id is >= 101 and <= 140)
             .Should().Be(40);
+    }
+
+    [Fact]
+    public void Catalog_UsesOneHotKitchenAndKeepsColdRouting()
+    {
+        PresentationSeedCatalog.Stations.Select(x => x.Code)
+            .Should().Equal("BN", "BL");
         PresentationSeedCatalog.SellableItems
-            .Where(x => x.StationCode == "BN")
-            .Select(x => x.Id).Should().BeEquivalentTo(PresentationSeedCatalog.AtcItemIds);
+            .Should().NotContain(x => x.StationCode == "BN2");
+        PresentationSeedCatalog.SellableItems
+            .Where(x => x.CategoryCode == "DOUONG_NGOT")
+            .Should().OnlyContain(x => x.StationCode == "BL");
+        PresentationSeedCatalog.SellableItems.Single(x => x.Code == "CB_TRUA_VAN_PHONG")
+            .StationCode.Should().BeNull();
     }
 
     [Fact]

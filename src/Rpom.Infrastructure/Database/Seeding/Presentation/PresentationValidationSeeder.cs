@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Rpom.Infrastructure.Database.Seeding.Presentation;
 
-/// <summary>Fail-fast checks that protect fixed ATC identities and the approved demo boundaries.</summary>
+/// <summary>Fail-fast checks that protect fixed item identities and the approved presentation boundaries.</summary>
 public sealed class PresentationValidationSeeder(ApplicationDbContext db)
 {
     public async Task ValidatePreflightAsync(CancellationToken ct = default)
@@ -42,24 +42,23 @@ public sealed class PresentationValidationSeeder(ApplicationDbContext db)
                 $"Sellable catalog has {requiredCount} required items, expected {PresentationSeedCatalog.SellableItems.Count}.");
         }
 
-        int[] atcIds = PresentationSeedCatalog.AtcItemIds.ToArray();
-        int atcAtBn = await db.Items.CountAsync(
-            x => atcIds.Contains(x.Id) && x.KitchenStation != null && x.KitchenStation.Code == "BN", ct);
-        if (atcAtBn != atcIds.Length)
-        {
-            throw PresentationSeedGuard.Conflict("Every ATC item must route exclusively to station 'BN'.");
-        }
-
-        // Every item in the database, not just the catalog — a stray dish routed to BN would still
-        // pollute the ATC cook-suggestion queue.
-        List<string> nonAtcAtBn = await db.Items
-            .Where(x => !atcIds.Contains(x.Id) && x.KitchenStation != null && x.KitchenStation.Code == "BN")
-            .Select(x => x.Code)
-            .ToListAsync(ct);
-        if (nonAtcAtBn.Count > 0)
+        Dictionary<string, string?> routedItems = await db.Items
+            .Where(x => sellableCodes.Contains(x.Code))
+            .Select(x => new
+            {
+                x.Code,
+                StationCode = x.KitchenStation == null ? null : x.KitchenStation.Code
+            })
+            .ToDictionaryAsync(x => x.Code, x => x.StationCode, ct);
+        List<string> routingConflicts = PresentationSeedCatalog.SellableItems
+            .Where(x => routedItems[x.Code] != x.StationCode)
+            .Select(x =>
+                $"{x.Code}: expected {x.StationCode ?? "none"}, found {routedItems[x.Code] ?? "none"}")
+            .ToList();
+        if (routingConflicts.Count > 0)
         {
             throw PresentationSeedGuard.Conflict(
-                $"Non-ATC items must not route to station 'BN': {string.Join(", ", nonAtcAtBn)}.");
+                $"Sellable item routing conflicts: {string.Join(", ", routingConflicts)}.");
         }
 
         int tableCount = await db.Tables.CountAsync(
