@@ -12,9 +12,9 @@ Report-analysis requests are especially exposed because their JSON data is embed
 
 ## Backend Behavior
 
-- A chart is returned only when it has a supported `chartType`, a non-empty `xField`, at least one valid series, and a resolved non-empty flat data array.
+- A chart is returned only when it has a supported `chartType`, a non-empty `xField`, at least one valid series, and a resolved non-empty flat data array containing the selected x/series fields.
 - A pie chart follows the same requirements and uses its first series as the value field.
-- A table is returned only when it has at least one column and a resolved non-empty flat data array.
+- A table is returned only when it has at least one column and a resolved non-empty flat data array containing the selected column fields.
 - A KPI is returned only when it has at least one metric.
 - Invalid visualization entries are omitted while the narrative answer continues normally.
 - Existing `dataRef` security and truncation rules remain unchanged; invalid or truncated references are not made permissive again.

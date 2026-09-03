@@ -41,11 +41,14 @@ AgentService.BuildVisualizations(Args("r1.data"), cache).Should().BeEmpty();
 AgentService.BuildVisualizations(Args("r1.breakdowns"), cache).Should().BeEmpty();
 ```
 
-For the helper-generated chart arguments, include valid chart metadata so the test isolates data resolution:
+For the helper-generated chart arguments, include configurable valid chart metadata so each test isolates data resolution, and pass the fields that exist in each valid fixture (`id`/`id` for non-truncated rows and `itemName`/`quantity` for staff breakdown rows):
 
 ```csharp
-private static JsonElement Args(string dataRef) => JsonDocument.Parse(
-    $$"""{"visualizations":[{"kind":"chart","title":"test","chartType":"bar","xField":"status","series":[{"name":"Số lượng","field":"count"}],"dataRef":"{{dataRef}}"}]}""").RootElement;
+private static JsonElement Args(
+    string dataRef,
+    string xField = "status",
+    string seriesField = "count") => JsonDocument.Parse(
+    $$"""{"visualizations":[{"kind":"chart","title":"test","chartType":"bar","xField":"{{xField}}","series":[{"name":"Số lượng","field":"{{seriesField}}"}],"dataRef":"{{dataRef}}"}]}""").RootElement;
 ```
 
 - [ ] **Step 2: Add failing backend tests for metadata validation and valid inline report data**
@@ -68,6 +71,16 @@ public void BuildVisualizations_OmitsEntries_WithoutRenderableContent()
 {
     JsonElement args = JsonDocument.Parse(
         """{"visualizations":[{"kind":"chart","title":"Rỗng","chartType":"bar","xField":"name","series":[{"name":"Số lượng","field":"quantity"}],"inlineData":[]},{"kind":"table","title":"Rỗng","columns":[{"field":"name","header":"Tên"}],"inlineData":[]},{"kind":"kpi","title":"Rỗng","metrics":[]}]}""").RootElement;
+
+    AgentService.BuildVisualizations(args, new Dictionary<string, JsonElement>())
+        .Should().BeEmpty();
+}
+
+[Fact]
+public void BuildVisualizations_OmitsChart_WhenSelectedFieldsAreAbsentFromData()
+{
+    JsonElement args = JsonDocument.Parse(
+        """{"visualizations":[{"kind":"chart","title":"Sai field","chartType":"bar","xField":"name","series":[{"name":"Doanh thu","field":"revenue"}],"inlineData":[{"itemName":"Phở","total":100000}]}]}""").RootElement;
 
     AgentService.BuildVisualizations(args, new Dictionary<string, JsonElement>())
         .Should().BeEmpty();
@@ -132,16 +145,23 @@ private static bool IsRenderable(AiVisualization visualization) => visualization
         && visualization.Series is { Count: > 0 }
         && visualization.Series.All(series =>
             !string.IsNullOrWhiteSpace(series.Name) && !string.IsNullOrWhiteSpace(series.Field))
-        && visualization.Data is { Count: > 0 },
+        && visualization.Data is { Count: > 0 }
+        && HasFields(visualization.Data,
+            [visualization.XField, .. visualization.Series.Select(series => series.Field)]),
     "table" => visualization.Columns is { Count: > 0 }
         && visualization.Columns.All(column =>
             !string.IsNullOrWhiteSpace(column.Field) && !string.IsNullOrWhiteSpace(column.Header))
-        && visualization.Data is { Count: > 0 },
+        && visualization.Data is { Count: > 0 }
+        && HasFields(visualization.Data, visualization.Columns.Select(column => column.Field)),
     "kpi" => visualization.Metrics is { Count: > 0 }
         && visualization.Metrics.All(metric =>
             !string.IsNullOrWhiteSpace(metric.Label) && !string.IsNullOrWhiteSpace(metric.Value)),
     _ => false,
 };
+
+private static bool HasFields(
+    IReadOnlyList<Dictionary<string, object?>> data,
+    IEnumerable<string> fields) => data.All(row => fields.All(row.ContainsKey));
 ```
 
 Before `RowsFrom(node)` in the legacy branch of `ResolveDataRef`, require `IsFlatObjectArray(node)` so malformed nested data returns null rather than being converted or throwing.
@@ -204,6 +224,14 @@ assert.equal(isRenderableVisualization({
   data: [{ name: "Phở", revenue: 100_000 }],
 }), true);
 assert.equal(isRenderableVisualization({
+  kind: "chart",
+  title: "wrong fields",
+  chartType: "bar",
+  xField: "name",
+  series: [{ name: "Doanh thu", field: "revenue" }],
+  data: [{ itemName: "Phở", total: 100_000 }],
+}), false);
+assert.equal(isRenderableVisualization({
   kind: "table",
   title: "empty",
   columns: [{ field: "name", header: "Món" }],
@@ -241,19 +269,21 @@ import type { ChatVisualization } from "@/types/api/ai";
 
 const CHART_TYPES = new Set(["line", "bar", "pie", "area"]);
 const present = (value: string | undefined) => Boolean(value?.trim());
+const hasFields = (data: Record<string, unknown>[], fields: string[]) =>
+  data.every((row) => fields.every((field) => Object.prototype.hasOwnProperty.call(row, field)));
 
 export function isRenderableVisualization(viz: ChatVisualization): boolean {
   if (viz.kind === "chart") {
     return Boolean(
       viz.chartType && CHART_TYPES.has(viz.chartType) && present(viz.xField) &&
       viz.series?.length && viz.series.every((series) => present(series.name) && present(series.field)) &&
-      viz.data?.length
+      viz.data?.length && hasFields(viz.data, [viz.xField!, ...viz.series.map((series) => series.field)])
     );
   }
   if (viz.kind === "table") {
     return Boolean(
       viz.columns?.length && viz.columns.every((column) => present(column.field) && present(column.header)) &&
-      viz.data?.length
+      viz.data?.length && hasFields(viz.data, viz.columns.map((column) => column.field))
     );
   }
   if (viz.kind === "kpi") {
