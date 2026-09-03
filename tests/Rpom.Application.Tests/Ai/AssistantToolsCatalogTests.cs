@@ -149,6 +149,52 @@ public sealed class AssistantToolsCatalogTests
             });
     }
 
+    [Fact]
+    public void SystemPrompt_MapsBusinessAliasesToSemanticTools()
+    {
+        string prompt = AssistantTools.BuildSystemPrompt(new DateTime(2026, 9, 3));
+
+        prompt.Should().Contain("doanh thu, tiền bán hàng, tiền hàng, doanh số");
+        prompt.Should().Contain("hóa đơn, hoá đơn, bill, phiếu, ticket");
+        prompt.Should().Contain("giảm giá, chiết khấu");
+        prompt.Should().Contain("phí phục vụ, phí dịch vụ");
+        prompt.Should().Contain("phiếu thu, khoản thu, thu ngoài bán hàng");
+        prompt.Should().Contain("phiếu chi, khoản chi, chi tiền mặt");
+        prompt.Should().Contain("ca, phiên quỹ, bàn giao quỹ, lệch quỹ");
+        prompt.Should().Contain("món, mặt hàng, sản phẩm");
+        prompt.Should().Contain("nguyên liệu, tiêu hao");
+        prompt.Should().Contain("tồn kho, tồn hiện tại, tồn giữ chỗ, sắp hết, dưới ngưỡng");
+
+        prompt.Should().Contain("getRevenueSummary");
+        prompt.Should().Contain("getRevenueBreakdown");
+        prompt.Should().Contain("getCashDocuments");
+        prompt.Should().Contain("getShiftSessions");
+        prompt.Should().Contain("getStockAlerts");
+        prompt.Should().Contain("getStockLevel");
+    }
+
+    [Fact]
+    public void SystemPrompt_ExplainsDomainBoundariesAndChartDataReacquisition()
+    {
+        string prompt = AssistantTools.BuildSystemPrompt(new DateTime(2026, 9, 3));
+
+        prompt.Should().Contain("Ticket").And.Contain("OPEN/CLOSED/CANCELLED");
+        prompt.Should().Contain("TicketInvoice").And.Contain("bất biến");
+        prompt.Should().Contain("CartItem").And.Contain("giỏ nháp");
+        prompt.Should().Contain("OrderItem").And.Contain("vòng đời món");
+        prompt.Should().Contain("TicketPaymentDetail").And.Contain("vòng đời thanh toán");
+        prompt.Should().Contain("Document").And.Contain("không phải doanh thu bán hàng");
+        prompt.Should().Contain("CashDrawerSession").And.Contain("chênh lệch quỹ");
+        prompt.Should().Contain("gọi lại công cụ dữ liệu");
+        prompt.Should().Contain("bộ lọc của ngữ cảnh hội thoại");
+        prompt.Should().Contain("không thay thế bằng chỉ số gần giống");
+
+        prompt.Should().NotContain("getSalesByPeriod");
+        prompt.Should().NotContain("compareSalesPeriods");
+        prompt.Should().NotContain("analyzeItemPerformance");
+        prompt.Should().NotContain("getCashVariance");
+    }
+
     private static void AssertProperties(string toolName, params string[] expected)
     {
         Properties(toolName).EnumerateObject().Select(property => property.Name)

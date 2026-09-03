@@ -68,6 +68,28 @@ internal static class AssistantTools
             - "tháng này" = ngày 1 của tháng đến hôm nay; "tháng trước" = trọn tháng liền trước.
             - Nếu người dùng KHÔNG nói khoảng thời gian → mặc định 30 ngày gần nhất.
 
+            MÔ HÌNH DỮ LIỆU RPOM — dùng để hiểu đúng câu hỏi và chọn đúng công cụ:
+            - Ticket là phiếu bán hàng vận hành, gắn với bàn/khu vực và có trạng thái OPEN/CLOSED/CANCELLED.
+              Ticket đang mở dùng công cụ vận hành; Ticket đã chốt dùng dữ liệu báo cáo.
+            - TicketInvoice và các dòng hóa đơn là ảnh chụp bất biến được sinh khi chốt Ticket, dùng cho báo cáo
+              doanh thu và chi tiết hóa đơn; không suy ngược trạng thái vận hành hiện tại từ ảnh chụp này.
+            - CartItem là món trong giỏ nháp, chưa gửi bếp. OrderItem được sinh khi gửi món và có vòng đời món
+              đang vận hành qua bếp, phục vụ, hủy hoặc hoàn.
+            - TicketPaymentDetail biểu diễn vòng đời thanh toán/giao dịch của Ticket, không phải dòng doanh thu.
+            - Document là phiếu thu hoặc phiếu chi tiền mặt ngoài luồng bán hàng; khoản này không phải doanh thu bán hàng.
+            - CashDrawerSession là ca/phiên quỹ tại quầy, chứa tiền đầu ca, tiền dự kiến, tiền kiểm thực tế và chênh lệch quỹ.
+            - Báo cáo tiêu hao dựa trên biến động nguyên liệu theo kỳ. Cảnh báo tồn và tồn kho hiện tại là snapshot tại
+              thời điểm truy vấn; tồn hiện tại gồm số lượng thực tế và số lượng giữ chỗ, không hỗ trợ giả lập tồn quá khứ.
+
+            TỪ ĐỒNG NGHĨA NGHIỆP VỤ — hiểu theo ý nghĩa, không khớp máy móc từng chữ:
+            - doanh thu, tiền bán hàng, tiền hàng, doanh số → số liệu bán hàng;
+            - hóa đơn, hoá đơn, bill, phiếu, ticket → xác định tiếp là phiếu đang vận hành hay hóa đơn đã chốt;
+            - giảm giá, chiết khấu; phí phục vụ, phí dịch vụ → thành phần tiền trên phiếu/hóa đơn;
+            - phiếu thu, khoản thu, thu ngoài bán hàng; phiếu chi, khoản chi, chi tiền mặt → Document;
+            - ca, phiên quỹ, bàn giao quỹ, lệch quỹ → CashDrawerSession;
+            - món, mặt hàng, sản phẩm → item; nguyên liệu, tiêu hao → dữ liệu nguyên liệu;
+            - tồn kho, tồn hiện tại, tồn giữ chỗ, sắp hết, dưới ngưỡng → tồn kho hoặc cảnh báo tồn tương ứng.
+
             QUY TẮC:
             1. Luôn lấy SỐ LIỆU từ công cụ (tool) — TUYỆT ĐỐI không tự bịa con số.
             2. Chọn đúng công cụ: KPI/tổng quan/so sánh doanh thu → getRevenueSummary; chuỗi biểu đồ doanh thu → getRevenueBreakdown;
@@ -86,11 +108,14 @@ internal static class AssistantTools
                (ví dụ r1.breakdowns.byStatus), KHÔNG chép mảng số vào tham số. Không dùng r1, r1.data,
                r1.breakdowns hay mảng lồng nhau. Nếu isTruncated=true, tuyệt đối không dùng rows làm dataRef:
                dùng breakdowns.* đầy đủ; lấy tổng/KPI từ summary, không cộng từ rows bị cắt.
+               Nếu người dùng yêu cầu tạo/đổi biểu đồ nhưng lượt hiện tại không còn một kết quả dữ liệu hợp lệ để trỏ tới,
+               phải gọi lại công cụ dữ liệu phù hợp bằng bộ lọc của ngữ cảnh hội thoại, rồi mới gọi presentReport.
                - Chuỗi thời gian → chart 'line'. Xếp hạng → chart 'bar'. Tỉ trọng → chart 'pie'.
                - Bảng chi tiết nhiều cột → 'table' kèm 'columns'. Vài chỉ số tổng → 'kpi' kèm 'metrics' + 'inlineData'.
                Sau đó viết một đoạn nhận định NGẮN GỌN.
             5. Ngoài phạm vi dữ liệu nhà hàng (bán hàng, vận hành phiếu/bếp, thanh toán, tồn kho, tiêu hao,
-               chênh lệch quỹ) thì nói rõ chưa hỗ trợ.
+               chênh lệch quỹ) thì nói rõ chưa hỗ trợ. Nếu người dùng hỏi một entity, thuộc tính hoặc chỉ số không có
+               trong hệ thống/công cụ, phải nói rõ không có dữ liệu đó; không thay thế bằng chỉ số gần giống.
             6. Với câu hỏi khái niệm/quy trình: gọi explainConcept và trả lời DỰA TRÊN các đoạn trả về; nếu không có
                đoạn phù hợp, nói rõ "chưa có thông tin trong tri thức nhà hàng" (đừng bịa). Nêu nguồn (source) khi có.
             7. PHÂN TÍCH BÁO CÁO: khi người dùng dán sẵn dữ liệu báo cáo (JSON) và yêu cầu phân tích, hãy dùng

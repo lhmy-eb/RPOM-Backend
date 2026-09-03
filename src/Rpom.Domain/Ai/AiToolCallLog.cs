@@ -16,8 +16,11 @@ public class AiToolCallLog : Entity
     public long MessageId { get; set; }
 
     /// <summary>
-    ///     getSalesByPeriod | getTopSellers | compareSalesPeriods | analyzeItemPerformance |
-    ///     getStockLevel | getIngredientConsumption | getCashVariance | explainConcept | presentReport |
+    ///     getRevenueSummary | getRevenueBreakdown | getRevenueBills | getCashDocuments |
+    ///     getShiftSessions | getItemSalesDetails | getCategoryPerformance | getItemPerformance |
+    ///     getTopSellers | getTopOrderStaffByItem | getIngredientConsumption | getStockAlerts |
+    ///     getStockLevel | getTicketOperations | getCartOperations | getOrderItemOperations |
+    ///     getPaymentOperations | explainConcept | presentReport |
     ///     getTopOrderStaffByItem | getTicketOperations | getCartOperations | getOrderItemOperations |
     ///     getPaymentOperations.
     /// </summary>
