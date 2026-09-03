@@ -223,6 +223,62 @@ public sealed class TicketRecomputeIntegrationTests : IAsyncLifetime
         cartItems.Select(x => x.LineTotal).Should().Equal(106m, 105m);
     }
 
+    [Fact]
+    public async Task CartRecompute_MixedDraftWithoutEnoughPositiveVatKeepsProvisionalValues()
+    {
+        long ticketId = await SeedTicketWithTwoLinesAsync();
+        Ticket ticket = await _ctx.Tickets.FirstAsync(x => x.Id == ticketId);
+        ticket.ServiceChargeVatPercent = 8m;
+
+        Item item = await _ctx.Items.FirstAsync();
+        Uom uom = await _ctx.Uoms.FirstAsync();
+        var now = new DateTime(2026, 6, 6, 8, 0, 0, DateTimeKind.Utc);
+        var order = new Order
+        {
+            TicketId = ticketId,
+            OrderNumber = 2,
+            Status = OrderStatus.Draft,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+        decimal[] quantities = [1m, -1m, -1m, -1m];
+        foreach (decimal quantity in quantities)
+        {
+            _ctx.CartItems.Add(new CartItem
+            {
+                Order = order,
+                Item = item,
+                ItemCode = item.Code,
+                ItemName = item.Name,
+                Uom = uom,
+                UomCode = uom.Code,
+                UomName = uom.Name,
+                Quantity = quantity,
+                UnitPrice = 100m,
+                VatPercent = 0m,
+                ServiceChargePercent = 5m,
+                ServiceChargeVatPercent = 8m,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+
+        await _ctx.SaveChangesAsync();
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(now);
+        var service = new CartRecomputeService(_ctx, DefaultRc(), clock);
+
+        await service.RecomputeAsync(order.Id, CancellationToken.None);
+        await _ctx.SaveChangesAsync();
+
+        List<CartItem> cartItems = await _ctx.CartItems.AsNoTracking()
+            .Where(x => x.OrderId == order.Id)
+            .ToListAsync();
+        cartItems.Sum(x => x.ServiceChargeAmount).Should().Be(-10m);
+        cartItems.Sum(x => x.VatScAmount).Should().Be(0m);
+        cartItems.Should().OnlyContain(x => x.VatScAmount == 0m);
+    }
+
     [Fact] // a discount applied after the customer already paid must surface the overpayment
     public async Task Recompute_WhenPaidExceedsTotal_SetsRefundAmountToTheOverpayment()
     {

@@ -73,21 +73,45 @@ internal static class BillingDocumentVatBackfillSql
 
     internal const string SynchronizeTicketHeaders =
         """
-        WITH totals AS (
+        WITH rounding AS (
+            SELECT
+                COALESCE((SELECT config.digits::integer
+                          FROM public.rounding_configs AS config
+                          WHERE config.key_code = 'I_ROUNDTICKETVAT'), 0) AS vat_digits,
+                COALESCE((SELECT config.digits::integer
+                          FROM public.rounding_configs AS config
+                          WHERE config.key_code = 'I_ROUNDTICKETTOTAL'), 0) AS total_digits,
+                COALESCE((SELECT config.digits::integer
+                          FROM public.rounding_configs AS config
+                          WHERE config.key_code = 'I_ROUNDTICKETADJUST'), 2) AS adjustment_digits
+        ),
+        line_sums AS (
             SELECT ticket.id AS ticket_id,
                    SUM(item.vat_amount) AS vat_amount,
-                   ticket.total_amount
-                       + (SUM(item.vat_amount) - ticket.vat_amount) AS total_amount
+                   SUM(item.line_total) AS total_amount
             FROM public.tickets AS ticket
             INNER JOIN public.order_items AS item ON item.ticket_id = ticket.id
             WHERE ticket.status = 'OPEN'
               AND item.status <> 'CANCELLED'
               AND item.quantity <> 0
-            GROUP BY ticket.id, ticket.total_amount, ticket.vat_amount
+            GROUP BY ticket.id
+        ),
+        totals AS (
+            SELECT sums.ticket_id,
+                   ROUND(sums.vat_amount, rounding.vat_digits) AS vat_amount,
+                   ROUND(sums.total_amount, rounding.total_digits) AS total_amount,
+                   rounding.adjustment_digits
+            FROM line_sums AS sums
+            CROSS JOIN rounding
         )
         UPDATE public.tickets AS ticket
         SET vat_amount = totals.vat_amount,
             total_amount = totals.total_amount,
+            rounding_adjustment = ROUND(
+                totals.total_amount - (
+                    ticket.subtotal - ticket.discount_amount
+                    + ticket.service_charge_amount + totals.vat_amount),
+                totals.adjustment_digits),
             refund_amount = GREATEST(0, ticket.paid_amount - totals.total_amount)
         FROM totals
         WHERE ticket.id = totals.ticket_id
