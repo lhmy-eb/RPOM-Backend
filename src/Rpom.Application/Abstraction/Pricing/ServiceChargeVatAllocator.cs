@@ -28,7 +28,9 @@ public static class ServiceChargeVatAllocator
 
         while (delta != 0m)
         {
-            decimal step = delta > 0m ? 1m : -1m;
+            decimal step = Math.Abs(delta) < 1m
+                ? delta
+                : delta > 0m ? 1m : -1m;
             int[] candidates = Enumerable.Range(0, lines.Count)
                 .Where(i => lines[i].Pricing.ServiceChargeAmount > 0m)
                 .Where(i => step > 0m || adjusted[i].VatScAmount > 0m)

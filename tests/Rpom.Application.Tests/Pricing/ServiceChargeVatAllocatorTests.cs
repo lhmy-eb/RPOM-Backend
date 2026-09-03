@@ -82,6 +82,26 @@ public sealed class ServiceChargeVatAllocatorTests
         result.Lines.Should().Equal(lines.Select(x => x.Pricing));
     }
 
+    [Fact]
+    public async Task FractionalProvisionalVatAllocatesTheRemainingFractionWithoutLooping()
+    {
+        ServiceChargeVatAllocationLine[] lines =
+        [
+            AllocationLine(id: 10, serviceCharge: 5m, vatSc: 0.4m),
+            AllocationLine(id: 20, serviceCharge: 5m, vatSc: 0.4m)
+        ];
+
+        ServiceChargeVatAllocationResult result = await Task.Run(
+                () => ServiceChargeVatAllocator.Allocate(lines, 8m))
+            .WaitAsync(TimeSpan.FromSeconds(1));
+
+        result.TotalVatScAmount.Should().Be(1m);
+        result.Lines.Sum(x => x.VatScAmount).Should().Be(1m);
+        result.Lines.Select(x => x.VatScAmount).Should().Equal(0.6m, 0.4m);
+        result.Lines[0].VatAmount.Should().Be(0.6m);
+        result.Lines[0].LineTotal.Should().Be(105.6m);
+    }
+
     private static ServiceChargeVatAllocationLine AllocationLine(
         long id,
         decimal serviceCharge,
