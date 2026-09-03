@@ -12,12 +12,16 @@ internal sealed class AssistantReportToolDispatcher
 {
     private readonly RevenueReportToolAdapter _revenue;
     private readonly SalesReportToolAdapter _sales;
+    private readonly FinanceReportToolAdapter _finance;
+    private readonly InventoryReportToolAdapter _inventory;
     private readonly AssistantReportFilterResolver _resolver;
 
     public AssistantReportToolDispatcher(ISender sender, IDbContext dbContext)
     {
         _revenue = new RevenueReportToolAdapter(sender);
         _sales = new SalesReportToolAdapter(sender);
+        _finance = new FinanceReportToolAdapter(sender);
+        _inventory = new InventoryReportToolAdapter(sender);
         _resolver = new AssistantReportFilterResolver(dbContext);
     }
 
@@ -55,13 +59,21 @@ internal sealed class AssistantReportToolDispatcher
 
         if (name is not "getRevenueSummary" and not "getRevenueBills" and not "getRevenueBreakdown"
             and not "getItemSalesDetails" and not "getCategoryPerformance" and not "getItemPerformance"
-            and not "getTopSellers" and not "getTopOrderStaffByItem" and not "getIngredientConsumption")
+            and not "getTopSellers" and not "getTopOrderStaffByItem" and not "getIngredientConsumption"
+            and not "getShiftSessions" and not "getCashDocuments"
+            and not "getStockAlerts" and not "getStockLevel")
         {
             return FromPayload(
                 AssistantReportToolPayload.ToolExecutionFailed(
                     "tool.not_implemented", $"Report tool is not implemented yet: {name}"),
                 AiToolCallStatus.Error,
                 rid);
+        }
+
+        if (name is "getStockAlerts" or "getStockLevel")
+        {
+            return await DispatchInventoryAsync(
+                name, args!, toolResults, rid, cancellationToken);
         }
 
         if (!args!.TryRequiredDateRange("fromDate", "toDate", out DateTime from, out DateTime to, out AssistantReportToolPayloadResult? error))
@@ -79,7 +91,15 @@ internal sealed class AssistantReportToolDispatcher
 
         if (scope.IsNoMatch)
         {
-            return EmptyResult(args.Root, "TicketInvoice.ClosedAt", toolResults, rid);
+            string timeBasis = name switch
+            {
+                "getShiftSessions" => "CashDrawerSession.ClosedAt",
+                "getCashDocuments" => "Document.DocumentDate",
+                "getIngredientConsumption" => "StockMovement.CreatedAt",
+                "getTopOrderStaffByItem" => "Ticket.ClosedAt",
+                _ => "TicketInvoice.ClosedAt",
+            };
+            return EmptyResult(args.Root, timeBasis, toolResults, rid);
         }
 
         if (name == "getRevenueSummary")
@@ -97,6 +117,70 @@ internal sealed class AssistantReportToolDispatcher
             return await _revenue.GetSummaryAsync(
                 scope.Filter, comparison, AppliedFilters(args.Root, scope),
                 toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getShiftSessions")
+        {
+            if (!args.TryPositiveLong("cashDrawerSessionId", out long? sessionId, out error)
+                || !args.TryString("staffSearch", out string? staffSearch, out error)
+                || !args.TryPage(10, 25, out int shiftPage, out int shiftPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            return await _finance.GetShiftSessionsAsync(
+                scope.Filter, sessionId, staffSearch, AppliedFilters(args.Root, scope),
+                shiftPage, shiftPageSize, toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getCashDocuments")
+        {
+            if (!args.TryPositiveLong("cashDrawerSessionId", out long? sessionId, out error)
+                || !args.TryEnum("direction", "", ["RECEIVE", "PAYMENT"], out string directionValue, out error)
+                || !args.TryEnum("status", "ACTIVE", ["ACTIVE", "VOIDED", "ALL"], out string status, out error)
+                || !args.TryPositiveLong("documentId", out long? documentId, out error)
+                || !args.TryString("documentCode", out string? documentCode, out error)
+                || !args.TryPositiveInt("documentTypeId", out int? documentTypeId, out error)
+                || !args.TryString("documentTypeSearch", out string? documentTypeSearch, out error)
+                || !args.TryString("partySearch", out string? partySearch, out error)
+                || !args.TryDecimal("minAmount", out decimal? minAmount, out error)
+                || !args.TryDecimal("maxAmount", out decimal? maxAmount, out error)
+                || !args.TryPage(25, 50, out int documentPage, out int documentPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            if (minAmount is < 0m || maxAmount is < 0m || (minAmount.HasValue && maxAmount.HasValue && minAmount > maxAmount))
+            {
+                return FromPayload(
+                    AssistantReportToolPayload.InvalidArguments(
+                        "validation.invalid_amount_range",
+                        "minAmount and maxAmount must be non-negative, and minAmount must not exceed maxAmount"),
+                    AiToolCallStatus.Error,
+                    rid);
+            }
+
+            AssistantFilterResolution<int> documentType = documentTypeSearch is null
+                ? new AssistantFilterResolution<int>(documentTypeId, false, null)
+                : await _resolver.ResolveDocumentTypeAsync(documentTypeId, documentTypeSearch, cancellationToken);
+            if (documentType.Error is not null)
+            {
+                return FromPayload(ErrorResult(documentType.Error), AiToolCallStatus.Error, rid);
+            }
+
+            if (documentType.IsNoMatch)
+            {
+                return EmptyResult(args.Root, "Document.DocumentDate", toolResults, rid);
+            }
+
+            JsonObject filters = AppliedFilters(args.Root, scope);
+            filters["documentTypeId"] = documentType.Value;
+            filters["status"] = status;
+            return await _finance.GetCashDocumentsAsync(
+                DateOnly.FromDateTime(from), DateOnly.FromDateTime(to), scope.Filter.CounterId,
+                sessionId, string.IsNullOrEmpty(directionValue) ? null : directionValue, status,
+                documentId, documentCode, documentType.Value, partySearch, minAmount, maxAmount,
+                filters, documentPage, documentPageSize, toolResults, rid, cancellationToken);
         }
 
         if (name == "getRevenueBreakdown")
@@ -370,6 +454,57 @@ internal sealed class AssistantReportToolDispatcher
             null);
     }
 
+    private async Task<AssistantToolExecution> DispatchInventoryAsync(
+        string name,
+        AssistantReportToolArguments args,
+        Dictionary<string, JsonElement> toolResults,
+        int rid,
+        CancellationToken cancellationToken)
+    {
+        if (!args.TryPositiveInt("itemId", out int? itemId, out AssistantReportToolPayloadResult? error)
+            || !TryItemTexts(args, out string? itemCode, out string? itemSearch, out error)
+            || !args.TryPage(25, 50, out int pageNumber, out int pageSize, out error))
+        {
+            return FromPayload(error!, AiToolCallStatus.Error, rid);
+        }
+
+        AssistantFilterResolution<int> item = await ResolveItemTargetAsync(
+            itemId, itemCode, itemSearch, cancellationToken);
+        if (item.Error is not null)
+        {
+            return FromPayload(ErrorResult(item.Error), AiToolCallStatus.Error, rid);
+        }
+
+        if (item.IsNoMatch)
+        {
+            return EmptyResult(args.Root, "Current inventory snapshot", toolResults, rid, DateTime.UtcNow);
+        }
+
+        JsonObject filters = JsonNode.Parse(args.Root.GetRawText())!.AsObject();
+        filters["itemId"] = item.Value;
+        string? handlerSearch = itemCode ?? itemSearch;
+        if (name == "getStockAlerts")
+        {
+            if (!args.TryEnum("stockStatus", "", ["NEGATIVE", "LOW", "OK"], out string stockStatus, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            return await _inventory.GetStockAlertsAsync(
+                item.Value, handlerSearch, string.IsNullOrEmpty(stockStatus) ? null : stockStatus,
+                filters, pageNumber, pageSize, toolResults, rid, cancellationToken);
+        }
+
+        if (!args.TryBool("lowOnly", false, out bool lowOnly, out error))
+        {
+            return FromPayload(error!, AiToolCallStatus.Error, rid);
+        }
+
+        return await _inventory.GetStockLevelAsync(
+            item.Value, handlerSearch, lowOnly, filters,
+            pageNumber, pageSize, toolResults, rid, cancellationToken);
+    }
+
     private static JsonObject AppliedFilters(JsonElement root, ResolvedScope scope)
     {
         JsonObject applied = JsonNode.Parse(root.GetRawText())!.AsObject();
@@ -427,10 +562,11 @@ internal sealed class AssistantReportToolDispatcher
         JsonElement filters,
         string timeBasis,
         Dictionary<string, JsonElement> toolResults,
-        int rid)
+        int rid,
+        DateTime? asOf = null)
     {
         AssistantReportToolPayloadResult payload = AssistantReportToolPayload.Create(
-            $"r{rid + 1}", filters, timeBasis, null,
+            $"r{rid + 1}", filters, timeBasis, asOf,
             new { noMatchingFilter = true }, new { }, Array.Empty<object>(), 1, 1, 0);
         if (payload.Error is not null)
         {

@@ -97,7 +97,8 @@ public sealed class AssistantToolsCatalogTests
         AssertEnum("getRevenueBreakdown", "groupBy", "AUTO", "DAY", "HOUR", "COUNTER", "AREA", "SHIFT", "WEEK", "MONTH", "YEAR");
         AssertEnum("getTopSellers", "by", "REVENUE", "QUANTITY");
         AssertEnum("getCashDocuments", "direction", "RECEIVE", "PAYMENT");
-        AssertEnum("getCashDocuments", "status", "ACTIVE", "VOIDED");
+        AssertEnum("getCashDocuments", "status", "ACTIVE", "VOIDED", "ALL");
+        AssertEnum("getStockAlerts", "stockStatus", "NEGATIVE", "LOW", "OK");
 
         var expectedMaximums = new Dictionary<string, int>
         {
