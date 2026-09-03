@@ -34,7 +34,7 @@ Report-analysis requests are especially exposed because their JSON data is embed
 ## Testing
 
 - Backend tests cover rejection of unresolved `dataRef`, missing chart metadata, empty data, and valid inline-data charts.
-- Prompt tests cover the direct-report `inlineData` rule and the prohibition against invented visualization data.
+- The prompt change is reviewed as model guidance; deterministic tests stay at the payload boundary instead of asserting prose text.
 - Frontend tests cover valid renderable specifications and silent omission of malformed historical specifications without mounting Syncfusion charts.
 
 ## Non-goals

@@ -21,7 +21,6 @@
 
 **Files:**
 - Modify: `tests/Rpom.Application.Tests/Ai/AgentVisualizationTests.cs`
-- Modify: `tests/Rpom.Application.Tests/Ai/AssistantToolsCatalogTests.cs`
 - Modify: `src/Rpom.Infrastructure/AI/Chat/AgentService.cs:184-316`
 - Modify: `src/Rpom.Infrastructure/AI/Chat/AssistantTools.cs:93-125`
 
@@ -88,29 +87,15 @@ public void BuildVisualizations_AcceptsCompleteChart_WithFlatInlineReportData()
 }
 ```
 
-Add a prompt contract test to `AssistantToolsCatalogTests`:
-
-```csharp
-[Fact]
-public void BuildSystemPrompt_RoutesDirectReportJsonThroughGroundedInlineData()
-{
-    string prompt = AssistantTools.BuildSystemPrompt(new DateTime(2026, 9, 3));
-
-    prompt.Should().Contain("JSON do người dùng cung cấp trực tiếp");
-    prompt.Should().Contain("inlineData");
-    prompt.Should().Contain("không được tự tạo thêm dòng dữ liệu");
-}
-```
-
 - [ ] **Step 3: Run the focused backend tests and verify RED**
 
 Run:
 
 ```bash
-dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~AgentVisualizationTests|FullyQualifiedName~AssistantToolsCatalogTests"
+dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~AgentVisualizationTests"
 ```
 
-Expected: FAIL because invalid visualization entries are still returned and the direct-report grounding wording is absent.
+Expected: FAIL because invalid visualization entries are still returned.
 
 - [ ] **Step 4: Implement backend visualization validation**
 
@@ -176,7 +161,7 @@ Extend the visualization rule in `AssistantTools.BuildSystemPrompt` with:
 Run:
 
 ```bash
-dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~AgentVisualizationTests|FullyQualifiedName~AssistantToolsCatalogTests"
+dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~AgentVisualizationTests"
 dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~Rpom.Application.Tests.Ai"
 ```
 
@@ -185,7 +170,7 @@ Expected: PASS with zero failures.
 - [ ] **Step 7: Commit the backend fix**
 
 ```bash
-git add src/Rpom.Infrastructure/AI/Chat/AgentService.cs src/Rpom.Infrastructure/AI/Chat/AssistantTools.cs tests/Rpom.Application.Tests/Ai/AgentVisualizationTests.cs tests/Rpom.Application.Tests/Ai/AssistantToolsCatalogTests.cs
+git add src/Rpom.Infrastructure/AI/Chat/AgentService.cs src/Rpom.Infrastructure/AI/Chat/AssistantTools.cs tests/Rpom.Application.Tests/Ai/AgentVisualizationTests.cs
 git commit -m "fix(ai): reject invalid visualizations"
 ```
 
@@ -319,7 +304,7 @@ git commit -m "fix(ai): hide invalid visualizations"
 - [ ] **Step 1: Re-run the focused backend suite**
 
 ```bash
-dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~AgentVisualizationTests|FullyQualifiedName~AssistantToolsCatalogTests"
+dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~AgentVisualizationTests"
 ```
 
 - [ ] **Step 2: Re-run the frontend validation and type-check**
