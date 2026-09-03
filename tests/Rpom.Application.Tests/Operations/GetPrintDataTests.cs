@@ -345,6 +345,35 @@ public sealed class GetPrintDataTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TamTinh_prints_allocated_aggregate_service_charge_vat()
+    {
+        Ticket ticket = await _ctx.Tickets.SingleAsync(x => x.Id == _ticketId);
+        ticket.ServiceChargeAmount = 8_010m;
+        ticket.VatAmount = 15_141m;
+        ticket.TotalAmount = 168_151m;
+
+        TicketItemSum sum = await _ctx.TicketItemSums.SingleAsync(x => x.TicketId == _ticketId);
+        sum.TotalServiceCharge = 8_010m;
+        sum.TotalVatSc = 641m;
+        sum.TotalVat = 15_141m;
+        sum.TotalAmount = 168_151m;
+        await _ctx.SaveChangesAsync();
+
+        var handler = new GetPrintData.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.TamTinh, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var serviceCharge = result.Value.Items!.Single(x => x.ItemName == "Phí phục vụ");
+        serviceCharge.UnitPrice.Should().Be(8_010m);
+        serviceCharge.VatAmount.Should().Be(641m);
+        serviceCharge.TotalAmount.Should().Be(8_651m);
+        result.Value.Items!.Sum(x => x.TotalAmount).Should().Be(168_151m);
+        result.Value.Ticket!.TotalAmount.Should().Be(168_151m);
+    }
+
+    [Fact]
     public async Task TamTinh_rejects_inconsistent_vat_components()
     {
         TicketItemSum sum = await _ctx.TicketItemSums.SingleAsync(x => x.TicketId == _ticketId);

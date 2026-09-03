@@ -162,6 +162,35 @@ public sealed class BillingDocumentProjectorTests
     }
 
     [Fact]
+    public void RejectsPerLineRoundedServiceChargeVatButAcceptsAllocatedAggregateVat()
+    {
+        BillingDocumentSourceLine first = Line(
+            "A", "Món A", 80_100m, 0m, 0m, 0m, 4_005m, 320m, 1,
+            serviceChargeVatPercent: 8m);
+        BillingDocumentSourceLine second = Line(
+            "B", "Món B", 80_100m, 0m, 0m, 0m, 4_005m, 320m, 2,
+            serviceChargeVatPercent: 8m);
+
+        AssertDataIntegrityFailure(Source(168_850m, 640m, 8_010m, 8m, first, second));
+
+        BillingDocumentSource allocated = Source(
+            168_851m,
+            641m,
+            8_010m,
+            8m,
+            first,
+            second with { VatScAmount = 321m, VatAmount = 321m });
+
+        BillingDocument projection = BillingDocumentProjector.Project(allocated).Value;
+
+        BillingDocumentLine serviceCharge = projection.Lines.Single(x => x.IsServiceCharge);
+        serviceCharge.AmountWithoutVat.Should().Be(8_010m);
+        serviceCharge.VatAmount.Should().Be(641m);
+        serviceCharge.TotalAmount.Should().Be(8_651m);
+        projection.Lines.Sum(x => x.TotalAmount).Should().Be(168_851m);
+    }
+
+    [Fact]
     public void RejectsUnitPriceThatCannotRepresentRoundedLineSubtotal()
     {
         BillingDocumentSourceLine line = Line(

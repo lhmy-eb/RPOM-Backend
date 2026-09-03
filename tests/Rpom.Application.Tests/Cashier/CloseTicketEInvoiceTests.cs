@@ -115,11 +115,11 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
         var ticket = await SeedOpenTicketAsync();
         ticket.Subtotal = 200000m;
         ticket.ServiceChargePercent = 5m;
-        ticket.ServiceChargeAmount = 10000m;
-        ticket.ServiceChargeVatPercent = 10m;
-        ticket.VatAmount = 17000m;
-        ticket.TotalAmount = 227000m;
-        ticket.PaidAmount = 227000m;
+        ticket.ServiceChargeAmount = 8010m;
+        ticket.ServiceChargeVatPercent = 8m;
+        ticket.VatAmount = 16641m;
+        ticket.TotalAmount = 224651m;
+        ticket.PaidAmount = 224651m;
 
         var uom = new Rpom.Domain.Menu.Uom
         {
@@ -145,13 +145,13 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
             TotalQuantity = 1m,
             TotalLineSubtotal = 200000m,
             ServiceChargePercent = 5m,
-            TotalServiceCharge = 10000m,
+            TotalServiceCharge = 8010m,
             VatPercent = 8m,
-            ServiceChargeVatPercent = 10m,
+            ServiceChargeVatPercent = 8m,
             TotalVatItem = 16000m,
-            TotalVatSc = 1000m,
-            TotalVat = 17000m,
-            TotalAmount = 227000m,
+            TotalVatSc = 641m,
+            TotalVat = 16641m,
+            TotalAmount = 224651m,
             DisplayOrder = 1,
             CreatedAt = _now,
             UpdatedAt = _now
@@ -173,10 +173,11 @@ public sealed class CloseTicketEInvoiceTests : IAsyncLifetime
             .AsNoTracking()
             .Include(x => x.Lines)
             .SingleAsync(x => x.TicketId == ticket.Id);
-        invoice.ServiceChargeVatPercent.Should().Be(10m);
+        invoice.ServiceChargeAmount.Should().Be(8010m);
+        invoice.ServiceChargeVatPercent.Should().Be(8m);
         TicketInvoiceLine line = invoice.Lines.Should().ContainSingle().Subject;
         line.VatItemAmount.Should().Be(16000m);
-        line.VatScAmount.Should().Be(1000m);
+        line.VatScAmount.Should().Be(641m);
         line.VatAmount.Should().Be(line.VatItemAmount + line.VatScAmount);
     }
 

@@ -76,6 +76,70 @@ public sealed class EInvoicePublishServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AllocatedAggregateServiceChargeVatIsSentToGatewayOnce()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync("T-PUB-SC");
+        TicketInvoice snapshot = await _ctx.TicketInvoices
+            .Include(x => x.Lines)
+            .SingleAsync(x => x.TicketId == ticketId);
+        snapshot.Subtotal = 160_200m;
+        snapshot.ServiceChargeAmount = 8_010m;
+        snapshot.ServiceChargeVatPercent = 8m;
+        snapshot.VatAmount = 641m;
+        snapshot.TotalAmount = 168_851m;
+
+        TicketInvoiceLine first = snapshot.Lines.Single();
+        first.ItemCode = "A";
+        first.ItemName = "Món A";
+        first.UnitPrice = 80_100m;
+        first.LineSubtotal = 80_100m;
+        first.ServiceChargeAmount = 4_005m;
+        first.ServiceChargeVatPercent = 8m;
+        first.VatScAmount = 320m;
+        first.VatAmount = 320m;
+        first.TotalAmount = 84_425m;
+        snapshot.Lines.Add(new TicketInvoiceLine
+        {
+            ItemId = 2,
+            ItemCode = "B",
+            ItemName = "Món B",
+            UomCode = "PHAN",
+            UomName = "Phần",
+            Quantity = 1m,
+            UnitPrice = 80_100m,
+            LineSubtotal = 80_100m,
+            ServiceChargeAmount = 4_005m,
+            ServiceChargeVatPercent = 8m,
+            VatScAmount = 321m,
+            VatAmount = 321m,
+            TotalAmount = 84_426m,
+            DisplayOrder = 2,
+            CreatedAt = _now
+        });
+        await _ctx.SaveChangesAsync();
+
+        var gateway = Substitute.For<IEInvoiceGateway>();
+        gateway.PublishAsync(Arg.Any<EInvoicePublishRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new EInvoicePublishResult(
+                true, EInvoiceStatus.Published, "M1-25-SC", "SBMSC", "guid-sc", 11, null, null));
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceSeries, Arg.Any<CancellationToken>()).Returns("1C25MYY");
+        config.GetAsync(ConfigCodes.EInvoicePaymentMethodName, Arg.Any<CancellationToken>()).Returns("TM/CK");
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_now);
+
+        var service = new EInvoicePublishService(_ctx, gateway, config, clock);
+        Result result = await service.PublishAsync(ticketId, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        await gateway.Received(1).PublishAsync(
+            Arg.Is<EInvoicePublishRequest>(request =>
+                request.TotalAmount == 168_851m &&
+                request.Lines.Single(x => x.ItemCode == "SERVICE_CHARGE").VatAmount == 641m),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Failed_publish_marks_failed_and_increments_retry()
     {
         long ticketId = await SeedTicketWithInvoiceAsync("T-PUB-2");

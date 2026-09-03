@@ -133,6 +133,56 @@ public class EInvoicePayloadBuilderTests
     }
 
     [Fact]
+    public void Aggregate_service_charge_vat_is_published_as_one_consistent_line()
+    {
+        var einvoice = new EInvoice
+        {
+            TicketId = 42,
+            CustomerName = "Khách lẻ",
+            BuyerType = EInvoiceBuyerType.Individual
+        };
+        var snapshot = new TicketInvoice
+        {
+            TicketId = 42,
+            ClosedAt = new DateTime(2026, 1, 15, 0, 0, 0, DateTimeKind.Utc),
+            Subtotal = 160_200m,
+            ServiceChargeAmount = 8_010m,
+            ServiceChargeVatPercent = 8m,
+            VatAmount = 641m,
+            TotalAmount = 168_851m
+        };
+        var lines = new List<TicketInvoiceLine>
+        {
+            new()
+            {
+                ItemCode = "A", ItemName = "Món A", UomName = "Phần",
+                Quantity = 1m, UnitPrice = 80_100m, LineSubtotal = 80_100m,
+                ServiceChargeAmount = 4_005m, VatPercent = 0m, VatItemAmount = 0m,
+                ServiceChargeVatPercent = 8m, VatScAmount = 320m, VatAmount = 320m,
+                TotalAmount = 84_425m, DisplayOrder = 1
+            },
+            new()
+            {
+                ItemCode = "B", ItemName = "Món B", UomName = "Phần",
+                Quantity = 1m, UnitPrice = 80_100m, LineSubtotal = 80_100m,
+                ServiceChargeAmount = 4_005m, VatPercent = 0m, VatItemAmount = 0m,
+                ServiceChargeVatPercent = 8m, VatScAmount = 321m, VatAmount = 321m,
+                TotalAmount = 84_426m, DisplayOrder = 2
+            }
+        };
+
+        var request = EInvoicePayloadBuilder.Build(
+            einvoice, snapshot, lines, "1C25MYY", "TM/CK", SaleDate).Value;
+
+        var serviceCharge = request.Lines.Single(x => x.ItemCode == "SERVICE_CHARGE");
+        serviceCharge.AmountWithoutVat.Should().Be(8_010m);
+        serviceCharge.VatAmount.Should().Be(641m);
+        serviceCharge.TotalAmount.Should().Be(8_651m);
+        request.Lines.Sum(x => x.TotalAmount).Should().Be(request.TotalAmount);
+        request.TotalAmount.Should().Be(168_851m);
+    }
+
+    [Fact]
     public void Accepted_335502_invoice_keeps_exact_total_with_one_service_charge_line()
     {
         var einv = new EInvoice
