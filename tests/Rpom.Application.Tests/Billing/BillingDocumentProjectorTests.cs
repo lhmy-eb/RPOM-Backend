@@ -115,7 +115,7 @@ public sealed class BillingDocumentProjectorTests
     }
 
     [Fact]
-    public void SupportsNegativeQuantityRefundLineFromTheSalesDomain()
+    public void RejectsNegativeQuantityBecauseRefundsMustAlreadyBeNettedInTicketItemSum()
     {
         BillingDocumentSource source = Source(
             54m,
@@ -127,37 +127,7 @@ public sealed class BillingDocumentProjectorTests
                 "REFUND", "Món hoàn", -50m, 0m, 8m, -4m, 0m, 0m, 2,
                 quantity: -1m, unitPrice: 50m, serviceChargeVatPercent: 0m));
 
-        BillingDocument projection = BillingDocumentProjector.Project(source).Value;
-
-        BillingDocumentLine refund = projection.Lines.Single(x => x.ItemCode == "REFUND");
-        refund.Quantity.Should().Be(-1m);
-        refund.AmountWithoutVat.Should().Be(-50m);
-        refund.VatAmount.Should().Be(-4m);
-        refund.TotalAmount.Should().Be(-54m);
-        projection.Lines.Sum(x => x.TotalAmount).Should().Be(54m);
-    }
-
-    [Fact]
-    public void SupportsDiscountedNegativeQuantityRefundLine()
-    {
-        BillingDocumentSource source = Source(
-            119m,
-            9m,
-            0m,
-            0m,
-            Line("SALE", "Món bán", 200m, 0m, 8m, 16m, 0m, 0m, 1),
-            Line(
-                "REFUND", "Món hoàn có chiết khấu", -100m, -10m, 8m, -7m, 0m, 0m, 2,
-                quantity: -1m, unitPrice: 100m, serviceChargeVatPercent: 0m));
-
-        BillingDocument projection = BillingDocumentProjector.Project(source).Value;
-
-        BillingDocumentLine refund = projection.Lines.Single(x => x.ItemCode == "REFUND");
-        refund.TotalGoods.Should().Be(-100m);
-        refund.DiscountAmount.Should().Be(-10m);
-        refund.AmountWithoutVat.Should().Be(-90m);
-        refund.VatAmount.Should().Be(-7m);
-        refund.TotalAmount.Should().Be(-97m);
+        AssertDataIntegrityFailure(source);
     }
 
     [Fact]

@@ -912,6 +912,11 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
         // Bill: net 2 pho = 100,000 + 8% VAT = 108,000.
         var t = await _ctx.Tickets.AsNoTracking().FirstAsync(x => x.Id == ticket);
         t.TotalAmount.Should().Be(108_000m);
+
+        // Documents consume TicketItemSum, not the raw negative refund OrderItem.
+        // The original 3 and refund -1 are netted into one positive quantity bucket.
+        TicketItemSum sum = await _ctx.TicketItemSums.AsNoTracking().SingleAsync(x => x.TicketId == ticket);
+        sum.TotalQuantity.Should().Be(2m);
     }
 
     private ICurrentStaff Staff() => CreateStaff.Staff(_staffId);

@@ -18,6 +18,7 @@ public static class BillingDocumentProjector
             .ToList();
 
         if (!IsWhole(source.TotalAmount) || !IsWhole(source.VatAmount) ||
+            source.TotalAmount < 0m || source.VatAmount < 0m || source.ServiceChargeAmount < 0m ||
             source.ServiceChargeVatPercent is < 0m or > 100m)
         {
             return Failure();
@@ -25,14 +26,12 @@ public static class BillingDocumentProjector
 
         foreach (BillingDocumentSourceLine line in ordered)
         {
-            bool isRefund = line.Quantity < 0m;
             if (line.VatPercent is < 0m or > 100m ||
                 line.ServiceChargeVatPercent is < 0m or > 100m ||
-                line.Quantity == 0m ||
-                (!isRefund && (line.VatItemAmount < 0m || line.ServiceChargeAmount < 0m ||
-                               line.VatScAmount < 0m || line.VatAmount < 0m)) ||
-                (isRefund && (line.VatItemAmount > 0m || line.ServiceChargeAmount > 0m ||
-                              line.VatScAmount > 0m || line.VatAmount > 0m)) ||
+                line.Quantity <= 0m || line.UnitPrice < 0m || line.ChoicePricePerUnit < 0m ||
+                line.LineSubtotal < 0m || line.DiscountAmount < 0m ||
+                line.VatItemAmount < 0m || line.ServiceChargeAmount < 0m ||
+                line.VatScAmount < 0m || line.VatAmount < 0m ||
                 line.VatAmount != line.VatItemAmount + line.VatScAmount)
             {
                 return Failure();
@@ -53,11 +52,7 @@ public static class BillingDocumentProjector
             }
 
             decimal discount = RoundWhole(line.DiscountAmount);
-            bool invalidSaleDiscount =
-                !isRefund && (discount < 0m || discount > totalGoods);
-            bool invalidRefundDiscount =
-                isRefund && (discount < totalGoods || discount > 0m);
-            if (invalidSaleDiscount || invalidRefundDiscount)
+            if (discount < 0m || discount > totalGoods)
             {
                 return Failure();
             }
@@ -189,9 +184,7 @@ public static class BillingDocumentProjector
     {
         decimal adjustedDiscount = line.DiscountAmount - baseStep;
         decimal adjustedBase = line.AmountWithoutVat + baseStep;
-        bool withinBounds = line.Source.Quantity < 0m
-            ? adjustedDiscount >= line.TotalGoods && adjustedDiscount <= 0m
-            : adjustedDiscount >= 0m && adjustedDiscount <= line.TotalGoods;
+        bool withinBounds = adjustedDiscount >= 0m && adjustedDiscount <= line.TotalGoods;
         return withinBounds &&
                RoundWhole(adjustedBase * line.Source.VatPercent / 100m) ==
                line.Source.VatItemAmount;
