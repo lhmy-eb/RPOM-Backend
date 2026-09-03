@@ -1,9 +1,9 @@
 namespace Rpom.Application.Abstraction.Ai;
 
 /// <summary>
-///     One visualization the AI asks the UI to render. Data always originates from a data
-///     tool: the model supplies `DataRef` (a dotted path into a prior tool result),
-///     and the backend injects the resolved rows into <see cref="Data"/> before returning.
+///     One visualization the AI asks the UI to render. Data originates from a data tool through
+///     a dotted `DataRef`, or from report JSON supplied by the user through grounded inline data.
+///     The backend injects validated flat rows into <see cref="Data"/> before returning.
 ///     Contract is shared by the agent (Infrastructure) and the FE renderer.
 /// </summary>
 public sealed record AiVisualization(

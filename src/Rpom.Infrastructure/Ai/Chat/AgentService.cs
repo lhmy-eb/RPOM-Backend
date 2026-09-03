@@ -211,14 +211,23 @@ internal sealed class AgentService(
                 ? m.EnumerateArray().Select(e => new AiMetric(GetStr(e, "label") ?? "", GetStr(e, "value") ?? "", GetStr(e, "unit"))).ToList()
                 : null;
 
-            var data = ResolveDataRef(GetStr(v, "dataRef"), toolResults)
-                ?? (v.TryGetProperty("inlineData", out var inl) && inl.ValueKind == JsonValueKind.Array ? RowsFrom(inl) : null);
+            IReadOnlyList<Dictionary<string, object?>>? inlineData =
+                v.TryGetProperty("inlineData", out JsonElement inline)
+                && inline.ValueKind == JsonValueKind.Array
+                && IsFlatObjectArray(inline)
+                    ? RowsFrom(inline)
+                    : null;
 
-            list.Add(new AiVisualization(kind, title, chartType, xField,
+            var visualization = new AiVisualization(kind, title, chartType, xField,
                 series is null ? null : (IReadOnlyList<AiSeries>)series,
                 columns is null ? null : (IReadOnlyList<AiColumn>)columns,
                 metrics is null ? null : (IReadOnlyList<AiMetric>)metrics,
-                data));
+                ResolveDataRef(GetStr(v, "dataRef"), toolResults) ?? inlineData);
+
+            if (IsRenderable(visualization))
+            {
+                list.Add(visualization);
+            }
         }
         return list;
     }
@@ -299,7 +308,7 @@ internal sealed class AgentService(
                 node = arrays[0].Value;
             }
         }
-        if (node.ValueKind != JsonValueKind.Array)
+        if (node.ValueKind != JsonValueKind.Array || !IsFlatObjectArray(node))
         {
             return null;
         }
@@ -314,6 +323,32 @@ internal sealed class AgentService(
             or JsonValueKind.True
             or JsonValueKind.False
             or JsonValueKind.Null));
+
+    private static bool IsRenderable(AiVisualization visualization) => visualization.Kind switch
+    {
+        "chart" => visualization.ChartType is "line" or "bar" or "pie" or "area"
+            && !string.IsNullOrWhiteSpace(visualization.XField)
+            && visualization.Series is { Count: > 0 }
+            && visualization.Series.All(series =>
+                !string.IsNullOrWhiteSpace(series.Name) && !string.IsNullOrWhiteSpace(series.Field))
+            && visualization.Data is { Count: > 0 }
+            && HasFields(
+                visualization.Data,
+                visualization.Series.Select(series => series.Field).Prepend(visualization.XField)),
+        "table" => visualization.Columns is { Count: > 0 }
+            && visualization.Columns.All(column =>
+                !string.IsNullOrWhiteSpace(column.Field) && !string.IsNullOrWhiteSpace(column.Header))
+            && visualization.Data is { Count: > 0 }
+            && HasFields(visualization.Data, visualization.Columns.Select(column => column.Field)),
+        "kpi" => visualization.Metrics is { Count: > 0 }
+            && visualization.Metrics.All(metric =>
+                !string.IsNullOrWhiteSpace(metric.Label) && !string.IsNullOrWhiteSpace(metric.Value)),
+        _ => false,
+    };
+
+    private static bool HasFields(
+        IReadOnlyList<Dictionary<string, object?>> data,
+        IEnumerable<string> fields) => data.All(row => fields.All(row.ContainsKey));
 
     /// <summary>
     /// Produces JSON accepted by the <c>jsonb</c> audit column without changing the arguments sent
