@@ -11,11 +11,13 @@ namespace Rpom.Infrastructure.Ai.Chat.ReportTools;
 internal sealed class AssistantReportToolDispatcher
 {
     private readonly RevenueReportToolAdapter _revenue;
+    private readonly SalesReportToolAdapter _sales;
     private readonly AssistantReportFilterResolver _resolver;
 
     public AssistantReportToolDispatcher(ISender sender, IDbContext dbContext)
     {
         _revenue = new RevenueReportToolAdapter(sender);
+        _sales = new SalesReportToolAdapter(sender);
         _resolver = new AssistantReportFilterResolver(dbContext);
     }
 
@@ -51,7 +53,9 @@ internal sealed class AssistantReportToolDispatcher
             return FromPayload(parseError!, AiToolCallStatus.Error, rid);
         }
 
-        if (name is not "getRevenueSummary" and not "getRevenueBills" and not "getRevenueBreakdown")
+        if (name is not "getRevenueSummary" and not "getRevenueBills" and not "getRevenueBreakdown"
+            and not "getItemSalesDetails" and not "getCategoryPerformance" and not "getItemPerformance"
+            and not "getTopSellers" and not "getTopOrderStaffByItem" and not "getIngredientConsumption")
         {
             return FromPayload(
                 AssistantReportToolPayload.ToolExecutionFailed(
@@ -136,6 +140,179 @@ internal sealed class AssistantReportToolDispatcher
                 breakdownPage, breakdownPageSize, toolResults, rid, cancellationToken);
         }
 
+        if (name == "getItemSalesDetails")
+        {
+            if (!args.TryPositiveLong("ticketId", out long? ticketId, out error)
+                || !args.TryString("ticketCode", out string? ticketCode, out error)
+                || !args.TryPage(2, 5, out int itemSalesPage, out int itemSalesPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            AssistantFilterResolution<long> ticket = ticketCode is null
+                ? new AssistantFilterResolution<long>(ticketId, false, null)
+                : await _resolver.ResolveTicketAsync(ticketId, ticketCode, cancellationToken);
+            if (ticket.Error is not null)
+            {
+                return FromPayload(ErrorResult(ticket.Error), AiToolCallStatus.Error, rid);
+            }
+
+            if (ticket.IsNoMatch)
+            {
+                return EmptyResult(args.Root, "TicketInvoice.ClosedAt", toolResults, rid);
+            }
+
+            JsonObject filters = AppliedFilters(args.Root, scope);
+            filters["ticketId"] = ticket.Value;
+            return await _sales.GetItemSalesDetailsAsync(
+                scope.Filter, ticket.Value, filters, itemSalesPage, itemSalesPageSize,
+                toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getCategoryPerformance")
+        {
+            if (!args.TryPositiveInt("categoryId", out int? categoryId, out error)
+                || !args.TryString("categorySearch", out string? categorySearch, out error)
+                || !args.TryPage(25, 50, out int categoryPage, out int categoryPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            AssistantFilterResolution<int> category = categorySearch is null
+                ? new AssistantFilterResolution<int>(categoryId, false, null)
+                : await _resolver.ResolveCategoryAsync(categoryId, categorySearch, cancellationToken);
+            if (category.Error is not null)
+            {
+                return FromPayload(ErrorResult(category.Error), AiToolCallStatus.Error, rid);
+            }
+
+            if (category.IsNoMatch)
+            {
+                return EmptyResult(args.Root, "TicketInvoice.ClosedAt", toolResults, rid);
+            }
+
+            JsonObject filters = AppliedFilters(args.Root, scope);
+            filters["categoryId"] = category.Value;
+            return await _sales.GetCategoryPerformanceAsync(
+                scope.Filter, category.Value, filters, categoryPage, categoryPageSize,
+                toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getItemPerformance")
+        {
+            if (!args.TryPositiveInt("categoryId", out int? categoryId, out error)
+                || !args.TryString("categorySearch", out string? categorySearch, out error)
+                || !args.TryPositiveInt("itemId", out int? itemId, out error)
+                || !TryItemTexts(args, out string? itemCode, out string? itemSearch, out error)
+                || !args.TryPage(25, 50, out int itemPage, out int itemPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            AssistantFilterResolution<int> category = categorySearch is null
+                ? new AssistantFilterResolution<int>(categoryId, false, null)
+                : await _resolver.ResolveCategoryAsync(categoryId, categorySearch, cancellationToken);
+            AssistantFilterResolution<int> item = await ResolveItemTargetAsync(
+                itemId, itemCode, itemSearch, cancellationToken);
+            AssistantReportToolPayloadResult? targetError = ResolutionError(category, item);
+            if (targetError is not null)
+            {
+                return FromPayload(targetError, AiToolCallStatus.Error, rid);
+            }
+
+            if (category.IsNoMatch || item.IsNoMatch)
+            {
+                return EmptyResult(args.Root, "TicketInvoice.ClosedAt", toolResults, rid);
+            }
+
+            ReportFilter itemFilter = scope.Filter with { CategoryId = category.Value };
+            JsonObject filters = AppliedFilters(args.Root, scope);
+            filters["categoryId"] = category.Value;
+            filters["itemId"] = item.Value;
+            return await _sales.GetItemPerformanceAsync(
+                itemFilter, item.Value, filters, itemPage, itemPageSize,
+                toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getTopSellers")
+        {
+            if (!args.TryBoundedInt("topN", 10, 1, 50, out int topN, out error)
+                || !args.TryEnum("by", "REVENUE", ["REVENUE", "QUANTITY"], out string by, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            return await _sales.GetTopSellersAsync(
+                scope.Filter, topN, by, AppliedFilters(args.Root, scope),
+                toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getTopOrderStaffByItem")
+        {
+            if (!args.TryPositiveInt("itemId", out int? itemId, out error)
+                || !TryItemTexts(args, out string? itemCode, out string? itemSearch, out error)
+                || !args.TryPage(5, 10, out int staffPage, out int staffPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            AssistantFilterResolution<int> item = await ResolveItemTargetAsync(
+                itemId, itemCode, itemSearch, cancellationToken);
+            if (item.Error is not null)
+            {
+                return FromPayload(ErrorResult(item.Error), AiToolCallStatus.Error, rid);
+            }
+
+            if (item.IsNoMatch)
+            {
+                return EmptyResult(args.Root, "Ticket.ClosedAt", toolResults, rid);
+            }
+
+            JsonObject filters = AppliedFilters(args.Root, scope);
+            filters["itemId"] = item.Value;
+            return await _sales.GetTopOrderStaffAsync(
+                scope.Filter, item.Value, itemCode ?? itemSearch, filters, staffPage, staffPageSize,
+                toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getIngredientConsumption")
+        {
+            if (!args.TryPositiveInt("itemId", out int? itemId, out error)
+                || !TryItemTexts(args, out string? itemCode, out string? itemSearch, out error)
+                || !args.TryPage(25, 50, out int consumptionPage, out int consumptionPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            AssistantFilterResolution<int> item = await ResolveItemTargetAsync(
+                itemId, itemCode, itemSearch, cancellationToken);
+            if (item.Error is not null)
+            {
+                return FromPayload(ErrorResult(item.Error), AiToolCallStatus.Error, rid);
+            }
+
+            if (item.IsNoMatch)
+            {
+                return EmptyResult(args.Root, "StockMovement.CreatedAt", toolResults, rid);
+            }
+
+            ReportFilter restaurantWide = scope.Filter with
+            {
+                CounterId = null,
+                AreaId = null,
+                ShiftId = null,
+                CategoryId = null,
+            };
+            JsonObject filters = AppliedFilters(args.Root, scope);
+            filters["itemId"] = item.Value;
+            filters.Remove("counterId");
+            filters.Remove("areaId");
+            filters.Remove("shiftId");
+            return await _sales.GetIngredientConsumptionAsync(
+                restaurantWide, item.Value, filters, consumptionPage, consumptionPageSize,
+                toolResults, rid, cancellationToken);
+        }
+
         if (!args.TryPage(10, 25, out int pageNumber, out int pageSize, out error))
         {
             return FromPayload(error!, AiToolCallStatus.Error, rid);
@@ -200,6 +377,50 @@ internal sealed class AssistantReportToolDispatcher
         applied["areaId"] = scope.Filter.AreaId;
         applied["shiftId"] = scope.Filter.ShiftId;
         return applied;
+    }
+
+    private static bool TryItemTexts(
+        AssistantReportToolArguments args,
+        out string? itemCode,
+        out string? itemSearch,
+        out AssistantReportToolPayloadResult? error)
+    {
+        itemCode = null;
+        itemSearch = null;
+        if (!args.TryString("itemCode", out itemCode, out error))
+        {
+            return false;
+        }
+
+        return args.TryString("itemSearch", out itemSearch, out error);
+    }
+
+    private async Task<AssistantFilterResolution<int>> ResolveItemTargetAsync(
+        int? exactId,
+        string? itemCode,
+        string? itemSearch,
+        CancellationToken cancellationToken)
+    {
+        string? primaryText = itemCode ?? itemSearch;
+        AssistantFilterResolution<int> primary = primaryText is null
+            ? new AssistantFilterResolution<int>(exactId, false, null)
+            : await _resolver.ResolveItemAsync(exactId, primaryText, cancellationToken);
+
+        if (primary.Error is not null || primary.IsNoMatch || itemCode is null || itemSearch is null)
+        {
+            return primary;
+        }
+
+        return await _resolver.ResolveItemAsync(primary.Value, itemSearch, cancellationToken);
+    }
+
+    private static AssistantReportToolPayloadResult? ResolutionError(
+        params AssistantFilterResolution<int>[] resolutions)
+    {
+        AssistantReportToolPayloadError? error = resolutions
+            .Select(resolution => resolution.Error)
+            .FirstOrDefault(candidate => candidate is not null);
+        return error is null ? null : ErrorResult(error);
     }
 
     private static AssistantToolExecution EmptyResult(
