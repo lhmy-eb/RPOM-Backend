@@ -26,6 +26,8 @@ internal sealed class TicketInvoiceLineConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.LineSubtotal).HasPrecision(18, 2);
         builder.Property(x => x.TotalDiscount).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.ServiceChargeAmount).HasPrecision(18, 2).HasDefaultValue(0m);
+        builder.Property(x => x.VatItemAmount).HasPrecision(18, 2).HasDefaultValue(0m);
+        builder.Property(x => x.VatScAmount).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.VatAmount).HasPrecision(18, 2).HasDefaultValue(0m);
         builder.Property(x => x.TotalAmount).HasPrecision(18, 2);
         builder.Property(x => x.DisplayOrder).HasDefaultValue(0);

@@ -53,6 +53,15 @@ public class TicketItemSum : Entity
     /// <summary>Σ OrderItem.ServiceChargeAmount for this bucket.</summary>
     public decimal TotalServiceCharge { get; set; }
 
+    /// <summary>Σ OrderItem.VatItemAmount for this bucket.</summary>
+    public decimal TotalVatItem { get; set; }
+
+    /// <summary>
+    ///     Sum of allocated OrderItem VAT on service charge for this bucket. Across all buckets it
+    ///     equals rounded VAT on the ticket's aggregate service-charge amount.
+    /// </summary>
+    public decimal TotalVatSc { get; set; }
+
     public decimal TotalVat { get; set; }
 
     /// <summary>Final amount for this aggregated bucket.</summary>

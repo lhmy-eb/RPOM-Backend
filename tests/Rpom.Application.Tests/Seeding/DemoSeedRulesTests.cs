@@ -2,9 +2,11 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Access;
 using Rpom.Application.Configuration;
+using Rpom.Application.Billing.DocumentProjection;
 using Rpom.Domain.Inventory;
 using Rpom.Domain.Menu;
 using Rpom.Domain.Operations;
+using Rpom.Domain.Sales;
 
 namespace Rpom.Application.Tests.Seeding;
 
@@ -534,6 +536,25 @@ public sealed class DemoSeedRulesTests(DemoSeedFixture fixture) : IClassFixture<
         rows.Should().OnlyContain(r => !string.IsNullOrWhiteSpace(r.UomCode));
         rows.Should().OnlyContain(r => r.UnitPrice >= 0m);
         rows.Should().OnlyContain(r => r.VatPercent >= 0m && r.VatPercent <= 100m);
+    }
+
+    [Fact]
+    public async Task R11_InvoiceSnapshotsCanBeProjectedWithoutLosingDocumentTotals()
+    {
+        List<TicketInvoice> invoices = await _host.Db.TicketInvoices
+            .AsNoTracking()
+            .Include(x => x.Lines)
+            .ToListAsync();
+
+        invoices.Should().NotBeEmpty();
+        foreach (TicketInvoice invoice in invoices)
+        {
+            var result = BillingDocumentProjector.Project(
+                BillingDocumentSourceFactory.FromInvoice(invoice, invoice.Lines.ToList()));
+
+            result.IsSuccess.Should().BeTrue($"demo invoice {invoice.TicketCode} must be document-safe");
+            result.Value.Lines.Sum(x => x.TotalAmount).Should().Be(invoice.TotalAmount);
+        }
     }
 
     [Fact] // a drawer session must belong to a real cashier and a real shift

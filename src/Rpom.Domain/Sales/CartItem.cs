@@ -58,7 +58,10 @@ public class CartItem : Entity
     /// <summary>LineSubtotal × VatPercent / 100.</summary>
     public decimal VatItemAmount { get; set; }
 
-    /// <summary>ServiceChargeAmount × ServiceChargeVatPercent / 100.</summary>
+    /// <summary>
+    ///     Allocated share of VAT on the draft order's aggregate service charge. May include a
+    ///     whole-VND adjustment so all draft lines sum to the one document VAT amount.
+    /// </summary>
     public decimal VatScAmount { get; set; }
 
     /// <summary>VatItemAmount + VatScAmount.</summary>

@@ -28,6 +28,8 @@ public class TicketInvoiceLine : Entity
     public decimal LineSubtotal { get; set; }
     public decimal TotalDiscount { get; set; }
     public decimal ServiceChargeAmount { get; set; }
+    public decimal VatItemAmount { get; set; }
+    public decimal VatScAmount { get; set; }
     public decimal VatAmount { get; set; }
     public decimal TotalAmount { get; set; }
     public int DisplayOrder { get; set; }

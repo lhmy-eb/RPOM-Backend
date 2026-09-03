@@ -163,9 +163,11 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             OpenedAt = BaseTime,
             Subtotal = 150000m,
             DiscountAmount = 5000m,
+            ServiceChargePercent = 4.8m,
             ServiceChargeAmount = 7200m,
-            VatAmount = 14220m,
-            TotalAmount = 166420m,
+            ServiceChargeVatPercent = 8m,
+            VatAmount = 15076m,
+            TotalAmount = 167276m,
             RoundingAdjustment = 0m,
             PaidAmount = 0m,
             ChangeAmount = 0m,
@@ -191,12 +193,16 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             LineDiscountPercent = 0m,
             TicketDiscountPercent = 3.333333m,
             VatPercent = 10m,
+            ServiceChargePercent = 4.8m,
+            ServiceChargeVatPercent = 8m,
             TotalQuantity = 3,
             TotalLineSubtotal = 150000m,
             TotalDiscount = 5000m,
             TotalServiceCharge = 7200m,
-            TotalVat = 14220m,
-            TotalAmount = 166420m,
+            TotalVatItem = 14500m,
+            TotalVatSc = 576m,
+            TotalVat = 15076m,
+            TotalAmount = 167276m,
             DisplayOrder = 1,
             CreatedAt = BaseTime,
             UpdatedAt = BaseTime
@@ -300,31 +306,87 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         result.Value.Ticket.Subtotal.Should().Be(150000m);
         result.Value.Ticket.DiscountAmount.Should().Be(5000m);
         result.Value.Ticket.ServiceChargeAmount.Should().Be(7200m);
-        result.Value.Ticket.VatAmount.Should().Be(14220m);
-        result.Value.Ticket.TotalAmount.Should().Be(166420m);
+        result.Value.Ticket.VatAmount.Should().Be(15076m);
+        result.Value.Ticket.TotalAmount.Should().Be(167276m);
         result.Value.Ticket.RoundingAdjustment.Should().Be(0m);
         result.Value.Ticket.PaidAmount.Should().Be(0m);
         result.Value.Ticket.ChangeAmount.Should().Be(0m);
 
         // Items — from TicketItemSum
         result.Value.Items.Should().NotBeNull();
-        result.Value.Items.Should().ContainSingle();
+        result.Value.Items.Should().HaveCount(2);
         var line = result.Value.Items![0];
         line.ItemName.Should().Be("Bia Saigon");
         line.Quantity.Should().Be(3);
         line.UomCode.Should().Be("cai");
         line.UnitPrice.Should().Be(50000m);
-        line.TotalAmount.Should().Be(166420m);
+        line.TotalAmount.Should().Be(159500m);
         line.DiscountAmount.Should().Be(5000m);
         line.LineDiscountPercent.Should().Be(0m);
         line.TicketDiscountPercent.Should().Be(3.333333m);
         line.VatPercent.Should().Be(10m);
-        line.VatAmount.Should().Be(14220m);
+        line.VatAmount.Should().Be(14500m);
         line.DisplayOrder.Should().Be(1);
+
+        var serviceCharge = result.Value.Items[1];
+        serviceCharge.ItemName.Should().Be("Phí phục vụ");
+        serviceCharge.Quantity.Should().Be(1m);
+        serviceCharge.UomCode.Should().Be("LAN");
+        serviceCharge.UnitPrice.Should().Be(7200m);
+        serviceCharge.DiscountAmount.Should().Be(0m);
+        serviceCharge.VatPercent.Should().Be(8m);
+        serviceCharge.VatAmount.Should().Be(576m);
+        serviceCharge.TotalAmount.Should().Be(7776m);
+        result.Value.Items.Sum(x => x.TotalAmount).Should().Be(result.Value.Ticket.TotalAmount);
 
         // BEP-specific fields should be empty
         result.Value.Order.Should().BeNull();
         result.Value.Payments.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TamTinh_prints_allocated_aggregate_service_charge_vat()
+    {
+        Ticket ticket = await _ctx.Tickets.SingleAsync(x => x.Id == _ticketId);
+        ticket.ServiceChargeAmount = 8_010m;
+        ticket.VatAmount = 15_141m;
+        ticket.TotalAmount = 168_151m;
+
+        TicketItemSum sum = await _ctx.TicketItemSums.SingleAsync(x => x.TicketId == _ticketId);
+        sum.TotalServiceCharge = 8_010m;
+        sum.TotalVatSc = 641m;
+        sum.TotalVat = 15_141m;
+        sum.TotalAmount = 168_151m;
+        await _ctx.SaveChangesAsync();
+
+        var handler = new GetPrintData.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.TamTinh, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        var serviceCharge = result.Value.Items!.Single(x => x.ItemName == "Phí phục vụ");
+        serviceCharge.UnitPrice.Should().Be(8_010m);
+        serviceCharge.VatAmount.Should().Be(641m);
+        serviceCharge.TotalAmount.Should().Be(8_651m);
+        result.Value.Items!.Sum(x => x.TotalAmount).Should().Be(168_151m);
+        result.Value.Ticket!.TotalAmount.Should().Be(168_151m);
+    }
+
+    [Fact]
+    public async Task TamTinh_rejects_inconsistent_vat_components()
+    {
+        TicketItemSum sum = await _ctx.TicketItemSums.SingleAsync(x => x.TicketId == _ticketId);
+        sum.TotalVatItem = 1m;
+        await _ctx.SaveChangesAsync();
+
+        var handler = new GetPrintData.Handler(_ctx);
+        var result = await handler.Handle(
+            new GetPrintData.Query(PrintType.TamTinh, PrintEntityType.Ticket, _ticketId),
+            CancellationToken.None);
+
+        result.IsFailure.Should().BeTrue();
+        result.Error.Code.Should().Be("BillingDocument.DataIntegrity");
     }
 
     // ─────────── BEP test ───────────
@@ -432,12 +494,13 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             DiscountPercent = 5m,
             ServiceChargeAmount = 6500m,
             ServiceChargePercent = 5m,
-            VatAmount = 9880m,
-            TotalAmount = 139880m,
+            ServiceChargeVatPercent = 10m,
+            VatAmount = 10530m,
+            TotalAmount = 140530m,
             RoundingAdjustment = 0m,
-            PaidAmount = 150000m,
+            PaidAmount = 140530m,
             RefundAmount = 0m,
-            ChangeAmount = 10120m,
+            ChangeAmount = 9470m,
             OpenedAt = BaseTime,
             ClosedAt = BaseTime,
             CreatedAt = BaseTime
@@ -454,23 +517,25 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             Quantity = 2m,
             VatPercent = 8m,
             ServiceChargePercent = 5m,
-            ServiceChargeVatPercent = 0m,
+            ServiceChargeVatPercent = 10m,
             LineDiscountPercent = 5m,
             TicketDiscountPercent = 0m,
             LineSubtotal = 130000m,
             TotalDiscount = 6500m,
             ServiceChargeAmount = 6500m,
-            VatAmount = 9880m,
-            TotalAmount = 139880m,
+            VatItemAmount = 9880m,
+            VatScAmount = 650m,
+            VatAmount = 10530m,
+            TotalAmount = 140530m,
             DisplayOrder = 1,
             CreatedAt = BaseTime
         });
         _ctx.Add(invoice);
         await _ctx.SaveChangesAsync();
 
-        // Khách đưa 150,000 cho hoá đơn 139,880 → thối 10,120.
+        // Khách đưa 150,000 cho hoá đơn 140,530 → thối 9,470.
         int cashId = await SeedPaymentMethodAsync("CASH", "Tiền mặt");
-        await SeedTenderAsync(cashId, tendered: 150000m, change: 10120m);
+        await SeedTenderAsync(cashId, tendered: 150000m, change: 9470m);
 
         var handler = new GetPrintData.Handler(_ctx);
 
@@ -484,25 +549,34 @@ public sealed class GetPrintDataTests : IAsyncLifetime
         payload.Ticket!.Code.Should().Be("T-0001");
         payload.Ticket.TableCode.Should().Be("T01");
         payload.Ticket.AreaName.Should().NotBeNullOrEmpty();
-        payload.Ticket.TotalAmount.Should().Be(139880m);
+        payload.Ticket.TotalAmount.Should().Be(140530m);
         payload.Ticket.TenderedAmount.Should().Be(150000m);
-        payload.Ticket.ChangeAmount.Should().Be(10120m);
+        payload.Ticket.ChangeAmount.Should().Be(9470m);
         payload.Ticket.RefundedAmount.Should().Be(0m);
 
         // One netted line per method, adding up to the bill total.
         payload.Payments.Should().ContainSingle();
         payload.Payments!.Single().MethodName.Should().Be("Tiền mặt");
-        payload.Payments!.Single().Amount.Should().Be(139880m);
+        payload.Payments!.Single().Amount.Should().Be(140530m);
 
-        payload.Items.Should().ContainSingle();
-        payload.Items!.Single().ItemName.Should().Be("SNAPSHOT NAME");
-        payload.Items!.Single().UnitPrice.Should().Be(65000m);
-        GetPrintData.ItemLine finalLine = payload.Items!.Single();
+        payload.Items.Should().HaveCount(2);
+        GetPrintData.ItemLine finalLine = payload.Items![0];
+        finalLine.ItemName.Should().Be("SNAPSHOT NAME");
+        finalLine.UnitPrice.Should().Be(65000m);
         finalLine.DiscountAmount.Should().Be(6500m);
         finalLine.LineDiscountPercent.Should().Be(5m);
         finalLine.TicketDiscountPercent.Should().Be(0m);
         finalLine.VatPercent.Should().Be(8m);
         finalLine.VatAmount.Should().Be(9880m);
+        finalLine.TotalAmount.Should().Be(133380m);
+
+        GetPrintData.ItemLine serviceCharge = payload.Items[1];
+        serviceCharge.ItemName.Should().Be("Phí phục vụ");
+        serviceCharge.UnitPrice.Should().Be(6500m);
+        serviceCharge.VatPercent.Should().Be(10m);
+        serviceCharge.VatAmount.Should().Be(650m);
+        serviceCharge.TotalAmount.Should().Be(7150m);
+        payload.Items.Sum(x => x.TotalAmount).Should().Be(payload.Ticket.TotalAmount);
     }
 
     [Fact]
@@ -624,7 +698,7 @@ public sealed class GetPrintDataTests : IAsyncLifetime
     private async Task SeedInvoiceAsync(
         decimal totalAmount, decimal paidAmount, decimal aggregateChangeAmount)
     {
-        _ctx.Add(new TicketInvoice
+        var invoice = new TicketInvoice
         {
             TicketId = _ticketId,
             TicketCode = "T-0001",
@@ -642,7 +716,22 @@ public sealed class GetPrintDataTests : IAsyncLifetime
             OpenedAt = BaseTime,
             ClosedAt = BaseTime,
             CreatedAt = BaseTime
+        };
+        invoice.Lines.Add(new TicketInvoiceLine
+        {
+            ItemId = _itemId,
+            ItemCode = "BIA01",
+            ItemName = "Bia Saigon",
+            UomCode = "cai",
+            UomName = "Cai",
+            UnitPrice = totalAmount,
+            Quantity = 1m,
+            LineSubtotal = totalAmount,
+            TotalAmount = totalAmount,
+            DisplayOrder = 1,
+            CreatedAt = BaseTime
         });
+        _ctx.Add(invoice);
         await _ctx.SaveChangesAsync();
     }
 

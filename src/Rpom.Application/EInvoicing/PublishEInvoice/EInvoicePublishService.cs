@@ -37,17 +37,20 @@ public sealed class EInvoicePublishService(
         string series = await config.GetStringAsync(ConfigCodes.EInvoiceSeries, "", ct);
         string payMethod = await config.GetStringAsync(ConfigCodes.EInvoicePaymentMethodName, "TM/CK", ct);
 
+        // Validate and project the immutable snapshot before mutating the request row or calling VAN.
+        // A broken document remains Pending/Failed so operators can diagnose it safely and retry only
+        // after its source data is corrected.
+        DateOnly issueDate = EInvoicePayloadBuilder.ResolveIssueDate(snap.ClosedAt, clock.UtcNow);
+        Result<EInvoicePublishRequest> request =
+            EInvoicePayloadBuilder.Build(einv, snap, lines, series, payMethod, issueDate);
+        if (request.IsFailure) return Result.Failure(request.Error);
+
         einv.Status = EInvoiceStatus.Publishing;
         einv.InvoiceSeries = series;
         einv.UpdatedAt = clock.UtcNow; // refresh so the stuck-check above doesn't treat a fresh start as stuck
         await db.SaveChangesAsync(ct);
 
-        // Ngày lập tính tại thời điểm phát hành, không phải lúc đóng bill: một bill kẹt qua đêm phải
-        // mang ngày hôm nay thì mới cấp được số sau các hóa đơn đã ra hôm nay.
-        DateOnly issueDate = EInvoicePayloadBuilder.ResolveIssueDate(snap.ClosedAt, clock.UtcNow);
-        EInvoicePublishRequest req =
-            EInvoicePayloadBuilder.Build(einv, snap, lines, series, payMethod, issueDate);
-        EInvoicePublishResult res = await gateway.PublishAsync(req, ct);
+        EInvoicePublishResult res = await gateway.PublishAsync(request.Value, ct);
 
         einv.Status = res.MappedStatus;
         // Persist any VAN identifiers MInvoice returned even on failure — never wipe a previously-stored value.

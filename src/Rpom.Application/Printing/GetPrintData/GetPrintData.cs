@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Rpom.Application.Abstraction.Data;
 using Rpom.Application.Abstraction.Messaging;
+using Rpom.Application.Billing.DocumentProjection;
 using Rpom.Domain.Common;
 using Rpom.Domain.Operations;
 using Rpom.Domain.Sales;
@@ -302,26 +303,18 @@ public static class GetPrintData
                 RefundedAmount: 0m
             );
 
-            var items = await db.TicketItemSums
+            List<TicketItemSum> itemSums = await db.TicketItemSums
                 .AsNoTracking()
                 .Where(s => s.TicketId == ticket.Id)
                 .OrderBy(s => s.DisplayOrder)
-                .Select(s => new ItemLine(
-                    ItemName: s.ItemName,
-                    Quantity: s.TotalQuantity,
-                    UomCode: s.UomCode,
-                    UnitPrice: s.UnitPrice,
-                    TotalAmount: s.TotalAmount,
-                    DiscountAmount: s.TotalDiscount,
-                    LineDiscountPercent: s.LineDiscountPercent,
-                    TicketDiscountPercent: s.TicketDiscountPercent,
-                    VatPercent: s.VatPercent,
-                    VatAmount: s.TotalVat,
-                    DisplayOrder: s.DisplayOrder,
-                    SetMenuName: (string?)null,
-                    Notes: (string?)null
-                ))
                 .ToListAsync(ct);
+
+            Result<BillingDocument> projection = BillingDocumentProjector.Project(
+                BillingDocumentSourceFactory.FromTicket(ticket, itemSums));
+            if (projection.IsFailure)
+                return Result.Failure<Response>(projection.Error);
+
+            List<ItemLine> items = projection.Value.Lines.Select(ToPrintItem).ToList();
 
             return Result.Success(new Response(
                 Shop: shop,
@@ -398,26 +391,18 @@ public static class GetPrintData
                 RefundedAmount: refundedAmount
             );
 
-            var items = await db.TicketInvoiceLines
+            List<TicketInvoiceLine> invoiceLines = await db.TicketInvoiceLines
                 .AsNoTracking()
                 .Where(l => l.TicketInvoiceId == invoice.Id)
                 .OrderBy(l => l.DisplayOrder)
-                .Select(l => new ItemLine(
-                    ItemName: l.ItemName,
-                    Quantity: l.Quantity,
-                    UomCode: l.UomCode,
-                    UnitPrice: l.UnitPrice,
-                    TotalAmount: l.TotalAmount,
-                    DiscountAmount: l.TotalDiscount,
-                    LineDiscountPercent: l.LineDiscountPercent,
-                    TicketDiscountPercent: l.TicketDiscountPercent,
-                    VatPercent: l.VatPercent,
-                    VatAmount: l.VatAmount,
-                    DisplayOrder: l.DisplayOrder,
-                    SetMenuName: (string?)null,
-                    Notes: (string?)null
-                ))
                 .ToListAsync(ct);
+
+            Result<BillingDocument> projection = BillingDocumentProjector.Project(
+                BillingDocumentSourceFactory.FromInvoice(invoice, invoiceLines));
+            if (projection.IsFailure)
+                return Result.Failure<Response>(projection.Error);
+
+            List<ItemLine> items = projection.Value.Lines.Select(ToPrintItem).ToList();
 
             // One line per method carrying what that method NETTED, so the block adds up to
             // TỔNG CỘNG. Listing the rows raw instead printed the change row as if it were a
@@ -437,5 +422,20 @@ public static class GetPrintData
                 Payments: payments
             ));
         }
+
+        private static ItemLine ToPrintItem(BillingDocumentLine line) => new(
+            ItemName: line.ItemName,
+            Quantity: line.Quantity,
+            UomCode: line.UomCode,
+            UnitPrice: line.UnitPrice,
+            TotalAmount: line.TotalAmount,
+            DiscountAmount: line.DiscountAmount,
+            LineDiscountPercent: line.LineDiscountPercent,
+            TicketDiscountPercent: line.TicketDiscountPercent,
+            VatPercent: line.VatPercent,
+            VatAmount: line.VatAmount,
+            DisplayOrder: line.DisplayOrder,
+            SetMenuName: null,
+            Notes: null);
     }
 }

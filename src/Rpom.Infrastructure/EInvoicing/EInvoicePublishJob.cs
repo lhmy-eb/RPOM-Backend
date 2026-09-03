@@ -16,7 +16,7 @@ internal sealed class EInvoicePublishJob(ISender sender, ILogger<EInvoicePublish
         if (result.IsSuccess && result.Value.Processed > 0)
             logger.LogInformation("EInvoice worker processed {Count} invoice(s)", result.Value.Processed);
         if (result.IsSuccess && result.Value.Failed > 0)
-            logger.LogWarning("EInvoice worker: {Count} invoice(s) threw and were skipped this tick", result.Value.Failed);
+            logger.LogWarning("EInvoice worker: {Count} invoice(s) failed and were skipped this tick", result.Value.Failed);
         else if (result.IsFailure)
             logger.LogWarning("EInvoice worker failed: {Error}", result.Error.Code);
     }

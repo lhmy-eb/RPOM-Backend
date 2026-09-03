@@ -103,6 +103,43 @@ public sealed class ProcessPendingEInvoicesTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Data_integrity_failure_is_counted_and_not_retried_by_later_ticks()
+    {
+        long ticketId = await SeedTicketWithInvoiceAsync(
+            "T-BAD-DATA", EInvoiceStatus.Pending, scheduledPublishAt: Now.AddMinutes(-1));
+
+        var clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(Now);
+        var config = Substitute.For<IConfigValueService>();
+        config.GetAsync(ConfigCodes.EInvoiceAutoPublishEnabled, Arg.Any<CancellationToken>()).Returns("true");
+        config.GetAsync(ConfigCodes.EInvoiceMaxRetry, Arg.Any<CancellationToken>()).Returns("5");
+        var publisher = Substitute.For<IEInvoicePublishService>();
+        publisher.PublishAsync(ticketId, Arg.Any<CancellationToken>())
+            .Returns(Result.Failure(BillingDocumentErrors.DataIntegrity));
+
+        var handler = new ProcessPendingEInvoices.Handler(_ctx, publisher, clock, config);
+        var result = await handler.Handle(new ProcessPendingEInvoices.Command(), CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Processed.Should().Be(0);
+        result.Value.Failed.Should().Be(1);
+
+        _ctx.ChangeTracker.Clear();
+        EInvoice einvoice = await _ctx.EInvoices.SingleAsync(x => x.TicketId == ticketId);
+        einvoice.Status.Should().Be(EInvoiceStatus.Failed);
+        einvoice.RetryCount.Should().Be(5);
+        einvoice.LastError.Should().Contain("BillingDocument.DataIntegrity");
+
+        config.GetAsync(ConfigCodes.EInvoiceMaxRetry, Arg.Any<CancellationToken>()).Returns("10");
+        var laterTick = await handler.Handle(
+            new ProcessPendingEInvoices.Command(), CancellationToken.None);
+
+        laterTick.Value.Processed.Should().Be(0);
+        laterTick.Value.Failed.Should().Be(0);
+        await publisher.Received(1).PublishAsync(ticketId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Skips_everything_when_einvoice_disabled()
     {
         await SeedTicketWithInvoiceAsync("T-D", EInvoiceStatus.Pending,
