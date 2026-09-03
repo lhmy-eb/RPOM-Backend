@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using MediatR;
@@ -139,6 +140,101 @@ public sealed class RevenueReportToolAdapterTests
 
         execution.Status.Should().Be(AiToolCallStatus.Error);
         execution.OutputJson.Should().Contain("validation.incomplete_comparison_range");
+        await sender.DidNotReceiveWithAnyArgs().Send(default!, default);
+    }
+
+    [Fact]
+    public async Task Breakdown_ExplicitDayPreservesEverySourceFieldAndPagesWithoutChangingGrain()
+    {
+        ISender sender = Substitute.For<ISender>();
+        IReadOnlyList<RevenueReport.BreakdownRow> rows = Enumerable.Range(1, 40)
+            .Select(day => new RevenueReport.BreakdownRow(
+                $"2026-08-{day:00}", day, day + 1, day + 2, day + 3, day + 4,
+                day + 5, day + 6, day + 7, day + 8, day + 9, day + 10, day + 11))
+            .ToArray();
+        sender.Send(Arg.Any<RevenueReport.Query>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(Revenue(1, 2, 3) with { Breakdown = rows }));
+        var cache = new Dictionary<string, JsonElement>();
+
+        AssistantToolExecution execution = await new RevenueReportToolAdapter(sender).GetBreakdownAsync(
+            new ReportFilter(new DateTime(2026, 8, 1), new DateTime(2026, 9, 9), null, null, null, null),
+            new { }, "BREAKDOWN", "DAY", 1, 25, cache, 0, CancellationToken.None);
+
+        JsonElement data = JsonDocument.Parse(execution.OutputJson).RootElement.GetProperty("data");
+        data.GetProperty("requestedGroupBy").GetString().Should().Be("DAY");
+        data.GetProperty("effectiveGroupBy").GetString().Should().Be("DAY");
+        data.GetProperty("rows").GetArrayLength().Should().Be(25);
+        data.GetProperty("isTruncated").GetBoolean().Should().BeTrue();
+        data.GetProperty("nextPageNumber").GetInt32().Should().Be(2);
+        data.GetProperty("rows")[0].EnumerateObject().Select(property => property.Name).Should().BeEquivalentTo(
+            "label", "totalRevenue", "totalSubtotal", "totalDiscount", "totalServiceCharge", "totalVat",
+            "averageBill", "billCount", "totalGuests", "cashAmount", "qrAmount", "totalPaidAmount",
+            "averageServiceDurationMinutes");
+        await sender.Received(1).Send(
+            Arg.Is<RevenueReport.Query>(query => query.GroupBy == "day"), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Breakdown_CurrentVsPreviousPreservesTheThreeTrendFields()
+    {
+        ISender sender = Substitute.For<ISender>();
+        sender.Send(Arg.Any<RevenueReport.Query>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(Revenue(1, 2, 3) with
+            {
+                RevenueTrend = [new RevenueReport.TrendPoint("03/09", 123m, 45m)],
+            }));
+
+        AssistantToolExecution execution = await new RevenueReportToolAdapter(sender).GetBreakdownAsync(
+            new ReportFilter(new DateTime(2026, 9, 3), new DateTime(2026, 9, 3), null, null, null, null),
+            new { }, "CURRENT_VS_PREVIOUS", "DAY", 1, 25,
+            new Dictionary<string, JsonElement>(), 0, CancellationToken.None);
+
+        JsonElement row = JsonDocument.Parse(execution.OutputJson).RootElement
+            .GetProperty("data").GetProperty("rows")[0];
+        row.GetProperty("label").GetString().Should().Be("03/09");
+        row.GetProperty("currentRevenue").GetDecimal().Should().Be(123m);
+        row.GetProperty("previousRevenue").GetDecimal().Should().Be(45m);
+    }
+
+    [Fact]
+    public async Task Breakdown_AutoRollsAFullYearIntoTheFirstCompleteBoundedSeries()
+    {
+        ISender sender = Substitute.For<ISender>();
+        IReadOnlyList<RevenueReport.BreakdownRow> rows = Enumerable.Range(0, 365)
+            .Select(offset => new RevenueReport.BreakdownRow(
+                new DateTime(2025, 1, 1).AddDays(offset).ToString("yyyy-MM-dd"),
+                100, 90, 2, 3, 5, 10, 10, 20, 50, 40, 90, 12))
+            .ToArray();
+        sender.Send(Arg.Any<RevenueReport.Query>(), Arg.Any<CancellationToken>())
+            .Returns(Result.Success(Revenue(36_500, 1_095, 0) with { Breakdown = rows }));
+        var cache = new Dictionary<string, JsonElement>();
+
+        AssistantToolExecution execution = await new RevenueReportToolAdapter(sender).GetBreakdownAsync(
+            new ReportFilter(new DateTime(2025, 1, 1), new DateTime(2025, 12, 31), null, null, null, null),
+            new { }, "BREAKDOWN", "AUTO", 1, 25, cache, 0, CancellationToken.None);
+
+        JsonElement data = JsonDocument.Parse(execution.OutputJson).RootElement.GetProperty("data");
+        data.GetProperty("requestedGroupBy").GetString().Should().Be("AUTO");
+        data.GetProperty("effectiveGroupBy").GetString().Should().BeOneOf("WEEK", "MONTH", "YEAR");
+        data.GetProperty("isTruncated").GetBoolean().Should().BeFalse();
+        Encoding.UTF8.GetByteCount(execution.OutputJson).Should().BeLessThanOrEqualTo(16 * 1024);
+        cache["r1"].GetProperty("rows").GetArrayLength().Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task Dispatcher_RejectsAnInvalidSeriesAndGrainCombination()
+    {
+        ISender sender = Substitute.For<ISender>();
+        var dispatcher = new AssistantReportToolDispatcher(sender, Substitute.For<IDbContext>());
+
+        AssistantToolExecution execution = await dispatcher.DispatchAsync(
+            "getRevenueBreakdown",
+            """{"fromDate":"2026-09-01","toDate":"2026-09-03","seriesType":"CURRENT_VS_PREVIOUS","groupBy":"HOUR"}""",
+            new HashSet<string> { Permissions.ReportRevenue }, new Dictionary<string, JsonElement>(), 0,
+            CancellationToken.None);
+
+        execution.Status.Should().Be(AiToolCallStatus.Error);
+        execution.OutputJson.Should().Contain("validation.invalid_grouping");
         await sender.DidNotReceiveWithAnyArgs().Send(default!, default);
     }
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MediatR;
@@ -78,6 +79,66 @@ internal sealed class RevenueReportToolAdapter(ISender sender)
         return Complete(payload, toolResults, rid);
     }
 
+    public async Task<AssistantToolExecution> GetBreakdownAsync<TFilters>(
+        ReportFilter filter,
+        TFilters filtersApplied,
+        string seriesType,
+        string groupBy,
+        int pageNumber,
+        int pageSize,
+        Dictionary<string, JsonElement> toolResults,
+        int rid,
+        CancellationToken cancellationToken)
+    {
+        string handlerGroupBy = seriesType == "BREAKDOWN" && groupBy is "HOUR" or "COUNTER" or "AREA" or "SHIFT"
+            ? groupBy.ToLowerInvariant()
+            : "day";
+        Result<RevenueReport.Response> result = await sender.Send(
+            new RevenueReport.Query(filter, handlerGroupBy), cancellationToken);
+        if (result.IsFailure)
+        {
+            return Failure(AssistantReportToolPayload.QueryFailure(result.Error), rid);
+        }
+
+        RevenueReport.Response response = result.Value;
+        if (groupBy == "AUTO")
+        {
+            AssistantReportToolPayloadResult? lastFailure = null;
+            foreach (string effectiveGroupBy in new[] { "DAY", "WEEK", "MONTH", "YEAR" })
+            {
+                IReadOnlyList<object> completeRows = SeriesRows(response, filter, seriesType, effectiveGroupBy);
+                if (completeRows.Count > AssistantToolPayload.MaximumRowLimit)
+                {
+                    continue;
+                }
+
+                AssistantReportToolPayloadResult candidate = AssistantReportToolPayload.Create(
+                    $"r{rid + 1}", filtersApplied, "TicketInvoice.ClosedAt", null,
+                    ScalarSummary(response), new { }, completeRows,
+                    1, Math.Max(1, completeRows.Count), completeRows.Count, "AUTO", effectiveGroupBy);
+                if (candidate.Error is null)
+                {
+                    return Complete(candidate, toolResults, rid);
+                }
+
+                lastFailure = candidate;
+            }
+
+            return Failure(lastFailure ?? AssistantReportToolPayload.PayloadTooLarge(), rid);
+        }
+
+        IReadOnlyList<object> allRows = SeriesRows(response, filter, seriesType, groupBy);
+        long offset = (long)(pageNumber - 1) * pageSize;
+        IReadOnlyList<object> page = offset >= allRows.Count
+            ? []
+            : allRows.Skip((int)offset).Take(pageSize).ToArray();
+        AssistantReportToolPayloadResult payload = AssistantReportToolPayload.Create(
+            $"r{rid + 1}", filtersApplied, "TicketInvoice.ClosedAt", null,
+            ScalarSummary(response), new { }, page,
+            pageNumber, pageSize, allRows.Count, groupBy, groupBy);
+        return Complete(payload, toolResults, rid);
+    }
+
     private static JsonObject ScalarSummary(RevenueReport.Response response)
     {
         JsonObject summary = JsonSerializer.SerializeToNode(response, JsonOptions)!.AsObject();
@@ -110,6 +171,89 @@ internal sealed class RevenueReportToolAdapter(ISender sender)
             ? null
             : (current - comparison) / comparison * 100m,
     };
+
+    private static IReadOnlyList<object> SeriesRows(
+        RevenueReport.Response response,
+        ReportFilter filter,
+        string seriesType,
+        string groupBy)
+    {
+        if (seriesType == "BREAKDOWN")
+        {
+            IReadOnlyList<RevenueReport.BreakdownRow> rows = groupBy == "DAY"
+                ? response.Breakdown
+                : AggregateBreakdown(response.Breakdown, groupBy);
+            return rows.Cast<object>().ToArray();
+        }
+
+        IReadOnlyList<RevenueReport.TrendPoint> trend = groupBy == "DAY"
+            ? response.RevenueTrend
+            : AggregateTrend(response.RevenueTrend, filter, groupBy);
+        return trend.Cast<object>().ToArray();
+    }
+
+    private static IReadOnlyList<RevenueReport.BreakdownRow> AggregateBreakdown(
+        IReadOnlyList<RevenueReport.BreakdownRow> rows,
+        string groupBy) =>
+        rows
+            .Select(row => new
+            {
+                Row = row,
+                Date = DateOnly.ParseExact(row.Label, "yyyy-MM-dd", CultureInfo.InvariantCulture),
+            })
+            .GroupBy(entry => GroupLabel(entry.Date, groupBy))
+            .OrderBy(group => group.Min(entry => entry.Date))
+            .Select(group =>
+            {
+                int billCount = group.Sum(entry => entry.Row.BillCount);
+                decimal totalRevenue = group.Sum(entry => entry.Row.TotalRevenue);
+                return new RevenueReport.BreakdownRow(
+                    group.Key,
+                    totalRevenue,
+                    group.Sum(entry => entry.Row.TotalSubtotal),
+                    group.Sum(entry => entry.Row.TotalDiscount),
+                    group.Sum(entry => entry.Row.TotalServiceCharge),
+                    group.Sum(entry => entry.Row.TotalVat),
+                    billCount == 0 ? 0m : totalRevenue / billCount,
+                    billCount,
+                    group.Sum(entry => entry.Row.TotalGuests),
+                    group.Sum(entry => entry.Row.CashAmount),
+                    group.Sum(entry => entry.Row.QrAmount),
+                    group.Sum(entry => entry.Row.TotalPaidAmount),
+                    billCount == 0
+                        ? 0m
+                        : group.Sum(entry => entry.Row.AverageServiceDurationMinutes * entry.Row.BillCount) / billCount);
+            })
+            .ToArray();
+
+    private static IReadOnlyList<RevenueReport.TrendPoint> AggregateTrend(
+        IReadOnlyList<RevenueReport.TrendPoint> rows,
+        ReportFilter filter,
+        string groupBy)
+    {
+        DateOnly from = filter.ResolveFromDate(DateTime.UtcNow);
+        return rows
+            .Select((row, index) => new { Row = row, Date = from.AddDays(index) })
+            .GroupBy(entry => GroupLabel(entry.Date, groupBy))
+            .OrderBy(group => group.Min(entry => entry.Date))
+            .Select(group => new RevenueReport.TrendPoint(
+                group.Key,
+                group.Sum(entry => entry.Row.CurrentRevenue),
+                group.Sum(entry => entry.Row.PreviousRevenue)))
+            .ToArray();
+    }
+
+    private static string GroupLabel(DateOnly date, string groupBy)
+    {
+        DateTime value = date.ToDateTime(TimeOnly.MinValue);
+        return groupBy switch
+        {
+            "WEEK" => $"{ISOWeek.GetYear(value)}-W{ISOWeek.GetWeekOfYear(value):00}",
+            "MONTH" => date.ToString("yyyy-MM", CultureInfo.InvariantCulture),
+            "YEAR" => date.ToString("yyyy", CultureInfo.InvariantCulture),
+            _ => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        };
+    }
 
     private static AssistantToolExecution Complete(
         AssistantReportToolPayloadResult payload,

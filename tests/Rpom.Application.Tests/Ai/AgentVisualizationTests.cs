@@ -51,6 +51,22 @@ public class AgentVisualizationTests
         AgentService.BuildVisualizations(Args("r2.rows"), flatRows)[0].Data.Should().ContainSingle();
     }
 
+    [Fact]
+    public void ResolveDataRef_AcceptsCompleteAutoReportRowsAndRejectsATruncatedExplicitPage()
+    {
+        var complete = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"requestedGroupBy":"AUTO","effectiveGroupBy":"WEEK","rows":[{"label":"2026-W36","totalRevenue":100}],"totalCount":1,"isTruncated":false}""").RootElement,
+        };
+        var truncated = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"requestedGroupBy":"DAY","effectiveGroupBy":"DAY","rows":[{"label":"2026-09-01","totalRevenue":100}],"totalCount":2,"isTruncated":true}""").RootElement,
+        };
+
+        AgentService.BuildVisualizations(Args("r1.rows"), complete)[0].Data.Should().ContainSingle();
+        AgentService.BuildVisualizations(Args("r1.rows"), truncated)[0].Data.Should().BeNull();
+    }
+
     private static JsonElement Args(string dataRef) => JsonDocument.Parse(
         $$"""{"visualizations":[{"kind":"chart","title":"test","dataRef":"{{dataRef}}"}]}""").RootElement;
 

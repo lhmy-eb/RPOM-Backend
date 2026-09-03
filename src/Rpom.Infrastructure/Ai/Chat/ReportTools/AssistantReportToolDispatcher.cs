@@ -51,7 +51,7 @@ internal sealed class AssistantReportToolDispatcher
             return FromPayload(parseError!, AiToolCallStatus.Error, rid);
         }
 
-        if (name is not "getRevenueSummary" and not "getRevenueBills")
+        if (name is not "getRevenueSummary" and not "getRevenueBills" and not "getRevenueBreakdown")
         {
             return FromPayload(
                 AssistantReportToolPayload.ToolExecutionFailed(
@@ -93,6 +93,47 @@ internal sealed class AssistantReportToolDispatcher
             return await _revenue.GetSummaryAsync(
                 scope.Filter, comparison, AppliedFilters(args.Root, scope),
                 toolResults, rid, cancellationToken);
+        }
+
+        if (name == "getRevenueBreakdown")
+        {
+            if (!args.TryEnum(
+                    "seriesType", "BREAKDOWN", ["BREAKDOWN", "CURRENT_VS_PREVIOUS"],
+                    out string seriesType, out error)
+                || !args.TryEnum(
+                    "groupBy", "AUTO", ["AUTO", "DAY", "HOUR", "COUNTER", "AREA", "SHIFT", "WEEK", "MONTH", "YEAR"],
+                    out string groupBy, out error)
+                || !args.TryPage(25, 50, out int breakdownPage, out int breakdownPageSize, out error))
+            {
+                return FromPayload(error!, AiToolCallStatus.Error, rid);
+            }
+
+            bool validCombination = seriesType == "BREAKDOWN"
+                ? groupBy is "AUTO" or "DAY" or "HOUR" or "COUNTER" or "AREA" or "SHIFT"
+                : groupBy is "AUTO" or "DAY" or "WEEK" or "MONTH" or "YEAR";
+            if (!validCombination)
+            {
+                return FromPayload(
+                    AssistantReportToolPayload.InvalidArguments(
+                        "validation.invalid_grouping",
+                        $"{groupBy} is not valid for {seriesType}",
+                        "groupBy"),
+                    AiToolCallStatus.Error,
+                    rid);
+            }
+
+            if (groupBy == "AUTO" && breakdownPage != 1)
+            {
+                return FromPayload(
+                    AssistantReportToolPayload.InvalidArguments(
+                        "validation.invalid_page_number", "AUTO grouping always uses pageNumber 1", "pageNumber"),
+                    AiToolCallStatus.Error,
+                    rid);
+            }
+
+            return await _revenue.GetBreakdownAsync(
+                scope.Filter, AppliedFilters(args.Root, scope), seriesType, groupBy,
+                breakdownPage, breakdownPageSize, toolResults, rid, cancellationToken);
         }
 
         if (!args.TryPage(10, 25, out int pageNumber, out int pageSize, out error))
