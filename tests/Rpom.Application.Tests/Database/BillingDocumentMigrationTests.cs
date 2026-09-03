@@ -28,10 +28,10 @@ public sealed class BillingDocumentMigrationTests
         script.Should().Contain("SUM(item.vat_item_amount)");
         script.Should().Contain("SUM(item.vat_sc_amount)");
         script.Should().Contain("item.status <> 'CANCELLED'");
-        script.Should().Contain("WITH ticket_deltas AS");
+        script.Should().Contain("WITH ticket_targets AS");
         script.Should().Contain("ROW_NUMBER() OVER");
         script.Should().Contain("UPDATE public.order_items AS carrier");
-        script.Should().Contain("carrier.vat_sc_amount + allocation.amount");
+        script.Should().Contain("vat_sc_amount = allocation.amount");
         script.Should().Contain("UPDATE public.tickets AS ticket");
         script.Should().Contain("ticket.status = 'OPEN'");
         script.Should().Contain("refund_amount = GREATEST(0, ticket.paid_amount - totals.total_amount)");

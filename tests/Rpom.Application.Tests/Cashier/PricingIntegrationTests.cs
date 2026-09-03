@@ -714,6 +714,56 @@ public sealed class PricingIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AddRefundLine_TwoServiceChargeRefundsKeepDraftPreviewStable()
+    {
+        Area area = await _ctx.Areas.SingleAsync();
+        area.ServiceChargePercent = 5m;
+        area.ServiceChargeVatPercent = 8m;
+        List<PriceEntry> prices = await _ctx.PriceEntries
+            .Where(x => x.ItemId == _phoId || x.ItemId == _biaId)
+            .ToListAsync();
+        prices.ForEach(x => x.Price = 100m);
+        await _ctx.SaveChangesAsync();
+
+        await AcquireLock();
+        long ticket = await OpenTicket();
+        await AddItem(ticket, _phoId, 1m);
+        await AddItem(ticket, _biaId, 1m);
+        (await Send(ticket)).IsSuccess.Should().BeTrue();
+
+        List<OrderItem> originals = await _ctx.OrderItems
+            .Where(x => x.TicketId == ticket)
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+        List<long> originalIds = originals.Select(x => x.Id).ToList();
+        await new StartCookOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Stock())
+            .Handle(new StartCookOrderItem.Command(ticket, originalIds), CancellationToken.None);
+        await new MarkReadyOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version())
+            .Handle(new MarkReadyOrderItem.Command(ticket, originalIds), CancellationToken.None);
+        await new MarkDoneOrderItem.Handler(_ctx, Staff(), Clock(), Guard(), Version(), Config())
+            .Handle(new MarkDoneOrderItem.Command(ticket, originalIds), CancellationToken.None);
+
+        Result<AddRefundLine.Response> first =
+            await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
+                .Handle(new AddRefundLine.Command(
+                    ticket, originals[0].Id, 1m, _reasonActiveId, null), CancellationToken.None);
+        Result<AddRefundLine.Response> second =
+            await new AddRefundLine.Handler(_ctx, Staff(), Clock(), Guard(), Cart(), Version())
+                .Handle(new AddRefundLine.Command(
+                    ticket, originals[1].Id, 1m, _reasonActiveId, null), CancellationToken.None);
+
+        first.IsSuccess.Should().BeTrue();
+        second.IsSuccess.Should().BeTrue();
+        List<CartItem> refunds = await _ctx.CartItems.AsNoTracking()
+            .Where(x => x.OrderId == first.Value.OrderId)
+            .OrderBy(x => x.Id)
+            .ToListAsync();
+        refunds.Should().HaveCount(2).And.OnlyContain(x => x.Quantity == -1m);
+        refunds.Sum(x => x.ServiceChargeAmount).Should().Be(-10m);
+        refunds.Sum(x => x.VatScAmount).Should().Be(-0.8m);
+    }
+
+    [Fact]
     public async Task AddRefundLine_PendingOriginal_Fails()
     {
         await AcquireLock();

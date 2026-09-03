@@ -28,13 +28,11 @@ public static class ServiceChargeVatAllocator
 
         while (delta != 0m)
         {
-            decimal step = Math.Abs(delta) < 1m
-                ? delta
-                : delta > 0m ? 1m : -1m;
+            decimal direction = delta > 0m ? 1m : -1m;
             int[] candidates = Enumerable.Range(0, lines.Count)
                 .Where(i => lines[i].Pricing.ServiceChargeAmount > 0m)
-                .Where(i => step > 0m || adjusted[i].VatScAmount > 0m)
-                .OrderByDescending(i => step * (
+                .Where(i => direction > 0m || adjusted[i].VatScAmount > 0m)
+                .OrderByDescending(i => direction * (
                     lines[i].Pricing.ServiceChargeAmount * serviceChargeVatPercent / 100m
                     - adjusted[i].VatScAmount))
                 .ThenBy(i => lines[i].StableId)
@@ -47,6 +45,13 @@ public static class ServiceChargeVatAllocator
             }
 
             int index = candidates[0];
+            decimal magnitude = Math.Min(1m, Math.Abs(delta));
+            if (direction < 0m)
+            {
+                magnitude = Math.Min(magnitude, adjusted[index].VatScAmount);
+            }
+
+            decimal step = direction * magnitude;
             adjusted[index] = adjusted[index] with
             {
                 VatScAmount = adjusted[index].VatScAmount + step,

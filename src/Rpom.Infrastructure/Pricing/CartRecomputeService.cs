@@ -40,8 +40,16 @@ internal sealed class CartRecomputeService(
             provisional.Add(new ServiceChargeVatAllocationLine(c.Id, r));
         }
 
-        ServiceChargeVatAllocationResult allocation =
-            ServiceChargeVatAllocator.Allocate(provisional, serviceChargeVatPercent);
+        // A refund draft contains only signed negative lines; the positive source lines live on
+        // the ticket and are not part of this cart. Keep its provisional per-line VAT here. Once
+        // sent, TicketRecomputeService sees originals and refunds together and establishes the
+        // authoritative aggregate service-charge VAT on the complete ticket.
+        ServiceChargeVatAllocationResult allocation = provisional.Any(
+            x => x.Pricing.ServiceChargeAmount > 0m)
+            ? ServiceChargeVatAllocator.Allocate(provisional, serviceChargeVatPercent)
+            : new ServiceChargeVatAllocationResult(
+                provisional.Sum(x => x.Pricing.VatScAmount),
+                provisional.Select(x => x.Pricing).ToArray());
 
         for (int i = 0; i < cartItems.Count; i++)
         {

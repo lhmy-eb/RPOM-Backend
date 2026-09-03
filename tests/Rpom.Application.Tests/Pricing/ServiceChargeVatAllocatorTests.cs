@@ -102,6 +102,43 @@ public sealed class ServiceChargeVatAllocatorTests
         result.Lines[0].LineTotal.Should().Be(105.6m);
     }
 
+    [Fact]
+    public void FractionalDownwardDeltaIsSpreadWithoutMakingAnyVatNegative()
+    {
+        ServiceChargeVatAllocationLine[] lines =
+        [
+            AllocationLine(id: 10, serviceCharge: 3.1m, vatSc: 0.2m),
+            AllocationLine(id: 20, serviceCharge: 3.1m, vatSc: 0.2m)
+        ];
+
+        ServiceChargeVatAllocationResult result =
+            ServiceChargeVatAllocator.Allocate(lines, 8m);
+
+        result.TotalVatScAmount.Should().Be(0m);
+        result.Lines.Sum(x => x.VatScAmount).Should().Be(0m);
+        result.Lines.Should().OnlyContain(x => x.VatScAmount >= 0m);
+        result.Lines.Select(x => x.VatScAmount).Should().Equal(0m, 0m);
+    }
+
+    [Fact]
+    public void OnePositiveCarrierCanReceiveSeveralWholeVndAdjustments()
+    {
+        var lines = new List<ServiceChargeVatAllocationLine>
+        {
+            AllocationLine(id: 1, serviceCharge: 500m, vatSc: 40m)
+        };
+        lines.AddRange(Enumerable.Range(2, 10)
+            .Select(id => AllocationLine(id, serviceCharge: -5m, vatSc: 0m, lineTotal: -105m)));
+
+        ServiceChargeVatAllocationResult result =
+            ServiceChargeVatAllocator.Allocate(lines, 8m);
+
+        result.TotalVatScAmount.Should().Be(36m);
+        result.Lines.Sum(x => x.VatScAmount).Should().Be(36m);
+        result.Lines[0].VatScAmount.Should().Be(36m);
+        result.Lines.Skip(1).Should().OnlyContain(x => x.VatScAmount == 0m);
+    }
+
     private static ServiceChargeVatAllocationLine AllocationLine(
         long id,
         decimal serviceCharge,
