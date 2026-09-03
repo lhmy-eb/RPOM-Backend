@@ -305,8 +305,23 @@ internal sealed class AssistantToolDispatcher(ISender sender, IEmbeddingService 
             return NonDataSuccess(new { matches = matches.Select(match => new { source = match.SourceRef, content = match.ChunkText }) }, rid);
         }
 
-        visualizations.AddRange(AgentService.BuildVisualizations(args, toolResults));
-        return new AssistantToolExecution("""{"ok":true}""", AiToolCallStatus.Success, null, rid);
+        IReadOnlyList<AiVisualization> accepted = AgentService.BuildVisualizations(args, toolResults);
+        if (accepted.Count == 0)
+        {
+            AssistantToolPayloadResult error = AssistantToolPayload.InvalidArguments(
+                "visualization.not_renderable",
+                "No visualization was rendered. For system data, call the matching data tool in this turn, " +
+                "then retry presentReport with its current resultId and actual fields. " +
+                "Do not tell the user that a chart was created.");
+            return FromPayload(error, AiToolCallStatus.Error, error.Error!.Message, rid);
+        }
+
+        visualizations.AddRange(accepted);
+        return new AssistantToolExecution(
+            JsonSerializer.Serialize(new { ok = true, renderedCount = accepted.Count }, JsonOptions),
+            AiToolCallStatus.Success,
+            null,
+            rid);
     }
 
     internal static string? BoundErrorMessage(string? message) =>
