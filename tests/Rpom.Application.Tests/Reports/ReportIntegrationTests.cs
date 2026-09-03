@@ -24,6 +24,7 @@ using Rpom.Domain.Access;
 using Rpom.Domain.Audit;
 using Rpom.Domain.Inventory;
 using Rpom.Infrastructure.Database;
+using Rpom.Infrastructure.Ai.Chat.ReportTools;
 using Testcontainers.PostgreSql;
 
 namespace Rpom.Application.Tests.Reports;
@@ -639,6 +640,35 @@ public sealed class ReportIntegrationTests : IAsyncLifetime
 
         result.IsSuccess.Should().BeTrue();
         result.Value.ExpectedClosingCash.Should().Be(1200000m);
+    }
+
+    [Fact]
+    public async Task ReportFilterResolver_ResolvesCounterAndAreaNamesFromMasterData()
+    {
+        var env = await SeedEnvAsync("Quầy trung tâm");
+        var resolver = new AssistantReportFilterResolver(_ctx);
+
+        AssistantFilterResolution<int> counter =
+            await resolver.ResolveCounterAsync(null, env.Counter.Name, CancellationToken.None);
+        AssistantFilterResolution<int> area =
+            await resolver.ResolveAreaAsync(null, env.Area.Name, CancellationToken.None);
+
+        counter.Value.Should().Be(env.Counter.Id);
+        area.Value.Should().Be(env.Area.Id);
+    }
+
+    [Fact]
+    public async Task ReportFilterResolver_ReturnsAmbiguityForMultipleMasterDataMatches()
+    {
+        await SeedCounterAsync("Quầy sân vườn");
+        await SeedCounterAsync("Quầy sân thượng");
+        var resolver = new AssistantReportFilterResolver(_ctx);
+
+        AssistantFilterResolution<int> result =
+            await resolver.ResolveCounterAsync(null, "Quầy sân", CancellationToken.None);
+
+        result.Value.Should().BeNull();
+        result.Error!.Error.Should().Be("ambiguous_filter");
     }
 
     // ==================== Helpers ====================

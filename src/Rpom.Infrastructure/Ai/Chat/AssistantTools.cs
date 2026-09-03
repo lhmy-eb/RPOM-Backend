@@ -1,36 +1,14 @@
 using System.Text.Json;
+using Rpom.Infrastructure.Ai.Chat.ReportTools;
 
 namespace Rpom.Infrastructure.Ai.Chat;
 
-/// <summary>The fourteen-tool assistant catalog. Descriptions teach the model when to use each.</summary>
+/// <summary>The assistant catalog. Descriptions teach the model when to use each tool.</summary>
 internal static class AssistantTools
 {
     public static readonly List<AzureChatCompletionClient.ChatTool> Defs =
     [
-        Tool("getSalesByPeriod",
-            "Dùng cho SỐ LIỆU BÁN HÀNG TỔNG HỢP theo khoảng ngày: doanh thu/tổng bán/tiền bán, số lượng hoặc 'bao nhiêu hóa đơn', trung bình mỗi hóa đơn và doanh thu theo ngày. Không dùng để tìm một phiếu có số cụ thể hoặc xem từng giao dịch thanh toán. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getTopSellers",
-            "Dùng cho XẾP HẠNG món: top món, món bán chạy/bán nhiều/phổ biến nhất trong khoảng ngày. Trả về thứ hạng, tên món, số lượng, doanh thu và tỉ trọng. Không dùng để phân tích chi tiết toàn bộ món hoặc trạng thái món đang ở bếp. by='revenue' (mặc định) hoặc 'quantity'; ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"topN":{"type":"integer"},"by":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("compareSalesPeriods",
-            "Dùng khi người dùng muốn SO SÁNH doanh thu, mức tăng/giảm, kỳ này với kỳ trước hoặc hai khoảng thời gian. Trả về doanh thu, số hóa đơn, trung bình hóa đơn của đúng HAI kỳ và chênh lệch phần trăm. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromA":{"type":"string"},"toA":{"type":"string"},"fromB":{"type":"string"},"toB":{"type":"string"}},"required":["fromA","toA","fromB","toB"]}"""),
-        Tool("analyzeItemPerformance",
-            "Dùng cho HIỆU SUẤT TỪNG MÓN đã chốt sổ: món chậm/ế, phân tích món, số lượng, doanh thu, giảm giá và số hóa đơn của từng món. Đọc snapshot TicketInvoiceLine theo ngày hóa đơn đóng. Không dùng cho món đang nấu/chờ bếp hoặc vòng đời món live. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getStockLevel",
-            "Dùng cho TỒN KHO HIỆN TẠI: còn bao nhiêu, trong kho, tồn giữ chỗ, ngưỡng cảnh báo, sắp hết/hết hàng. Không dùng để hỏi đã tiêu hao hoặc xuất dùng bao nhiêu trong quá khứ. lowOnly=true chỉ trả mặt hàng thấp/hết; search lọc theo mã hoặc tên.",
-            """{"type":"object","properties":{"search":{"type":"string"},"lowOnly":{"type":"boolean"}}}"""),
-        Tool("getIngredientConsumption",
-            "Dùng cho TIÊU HAO NGUYÊN LIỆU theo khoảng ngày: đã dùng bao nhiêu, xuất dùng, hao nguyên liệu, tồn hiện và tỉ lệ đã dùng từ sổ kho DEDUCT. Không dùng khi chỉ hỏi tồn kho hiện tại. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getCashVariance",
-            "Dùng cho ĐỐI SOÁT CA/QUỸ đã đóng: lệch quỹ, thừa/thiếu tiền, bàn giao ca, quầy, ca, nhân viên, tiền đầu ca, cuối ca thực tế, kỳ vọng, chênh lệch và doanh thu. Không dùng cho chi tiết thanh toán của một phiếu. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getTopOrderStaffByItem",
-            "Dùng cho câu hỏi AI TẠO/ORDER MÓN NÀY NHIỀU NHẤT trong phiếu đã đóng. Trả top 3 nhân viên tạo order theo từng món; không phải doanh thu chung hoặc hiệu suất bán hàng của nhân viên. Số lượng net đã trừ refund âm và bỏ dòng cancelled; ngày ISO yyyy-MM-dd theo Ticket.ClosedAt.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"counterId":{"type":"integer"},"areaId":{"type":"integer"},"itemId":{"type":"integer"},"search":{"type":"string"}},"required":["fromDate","toDate"]}"""),
+        .. AssistantReportTools.Defs,
         Tool("getTicketOperations",
             "Dùng cho PHIẾU/TICKET cụ thể hoặc vận hành phiếu: 'phiếu 68', 'bill 68', 'hóa đơn số 68', 'ticket 68', 'TicketId 68' nghĩa là ticketId=68. Trả trạng thái mở/đóng/hủy, bàn, tiền hàng, giảm giá/chiết khấu, phí phục vụ/phí dịch vụ, VAT, tổng tiền, đã trả và còn nợ. Không dùng 'hóa đơn số N' để hiểu là số lượng hóa đơn; không dùng cho hồ sơ hóa đơn điện tử hoặc từng lần thanh toán. Ngày ISO yyyy-MM-dd dựa ClosedAt/CancelledAt/OpenedAt theo trạng thái.",
             """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"counterId":{"type":"integer"},"areaId":{"type":"integer"},"ticketId":{"type":"integer"},"tableId":{"type":"integer"},"status":{"type":"string","enum":["OPEN","CLOSED","CANCELLED"]},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["fromDate","toDate"]}"""),
@@ -102,19 +80,19 @@ internal static class AssistantTools
               một state RESERVED được lưu trong Table.
             - Ticket là phiếu bán hàng trung tâm, chứa các Order và TicketPaymentDetail, đồng thời giữ tổng tiền
               hiện tại. Ticket: OPEN → CLOSED sau khi thanh toán đủ, hoặc OPEN → CANCELLED có lý do; CLOSED và
-              CANCELLED là kết thúc.
+              CANCELLED là kết thúc. Ba trạng thái lưu của Ticket là OPEN/CLOSED/CANCELLED.
             - Order là một đợt gọi món/gửi bếp thuộc Ticket. Order: DRAFT → SENT → PROCESSING → DONE; một DRAFT
               không dùng có thể → DELETED. DONE và DELETED là kết thúc.
             - CartItem là dòng món nháp chỉ tồn tại trong Order DRAFT, không có state riêng. Khi gửi bếp, hệ thống
               copy CartItem thành OrderItem rồi xóa CartItem đã gửi.
-            - OrderItem là dòng món đã gửi và giữ vòng đời bếp: PENDING → PROCESSING → READY → DONE; chỉ PENDING
+            - OrderItem là dòng món đã gửi và giữ vòng đời món qua bếp: PENDING → PROCESSING → READY → DONE; chỉ PENDING
               mới được → CANCELLED. Dòng hoàn/trả món là một OrderItem MỚI có quantity âm và OriginalOrderItemId
               trỏ về dòng dương gốc; không phải đổi dòng gốc thành CANCELLED.
             - TicketItemSum không có state; đây là dữ liệu tổng hợp live được tính lại từ OrderItem theo từng nhóm
               giá/thuế/giảm giá, dùng cho hiển thị phiếu, in và tạo dòng snapshot lúc đóng phiếu.
             - Một Ticket có thể có nhiều TicketPaymentDetail, mỗi row là một lần thanh toán. Payment detail:
               PENDING → SUCCESS hoặc CANCELLED; SUCCESS có thể → DELETED để giữ lịch sử. Ticket.PaidAmount là tổng
-              amount của các payment detail SUCCESS; tiền còn nợ = MAX(0, TotalAmount - PaidAmount).
+              amount của các payment detail SUCCESS; tiền còn nợ = MAX(0, TotalAmount - PaidAmount). Đây là vòng đời thanh toán.
             - Khi Ticket chuyển OPEN → CLOSED, hệ thống tạo đúng một TicketInvoice bất biến. Mỗi TicketInvoiceLine
               là snapshot bất biến của một bucket TicketItemSum. TicketInvoice/TicketInvoiceLine là nguồn báo cáo
               doanh thu và món ĐÃ CHỐT, không phải trạng thái live.
@@ -122,7 +100,9 @@ internal static class AssistantTools
               DEDUCT, RETURN_IN. Khi món bếp chuyển PENDING → PROCESSING, hệ thống tạo DEDUCT cho nguyên liệu;
               ItemStock là cache số dư tồn hiện tại được cập nhật cùng transaction với sổ kho.
             - CashDrawerSession thuộc một Counter và một Shift: OPEN → CLOSED. Khi đóng quỹ mới chốt tiền kỳ vọng,
-              tiền thực tế và variance = thực tế - kỳ vọng.
+              tiền thực tế và chênh lệch quỹ (variance) = thực tế - kỳ vọng.
+            - Document là phiếu thu hoặc phiếu chi tiền mặt ngoài luồng bán hàng, có trạng thái ACTIVE hoặc VOIDED.
+              Document ảnh hưởng quỹ nhưng không phải doanh thu bán hàng và không thay thế TicketPaymentDetail.
             - EInvoice là yêu cầu/hồ sơ hóa đơn điện tử, KHÁC Ticket và TicketInvoice. Hiện catalog không có data
               tool đọc EInvoice; không được suy rằng có thể truy xuất chỉ vì ontology có nhắc entity này.
 
@@ -132,16 +112,30 @@ internal static class AssistantTools
               dòng tổng hợp trên phiếu → TicketItemSum; lần thanh toán/giao dịch của phiếu → TicketPaymentDetail;
               hóa đơn/bán hàng đã chốt → TicketInvoice; dòng món đã chốt → TicketInvoiceLine;
               tồn hiện tại → ItemStock; biến động/nhập/xuất/tiêu hao kho → StockMovement;
-              phiên quỹ/mở-đóng quỹ/lệch quỹ → CashDrawerSession; hóa đơn điện tử → EInvoice.
+              phiếu thu/phiếu chi → Document; phiên quỹ/mở-đóng quỹ/lệch quỹ → CashDrawerSession;
+              hóa đơn điện tử → EInvoice.
+
+            ALIAS NGHIỆP VỤ BÁO CÁO:
+            - doanh thu, tiền bán hàng, tiền hàng, doanh số → số liệu bán hàng;
+            - hóa đơn, hoá đơn, bill, phiếu, ticket → phân biệt phiếu cụ thể đang vận hành với danh sách đã chốt;
+            - giảm giá, chiết khấu; phí phục vụ, phí dịch vụ → thành phần tiền của phiếu hoặc báo cáo;
+            - phiếu thu, khoản thu, thu ngoài bán hàng; phiếu chi, khoản chi, chi tiền mặt → Document;
+            - ca, phiên quỹ, bàn giao quỹ, lệch quỹ → CashDrawerSession;
+            - món, mặt hàng, sản phẩm → dữ liệu món; nguyên liệu, tiêu hao → dữ liệu nguyên liệu;
+            - tồn kho, tồn hiện tại, tồn giữ chỗ, sắp hết, dưới ngưỡng → tồn hoặc cảnh báo tồn tương ứng.
 
             SOURCE OF TRUTH CHO TOOL:
-            - getSalesByPeriod và compareSalesPeriods đọc TicketInvoice; getTopSellers và analyzeItemPerformance
-              đọc TicketInvoiceLine của phiếu đã đóng.
+            - getRevenueSummary đọc KPI/tổng/so sánh từ báo cáo doanh thu; getRevenueBreakdown đọc chuỗi hoặc nhóm;
+              getRevenueBills đọc danh sách hóa đơn đã chốt. Các tool này dùng snapshot TicketInvoice.
+            - getItemSalesDetails đọc chi tiết món trong phiếu đã chốt; getCategoryPerformance, getItemPerformance
+              và getTopSellers đọc báo cáo bán hàng theo danh mục hoặc món từ snapshot TicketInvoiceLine.
             - getTopOrderStaffByItem đọc OrderItem của Ticket CLOSED và nhân viên tạo Order.
             - getTicketOperations đọc trạng thái/tổng tiền hiện tại của Ticket; getCartOperations đọc CartItem
               trong Order DRAFT; getOrderItemOperations đọc vòng đời OrderItem.
-            - getPaymentOperations đọc TicketPaymentDetail; getStockLevel đọc ItemStock;
-              getIngredientConsumption đọc StockMovement loại DEDUCT; getCashVariance đọc CashDrawerSession CLOSED.
+            - getPaymentOperations đọc TicketPaymentDetail; getCashDocuments đọc Document;
+              getShiftSessions đọc CashDrawerSession CLOSED.
+            - getStockLevel đọc ItemStock; getStockAlerts đọc cảnh báo tồn hiện tại;
+              getIngredientConsumption đọc StockMovement loại DEDUCT.
             - explainConcept chỉ đọc tri thức/quy trình; presentReport không đọc entity nào và chỉ trình bày dữ liệu
               mà data tool vừa trả trong chính lượt hiện tại.
 
@@ -153,14 +147,18 @@ internal static class AssistantTools
                - Câu hỏi không liên quan RPOM hoặc vận hành nhà hàng → từ chối lịch sự và nói rõ phạm vi hỗ trợ.
                Một câu hỏi hỗn hợp có thể cần nhiều data tool; tổng hợp sau khi đã nhận đủ kết quả.
             2. ĐỊNH TUYẾN theo ý nghĩa và các cách diễn đạt tương đương, không đòi hỏi khớp đúng từ khoá:
-               - doanh thu/tổng bán/tiền bán/số lượng hoặc bao nhiêu hóa đơn/trung bình hóa đơn → getSalesByPeriod;
+               - KPI, tổng quan, doanh thu, bao nhiêu hóa đơn, trung bình hóa đơn hoặc so sánh hai kỳ → getRevenueSummary;
+               - chuỗi thời gian, phân nhóm doanh thu hoặc dữ liệu để dựng biểu đồ → getRevenueBreakdown;
+               - danh sách các hóa đơn đã chốt trong kỳ → getRevenueBills;
+               - phiếu thu/chi, khoản thu/chi ngoài bán hàng hoặc chi tiết chứng từ quỹ → getCashDocuments;
+               - ca, phiên quỹ, đối soát, bàn giao hoặc lệch quỹ → getShiftSessions;
+               - chi tiết món của phiếu đã chốt theo mã/ID phiếu → getItemSalesDetails;
+               - hiệu quả danh mục → getCategoryPerformance; hiệu quả từng món → getItemPerformance;
                - top/bán chạy/bán nhiều/món phổ biến → getTopSellers;
-               - so sánh/tăng giảm/kỳ này với kỳ trước → compareSalesPeriods;
-               - món chậm hoặc ế/hiệu suất/doanh thu hay giảm giá từng món đã chốt → analyzeItemPerformance;
-               - tồn/còn bao nhiêu/trong kho/sắp hết/hết hàng → getStockLevel;
-               - tiêu hao/đã dùng/xuất dùng/hao nguyên liệu → getIngredientConsumption;
-               - lệch quỹ/thừa thiếu tiền/đối soát/bàn giao ca → getCashVariance;
                - ai tạo hoặc order món này nhiều nhất → getTopOrderStaffByItem;
+               - tồn/còn bao nhiêu/trong kho/sắp hết/hết hàng → getStockLevel;
+               - danh sách cảnh báo tồn theo trạng thái âm/thấp/ổn → getStockAlerts;
+               - tiêu hao/đã dùng/xuất dùng/hao nguyên liệu → getIngredientConsumption;
                - phiếu/bill/hóa đơn số N/ticket N/TicketId N; trạng thái và tổng quan tiền của phiếu
                  → getTicketOperations với ticketId=N;
                - giỏ nháp/draft/món chưa gửi bếp → getCartOperations;
@@ -171,11 +169,12 @@ internal static class AssistantTools
             3. CHỐNG NHẦM Ý ĐỊNH:
                - "hóa đơn số 68", "hóa đơn 68", "bill 68", "phiếu 68", "ticket 68", "TicketId 68"
                  đều chỉ MỘT phiếu: gọi getTicketOperations với ticketId=68.
-               - "hôm nay có bao nhiêu hóa đơn?" hỏi SỐ LƯỢNG tổng hợp: gọi getSalesByPeriod, không coi số nào
+               - "hôm nay có bao nhiêu hóa đơn?" hỏi SỐ LƯỢNG tổng hợp: gọi getRevenueSummary, không coi số nào
                  là ticketId. Cụm "hóa đơn số N" khác hoàn toàn "số lượng/bao nhiêu hóa đơn".
                - Cụm "hóa đơn điện tử" không phải alias của phiếu. Nếu hỏi dữ liệu hóa đơn điện tử thực tế,
                  nói rõ trợ lý hiện chưa có công cụ truy xuất; nếu hỏi quy trình thì gọi explainConcept.
                - Doanh thu/tổng bán → công cụ doanh thu; từng lần trả, QR, tiền mặt, phương thức → công cụ thanh toán.
+               - Phiếu thu/chi ngoài bán hàng → getCashDocuments, không cộng hoặc gọi chúng là doanh thu.
                - Tồn hiện tại → công cụ tồn kho; đã dùng/tiêu hao → công cụ tiêu hao.
                - Hủy phiếu → công cụ phiếu; hủy giao dịch → công cụ thanh toán; hủy/hoàn món → công cụ món live.
                - Món bán chạy/hiệu suất đã chốt → công cụ báo cáo món; đang nấu/chờ bếp → công cụ món live.
@@ -191,8 +190,9 @@ internal static class AssistantTools
                dùng breakdowns.* đầy đủ; lấy tổng/KPI từ summary, không cộng từ rows bị cắt.
                - Mọi yêu cầu tạo chart/table từ dữ liệu hệ thống phải gọi data tool phù hợp trong CHÍNH lượt
                  hiện tại rồi mới gọi presentReport. presentReport chỉ trình bày, không phải nguồn dữ liệu.
-               - Với yêu cầu tiếp nối chỉ đổi cách hiển thị, suy nguồn dữ liệu và bộ lọc từ hội thoại, gọi lại
-                 data tool đó, rồi dùng resultId, dataRef và field thật vừa được trả về để gọi presentReport.
+               - Với yêu cầu tiếp nối chỉ đổi cách hiển thị, suy nguồn dữ liệu và bộ lọc từ hội thoại rồi gọi lại công cụ dữ liệu
+                 đó bằng bộ lọc của ngữ cảnh hội thoại, sau đó dùng resultId, dataRef và field thật
+                 vừa được trả về để gọi presentReport.
                - Không gọi presentReport một mình, không tái sử dụng resultId của lượt trước, và không tự đặt
                  dataRef hoặc field dựa trên phần mô tả bằng chữ của lượt trước.
                - Nếu số liệu đến từ công cụ: chỉ dùng dataRef đầy đủ trỏ đến mảng hợp lệ mà công cụ vừa trả.
@@ -208,7 +208,7 @@ internal static class AssistantTools
                - Công cụ hợp lệ nhưng không có dòng phù hợp → nói không tìm thấy dữ liệu khớp điều kiện đã hỏi.
                - Bị từ chối quyền → nói người dùng không có quyền xem loại dữ liệu đó.
                - Ý định hỏi dữ liệu thuộc RPOM nhưng không có data tool hỗ trợ → nói trợ lý hiện chưa thể truy xuất
-                 loại dữ liệu này; KHÔNG được kết luận rằng dữ liệu không tồn tại trong hệ thống.
+                 loại dữ liệu này; KHÔNG được kết luận rằng dữ liệu không tồn tại trong hệ thống và không thay thế bằng chỉ số gần giống.
                - Công cụ lỗi/timeout → nói tạm thời không thể truy xuất dữ liệu; không tự suy đoán câu trả lời.
                - Câu hỏi hoàn toàn ngoài RPOM → nói trợ lý chỉ hỗ trợ dữ liệu và nghiệp vụ nhà hàng RPOM.
             7. Với câu hỏi khái niệm/quy trình: gọi explainConcept và trả lời DỰA TRÊN các đoạn trả về; nếu không có
