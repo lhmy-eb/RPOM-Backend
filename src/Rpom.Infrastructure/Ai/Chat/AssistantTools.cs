@@ -107,6 +107,11 @@ internal static class AssistantTools
                (ví dụ r1.breakdowns.byStatus), KHÔNG chép mảng số vào tham số. Không dùng r1, r1.data,
                r1.breakdowns hay mảng lồng nhau. Nếu isTruncated=true, tuyệt đối không dùng rows làm dataRef:
                dùng breakdowns.* đầy đủ; lấy tổng/KPI từ summary, không cộng từ rows bị cắt.
+               - Nếu số liệu đến từ công cụ: chỉ dùng dataRef đầy đủ trỏ đến mảng hợp lệ mà công cụ vừa trả.
+               - Nếu đang phân tích JSON do người dùng cung cấp trực tiếp và không gọi công cụ dữ liệu: chart/table
+                 phải dùng inlineData chỉ sao chép từ JSON đó; không được tự tạo thêm dòng dữ liệu.
+               - Nếu không dựng được visualization đầy đủ và có căn cứ, chỉ trả phần nhận định bằng chữ,
+                 không gọi presentReport.
                - Chuỗi thời gian → chart 'line'. Xếp hạng → chart 'bar'. Tỉ trọng → chart 'pie'.
                - Bảng chi tiết nhiều cột → 'table' kèm 'columns'. Vài chỉ số tổng → 'kpi' kèm 'metrics' + 'inlineData'.
                Sau đó viết một đoạn nhận định NGẮN GỌN.

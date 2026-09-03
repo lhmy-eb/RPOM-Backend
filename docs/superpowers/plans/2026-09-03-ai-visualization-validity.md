@@ -21,6 +21,7 @@
 
 **Files:**
 - Modify: `tests/Rpom.Application.Tests/Ai/AgentVisualizationTests.cs`
+- Modify: `src/Rpom.Application/Abstraction/Ai/AiVisualization.cs:3-12`
 - Modify: `src/Rpom.Infrastructure/AI/Chat/AgentService.cs:184-316`
 - Modify: `src/Rpom.Infrastructure/AI/Chat/AssistantTools.cs:93-125`
 
@@ -105,7 +106,7 @@ public void BuildVisualizations_AcceptsCompleteChart_WithFlatInlineReportData()
 Run:
 
 ```bash
-dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --no-restore --filter "FullyQualifiedName~AgentVisualizationTests"
+dotnet test tests/Rpom.Application.Tests/Rpom.Application.Tests.csproj --filter "FullyQualifiedName~AgentVisualizationTests"
 ```
 
 Expected: FAIL because invalid visualization entries are still returned.
@@ -190,7 +191,7 @@ Expected: PASS with zero failures.
 - [ ] **Step 7: Commit the backend fix**
 
 ```bash
-git add src/Rpom.Infrastructure/AI/Chat/AgentService.cs src/Rpom.Infrastructure/AI/Chat/AssistantTools.cs tests/Rpom.Application.Tests/Ai/AgentVisualizationTests.cs
+git add src/Rpom.Application/Abstraction/Ai/AiVisualization.cs src/Rpom.Infrastructure/AI/Chat/AgentService.cs src/Rpom.Infrastructure/AI/Chat/AssistantTools.cs tests/Rpom.Application.Tests/Ai/AgentVisualizationTests.cs
 git commit -m "fix(ai): reject invalid visualizations"
 ```
 
