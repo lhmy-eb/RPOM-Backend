@@ -1,36 +1,14 @@
 using System.Text.Json;
+using Rpom.Infrastructure.Ai.Chat.ReportTools;
 
 namespace Rpom.Infrastructure.Ai.Chat;
 
-/// <summary>The fourteen-tool assistant catalog. Descriptions teach the model when to use each.</summary>
+/// <summary>The assistant catalog. Descriptions teach the model when to use each tool.</summary>
 internal static class AssistantTools
 {
     public static readonly List<AzureChatCompletionClient.ChatTool> Defs =
     [
-        Tool("getSalesByPeriod",
-            "Doanh thu theo khoảng ngày: tổng doanh thu, số hóa đơn, trung bình/hóa đơn, và mảng doanh thu theo NGÀY (dùng để vẽ biểu đồ). Dùng cho câu hỏi về 'doanh thu' / 'bao nhiêu hóa đơn'. Ngày dạng ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getTopSellers",
-            "Xếp hạng món bán chạy trong khoảng ngày theo doanh thu hoặc số lượng. Trả về rank, tên món, số lượng, doanh thu, % tổng. Dùng cho 'món bán chạy' / 'top món'. by = 'revenue' (mặc định) hoặc 'quantity'. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"topN":{"type":"integer"},"by":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("compareSalesPeriods",
-            "So sánh doanh thu giữa HAI khoảng ngày. Trả về tổng doanh thu, số hóa đơn, TB/hóa đơn của mỗi kỳ và chênh lệch %. Dùng cho 'tuần này so tuần trước' / 'so sánh 2 kỳ'. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromA":{"type":"string"},"toA":{"type":"string"},"fromB":{"type":"string"},"toB":{"type":"string"}},"required":["fromA","toA","fromB","toB"]}"""),
-        Tool("analyzeItemPerformance",
-            "Hiệu suất bán theo TỪNG món đã chốt sổ trong khoảng ngày, đọc snapshot TicketInvoiceLine: số lượng, doanh thu, giảm giá, số hóa đơn. Dùng cho 'món nào chậm' / 'phân tích món' / 'doanh thu từng món'. Ngày ISO yyyy-MM-dd là ngày hóa đơn đã đóng.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getStockLevel",
-            "Tồn kho hiện tại của các mặt hàng có quản lý kho: tồn hiện, tồn giữ chỗ, ngưỡng cảnh báo, lần biến động gần nhất. lowOnly=true chỉ trả mặt hàng thấp/hết. search lọc theo mã/tên. Dùng cho 'tồn còn' / 'sắp hết gì'.",
-            """{"type":"object","properties":{"search":{"type":"string"},"lowOnly":{"type":"boolean"}}}"""),
-        Tool("getIngredientConsumption",
-            "Lượng nguyên liệu ĐÃ TIÊU HAO thực tế trong khoảng ngày (từ sổ kho DEDUCT): đã dùng, tồn hiện, % đã dùng. Dùng cho 'đã dùng bao nhiêu X' / 'tiêu hao nguyên liệu'. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getCashVariance",
-            "Chênh lệch quỹ tiền mặt theo ca đã đóng trong khoảng ngày: quầy, ca, nhân viên, đầu ca, cuối ca thực tế, kỳ vọng, chênh lệch (variance), doanh thu. Dùng cho 'chênh lệch quỹ' / 'ca nào lệch tiền'. Ngày ISO yyyy-MM-dd.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"}},"required":["fromDate","toDate"]}"""),
-        Tool("getTopOrderStaffByItem",
-            "Top 3 nhân viên tạo order cho từng món trong phiếu ĐÃ ĐÓNG. Số lượng là net đã trừ refund âm và bỏ dòng cancelled; ngày ISO yyyy-MM-dd dựa trên Ticket.ClosedAt. Dùng cho 'ai order món này nhiều nhất'.",
-            """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"counterId":{"type":"integer"},"areaId":{"type":"integer"},"itemId":{"type":"integer"},"search":{"type":"string"}},"required":["fromDate","toDate"]}"""),
+        .. AssistantReportTools.Defs,
         Tool("getTicketOperations",
             "Dữ liệu vận hành phiếu gồm phiếu mở/đóng/hủy, tiền và thanh toán. Ngày ISO yyyy-MM-dd dựa ClosedAt cho CLOSED, CancelledAt cho CANCELLED, còn lại OpenedAt. Dùng cho tình trạng bàn/phiếu đang vận hành.",
             """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"counterId":{"type":"integer"},"areaId":{"type":"integer"},"ticketId":{"type":"integer"},"tableId":{"type":"integer"},"status":{"type":"string","enum":["OPEN","CLOSED","CANCELLED"]},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["fromDate","toDate"]}"""),
@@ -38,7 +16,7 @@ internal static class AssistantTools
             "Dòng giỏ hàng nháp hiện tại và giá trị của chúng. Ngày ISO yyyy-MM-dd dựa trên CartItem.UpdatedAt. Dùng cho draft cart/chưa gửi bếp.",
             """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"counterId":{"type":"integer"},"areaId":{"type":"integer"},"ticketId":{"type":"integer"},"itemId":{"type":"integer"},"staffAccountId":{"type":"integer"},"draftOrderNumber":{"type":"integer"},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["fromDate","toDate"]}"""),
         Tool("getOrderItemOperations",
-            "Vòng đời OrderItem vận hành, gồm phiếu đang mở, gửi bếp, trạng thái, hủy, rush và late. Khác analyzeItemPerformance: công cụ này đọc dữ liệu live OrderItem, không phải TicketInvoiceLine. Ngày ISO yyyy-MM-dd dựa trên OrderItem.SentAt.",
+            "Vòng đời OrderItem vận hành, gồm phiếu đang mở, gửi bếp, trạng thái, hủy, rush và late. Khác getItemPerformance: công cụ này đọc dữ liệu live OrderItem, không phải TicketInvoiceLine. Ngày ISO yyyy-MM-dd dựa trên OrderItem.SentAt.",
             """{"type":"object","properties":{"fromDate":{"type":"string"},"toDate":{"type":"string"},"counterId":{"type":"integer"},"areaId":{"type":"integer"},"ticketId":{"type":"integer"},"itemId":{"type":"integer"},"staffAccountId":{"type":"integer"},"kitchenStationId":{"type":"integer"},"ticketStatus":{"type":"string","enum":["OPEN","CLOSED","CANCELLED"]},"orderItemStatus":{"type":"string","enum":["PENDING","PROCESSING","READY","DONE","CANCELLED"]},"limit":{"type":"integer","minimum":1,"maximum":200}},"required":["fromDate","toDate"]}"""),
         Tool("getPaymentOperations",
             "Chi tiết vòng đời thanh toán, giao dịch và công nợ phiếu. Ngày ISO yyyy-MM-dd dựa trên TicketPaymentDetail.ProcessedAt, hoặc CreatedAt nếu giao dịch pending. Dùng cho thanh toán chờ/hoàn tất/hủy.",
@@ -92,10 +70,11 @@ internal static class AssistantTools
 
             QUY TẮC:
             1. Luôn lấy SỐ LIỆU từ công cụ (tool) — TUYỆT ĐỐI không tự bịa con số.
-            2. Chọn đúng công cụ: doanh thu tổng/theo ngày → getSalesByPeriod; món bán chạy → getTopSellers;
-               so sánh 2 kỳ → compareSalesPeriods; bán hàng đã chốt sổ theo món (TicketInvoiceLine) → analyzeItemPerformance;
-               top nhân viên tạo order theo món → getTopOrderStaffByItem; tồn kho → getStockLevel;
-               tiêu hao nguyên liệu → getIngredientConsumption; chênh lệch quỹ ca → getCashVariance;
+            2. Chọn đúng công cụ: KPI/tổng quan/so sánh doanh thu → getRevenueSummary; chuỗi biểu đồ doanh thu → getRevenueBreakdown;
+               danh sách hóa đơn → getRevenueBills; phiếu thu/chi → getCashDocuments; ca và chênh lệch quỹ → getShiftSessions;
+               chi tiết món trong phiếu đã chốt → getItemSalesDetails; hiệu quả danh mục/món → getCategoryPerformance/getItemPerformance;
+               món bán chạy → getTopSellers; top nhân viên tạo order theo món → getTopOrderStaffByItem;
+               tiêu hao nguyên liệu → getIngredientConsumption; cảnh báo tồn báo cáo → getStockAlerts; tồn vận hành hiện tại → getStockLevel;
                phiếu/bàn mở-đóng-hủy → getTicketOperations; giỏ nháp → getCartOperations;
                vòng đời món đang vận hành, bếp, hủy, rush/late (OrderItem live) → getOrderItemOperations;
                thanh toán/công nợ/giao dịch → getPaymentOperations; câu hỏi về quy trình/nghiệp vụ/quy định/hướng dẫn → explainConcept.
