@@ -72,6 +72,20 @@ public class AgentVisualizationTests
             .Single().Data.Should().ContainSingle();
         AgentService.BuildVisualizations(Args("r1.rows", "label", "totalRevenue"), truncated)
             .Should().BeEmpty();
+        AgentService.BuildVisualizations(Args("r1.data.rows", "label", "totalRevenue"), truncated)
+            .Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ResolveDataRef_AcceptsWireEnvelopeDataSegmentForCachedReportRows()
+    {
+        var cache = new Dictionary<string, JsonElement>
+        {
+            ["r1"] = JsonDocument.Parse("""{"rows":[{"label":"2026-07-01","totalRevenue":586440}],"totalCount":1,"isTruncated":false}""").RootElement,
+        };
+
+        AgentService.BuildVisualizations(Args("r1.data.rows", "label", "totalRevenue"), cache)
+            .Single().Data.Should().ContainSingle();
     }
 
     private static JsonElement Args(

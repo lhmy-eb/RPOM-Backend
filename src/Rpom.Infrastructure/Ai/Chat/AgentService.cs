@@ -255,27 +255,28 @@ internal sealed class AgentService(
 
         JsonElement root = node;
         JsonElement truncatedElement = default;
-        bool isOperationalEnvelope = root.ValueKind == JsonValueKind.Object
+        bool isBoundedEnvelope = root.ValueKind == JsonValueKind.Object
             && root.TryGetProperty("rows", out _)
             && root.TryGetProperty("isTruncated", out truncatedElement);
         bool targetsRows = parts.Skip(1).Any(part => string.Equals(part, "rows", StringComparison.Ordinal));
 
-        // An operational envelope must name a concrete array; never let the legacy fallback
+        // A bounded envelope must name a concrete array; never let the legacy fallback
         // silently descend into its only top-level array (usually bounded rows).
-        if (isOperationalEnvelope && parts.Length == 1)
+        if (isBoundedEnvelope && parts.Length == 1)
         {
             return null;
         }
 
-        foreach (string seg in parts.Skip(1))
+        for (int index = 1; index < parts.Length; index++)
         {
+            string seg = parts[index];
             if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty(seg, out var child))
             {
                 node = child;
             }
-            else if (!isOperationalEnvelope && seg == "data")
+            else if (index == 1 && seg == "data")
             {
-                continue; // envelope wrapper the model hallucinated; ignore
+                continue; // The cache already stores the inner payload; tolerate its wire-envelope segment.
             }
             else
             {
@@ -283,7 +284,7 @@ internal sealed class AgentService(
             }
         }
 
-        if (isOperationalEnvelope)
+        if (isBoundedEnvelope)
         {
             if (targetsRows && truncatedElement.ValueKind == JsonValueKind.True)
             {
