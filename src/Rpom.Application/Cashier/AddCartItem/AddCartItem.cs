@@ -45,7 +45,11 @@ public static class AddCartItem
         string? Notes,
         IReadOnlyList<DetailInput> Details) : ICommand<Response>;
 
-    public sealed record Response(long CartItemId, long OrderId, decimal LineTotal);
+    public sealed record Response(
+        long CartItemId,
+        long OrderId,
+        decimal LineTotal,
+        decimal ItemTotalAmount);
 
     internal sealed class Validator : AbstractValidator<Command>
     {
@@ -236,7 +240,12 @@ public static class AddCartItem
                     await db.SaveChangesAsync(ct);
 
                     return Result.Success(
-                        new Response(mergeTarget.Id, order.Id, mergeTarget.LineTotal));
+                        new Response(
+                            mergeTarget.Id,
+                            order.Id,
+                            mergeTarget.LineTotal,
+                            PricingCalculator.ComputeItemTotalAmount(
+                                mergeTarget.LineSubtotal, 0m, mergeTarget.VatItemAmount)));
                 }
             }
 
@@ -296,7 +305,12 @@ public static class AddCartItem
             });
             await db.SaveChangesAsync(ct);
 
-            return Result.Success(new Response(cartItem.Id, order.Id, cartItem.LineTotal));
+            return Result.Success(new Response(
+                cartItem.Id,
+                order.Id,
+                cartItem.LineTotal,
+                PricingCalculator.ComputeItemTotalAmount(
+                    cartItem.LineSubtotal, 0m, cartItem.VatItemAmount)));
         }
 
         /// <summary>
