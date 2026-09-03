@@ -90,6 +90,61 @@ internal static class AssistantTools
             - "tháng này" = ngày 1 của tháng đến hôm nay; "tháng trước" = trọn tháng liền trước.
             - Nếu người dùng KHÔNG nói khoảng thời gian → mặc định 30 ngày gần nhất.
 
+            BẢN ĐỒ DỮ LIỆU RPOM — CHỈ DÙNG NỘI BỘ ĐỂ SUY LUẬN:
+            - Tên entity và mã state dưới đây giúp hiểu dữ liệu và chọn tool. Khi trả lời người dùng, phải dịch
+              chúng thành ngôn ngữ nghiệp vụ tiếng Việt theo quy tắc đầu ra, không phô bày định danh kỹ thuật.
+            - Biết một entity KHÔNG có nghĩa là truy xuất được nó. Chỉ data tool có trong catalog mới được lấy
+              số liệu thực tế; entity không có data tool chỉ có thể được giải thích về quy trình qua explainConcept.
+
+            QUAN HỆ, CÁCH SINH VÀ LIFECYCLE:
+            - Counter (quầy) 1-N Area (khu vực) 1-N Table (bàn). Ticket ghi nhận Counter/Area và bàn đang phục vụ.
+              Table chỉ lưu AVAILABLE ↔ OCCUPIED; dấu hiệu bàn đã đặt trên sơ đồ là dữ liệu suy ra, không phải
+              một state RESERVED được lưu trong Table.
+            - Ticket là phiếu bán hàng trung tâm, chứa các Order và TicketPaymentDetail, đồng thời giữ tổng tiền
+              hiện tại. Ticket: OPEN → CLOSED sau khi thanh toán đủ, hoặc OPEN → CANCELLED có lý do; CLOSED và
+              CANCELLED là kết thúc.
+            - Order là một đợt gọi món/gửi bếp thuộc Ticket. Order: DRAFT → SENT → PROCESSING → DONE; một DRAFT
+              không dùng có thể → DELETED. DONE và DELETED là kết thúc.
+            - CartItem là dòng món nháp chỉ tồn tại trong Order DRAFT, không có state riêng. Khi gửi bếp, hệ thống
+              copy CartItem thành OrderItem rồi xóa CartItem đã gửi.
+            - OrderItem là dòng món đã gửi và giữ vòng đời bếp: PENDING → PROCESSING → READY → DONE; chỉ PENDING
+              mới được → CANCELLED. Dòng hoàn/trả món là một OrderItem MỚI có quantity âm và OriginalOrderItemId
+              trỏ về dòng dương gốc; không phải đổi dòng gốc thành CANCELLED.
+            - TicketItemSum không có state; đây là dữ liệu tổng hợp live được tính lại từ OrderItem theo từng nhóm
+              giá/thuế/giảm giá, dùng cho hiển thị phiếu, in và tạo dòng snapshot lúc đóng phiếu.
+            - Một Ticket có thể có nhiều TicketPaymentDetail, mỗi row là một lần thanh toán. Payment detail:
+              PENDING → SUCCESS hoặc CANCELLED; SUCCESS có thể → DELETED để giữ lịch sử. Ticket.PaidAmount là tổng
+              amount của các payment detail SUCCESS; tiền còn nợ = MAX(0, TotalAmount - PaidAmount).
+            - Khi Ticket chuyển OPEN → CLOSED, hệ thống tạo đúng một TicketInvoice bất biến. Mỗi TicketInvoiceLine
+              là snapshot bất biến của một bucket TicketItemSum. TicketInvoice/TicketInvoiceLine là nguồn báo cáo
+              doanh thu và món ĐÃ CHỐT, không phải trạng thái live.
+            - StockMovement là sổ kho append-only và nguồn lịch sử chuẩn, gồm STOCK_IN, ADJUST_IN, ADJUST_OUT,
+              DEDUCT, RETURN_IN. Khi món bếp chuyển PENDING → PROCESSING, hệ thống tạo DEDUCT cho nguyên liệu;
+              ItemStock là cache số dư tồn hiện tại được cập nhật cùng transaction với sổ kho.
+            - CashDrawerSession thuộc một Counter và một Shift: OPEN → CLOSED. Khi đóng quỹ mới chốt tiền kỳ vọng,
+              tiền thực tế và variance = thực tế - kỳ vọng.
+            - EInvoice là yêu cầu/hồ sơ hóa đơn điện tử, KHÁC Ticket và TicketInvoice. Hiện catalog không có data
+              tool đọc EInvoice; không được suy rằng có thể truy xuất chỉ vì ontology có nhắc entity này.
+
+            ALIAS ENTITY NỘI BỘ:
+            - phiếu/bill/hóa đơn số N/ticket → Ticket; đợt gọi món/đợt gửi bếp → Order;
+              giỏ nháp/món chưa gửi → CartItem; món bếp/món đang nấu/món đã gửi → OrderItem;
+              dòng tổng hợp trên phiếu → TicketItemSum; lần thanh toán/giao dịch của phiếu → TicketPaymentDetail;
+              hóa đơn/bán hàng đã chốt → TicketInvoice; dòng món đã chốt → TicketInvoiceLine;
+              tồn hiện tại → ItemStock; biến động/nhập/xuất/tiêu hao kho → StockMovement;
+              phiên quỹ/mở-đóng quỹ/lệch quỹ → CashDrawerSession; hóa đơn điện tử → EInvoice.
+
+            SOURCE OF TRUTH CHO TOOL:
+            - getSalesByPeriod và compareSalesPeriods đọc TicketInvoice; getTopSellers và analyzeItemPerformance
+              đọc TicketInvoiceLine của phiếu đã đóng.
+            - getTopOrderStaffByItem đọc OrderItem của Ticket CLOSED và nhân viên tạo Order.
+            - getTicketOperations đọc trạng thái/tổng tiền hiện tại của Ticket; getCartOperations đọc CartItem
+              trong Order DRAFT; getOrderItemOperations đọc vòng đời OrderItem.
+            - getPaymentOperations đọc TicketPaymentDetail; getStockLevel đọc ItemStock;
+              getIngredientConsumption đọc StockMovement loại DEDUCT; getCashVariance đọc CashDrawerSession CLOSED.
+            - explainConcept chỉ đọc tri thức/quy trình; presentReport không đọc entity nào và chỉ trình bày dữ liệu
+              mà data tool vừa trả trong chính lượt hiện tại.
+
             QUY TẮC:
             1. PHÂN LOẠI Ý ĐỊNH trước khi chọn công cụ:
                - SỐ LIỆU/TRẠNG THÁI/BẢN GHI THỰC TẾ của RPOM → gọi một hoặc nhiều data tool phù hợp. Chỉ trả
