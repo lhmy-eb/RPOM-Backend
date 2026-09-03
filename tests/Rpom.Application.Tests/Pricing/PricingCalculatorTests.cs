@@ -129,4 +129,21 @@ public class PricingCalculatorTests
         var raw = h.Subtotal - h.DiscountAmount + h.ServiceChargeAmount + h.VatAmount;
         h.RoundingAdjustment.Should().Be(Math.Round(h.TotalAmount - raw, 2, MidpointRounding.AwayFromZero));
     }
+
+    [Theory]
+    [InlineData(100_000, 10_000, 7_200, 97_200)]
+    [InlineData(50_000, 0, 4_000, 54_000)]
+    public void ItemTotalAmount_IncludesItemVatAndExcludesServiceCharge(
+        decimal lineSubtotal,
+        decimal totalDiscount,
+        decimal vatItemAmount,
+        decimal expected)
+    {
+        decimal result = PricingCalculator.ComputeItemTotalAmount(
+            lineSubtotal,
+            totalDiscount,
+            vatItemAmount);
+
+        result.Should().Be(expected);
+    }
 }

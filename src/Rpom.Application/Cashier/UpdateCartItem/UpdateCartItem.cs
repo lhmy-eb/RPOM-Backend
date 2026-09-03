@@ -37,7 +37,7 @@ public static class UpdateCartItem
         string? Notes,
         IReadOnlyList<DetailInput>? Details) : ICommand<Response>;
 
-    public sealed record Response(long CartItemId, decimal LineTotal);
+    public sealed record Response(long CartItemId, decimal LineTotal, decimal ItemTotalAmount);
 
     internal sealed class Validator : AbstractValidator<Command>
     {
@@ -100,7 +100,7 @@ public static class UpdateCartItem
                 await db.SaveChangesAsync(ct);
                 await versionService.BumpAsync(VersionScopes.FloorPlan,
                     $"Cart.RemoveViaUpdate(ticketId={ticket.Id})", ct);
-                return Result.Success(new Response(0, 0));
+                return Result.Success(new Response(0, 0, 0));
             }
 
             // ---- Modifier reconfiguration (set menu only) ----
@@ -138,7 +138,11 @@ public static class UpdateCartItem
             await versionService.BumpAsync(VersionScopes.FloorPlan,
                 $"Cart.Update(ticketId={ticket.Id})", ct);
 
-            return Result.Success(new Response(cartItem.Id, cartItem.LineTotal));
+            return Result.Success(new Response(
+                cartItem.Id,
+                cartItem.LineTotal,
+                PricingCalculator.ComputeItemTotalAmount(
+                    cartItem.LineSubtotal, 0m, cartItem.VatItemAmount)));
         }
 
         // ---- Detail diff engine ----

@@ -93,6 +93,7 @@ public static class GetTicketDetails
         decimal TotalServiceCharge,
         decimal TotalVat,
         decimal TotalAmount,
+        decimal ItemTotalAmount,
         decimal DisplayPrice,
         decimal DisplayLineTotal);
 
@@ -170,6 +171,7 @@ public static class GetTicketDetails
         decimal VatScAmount,
         decimal VatAmount,
         decimal VatPercent,
+        decimal ItemTotalAmount,
         decimal LineTotal,
         long? OriginalOrderItemId,
         string? Notes,
@@ -329,6 +331,8 @@ public static class GetTicketDetails
                     s.LineDiscountPercent, s.TicketDiscountPercent,
                     s.TotalLineSubtotal, s.TotalDiscount, s.TotalServiceCharge,
                     s.TotalVat, s.TotalAmount,
+                    PricingCalculator.ComputeItemTotalAmount(
+                        s.TotalLineSubtotal, s.TotalDiscount, s.TotalVatItem),
                     display, s.TotalQuantity * display);
             }).ToList();
 
@@ -477,7 +481,9 @@ public static class GetTicketDetails
             var orderingItems = cartItems.Select(c => new OrderingItem(
                     c.Id, c.OrderId, c.ItemId, c.ItemCode, c.ItemName, c.UomCode, c.UomName,
                     c.Quantity, c.UnitPrice, c.ChoicePricePerUnit, c.LineSubtotal,
-                    c.ServiceChargeAmount, c.VatItemAmount, c.VatScAmount, c.VatAmount, c.VatPercent, c.LineTotal,
+                    c.ServiceChargeAmount, c.VatItemAmount, c.VatScAmount, c.VatAmount, c.VatPercent,
+                    PricingCalculator.ComputeItemTotalAmount(c.LineSubtotal, 0m, c.VatItemAmount),
+                    c.LineTotal,
                     c.OriginalOrderItemId, c.Notes, c.CreatedAt, c.UpdatedAt,
                     c.Quantity > 0 && lockedItemIds.Contains(c.ItemId),
                     (ciDetailsByItem.GetValueOrDefault(c.Id) ?? new()).Select(d => new ItemComponent(
