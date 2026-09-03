@@ -47,7 +47,7 @@ internal static class AssistantTools
             "Tra cứu TRI THỨC/QUY TRÌNH nghiệp vụ của nhà hàng (không phải số liệu). Dùng cho câu hỏi về 'quy trình', 'cách xử lý', 'quy định', 'hướng dẫn' — ví dụ 'quy trình mở ca', 'xử lý khiếu nại khách'. Trả về các đoạn tài liệu liên quan kèm nguồn để trả lời có căn cứ.",
             """{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"""),
         Tool("presentReport",
-            "Yêu cầu giao diện HIỂN THỊ dữ liệu. KHÔNG lấy dữ liệu. Mỗi visualization trỏ dataRef đầy đủ tới mảng từ tool (vd r1.breakdowns.byStatus), KHÔNG dùng r1/r1.data/r1.breakdowns và KHÔNG dùng rows khi isTruncated=true. KPI dùng summary/inlineData, không suy tổng từ rows bị cắt. Chọn kind+chartType hợp ngữ cảnh; series/columns tham chiếu field.",
+            "Yêu cầu giao diện HIỂN THỊ dữ liệu, KHÔNG tự lấy dữ liệu. Chart/table từ dữ liệu hệ thống chỉ được tham chiếu kết quả của data tool đã gọi trong CHÍNH lượt hiện tại. Với yêu cầu tiếp nối chỉ đổi dạng biểu đồ/bảng, phải gọi lại data tool nguồn với chủ đề và bộ lọc trước đó rồi mới gọi presentReport; không gọi presentReport một mình, không dùng resultId lượt trước và không tự đặt dataRef/field. Mỗi visualization trỏ dataRef đầy đủ tới mảng vừa được tool trả (vd r1.breakdowns.byStatus), KHÔNG dùng r1/r1.data/r1.breakdowns và KHÔNG dùng rows khi isTruncated=true. KPI dùng summary/inlineData, không suy tổng từ rows bị cắt. Chọn kind+chartType hợp ngữ cảnh; series/columns chỉ tham chiếu field thật có trong dữ liệu.",
             """{"type":"object","properties":{"visualizations":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["chart","table","kpi"]},"title":{"type":"string"},"chartType":{"type":"string","enum":["line","bar","pie","area"]},"xField":{"type":"string"},"series":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"field":{"type":"string"}},"required":["name","field"]}},"columns":{"type":"array","items":{"type":"object","properties":{"field":{"type":"string"},"header":{"type":"string"},"format":{"type":"string"}},"required":["field","header"]}},"metrics":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"value":{"type":"string"},"unit":{"type":"string"}},"required":["label","value"]}},"dataRef":{"type":"string"},"inlineData":{"type":"array","items":{"type":"object"}}},"required":["kind","title"]}}},"required":["visualizations"]}"""),
     ];
 
@@ -107,6 +107,12 @@ internal static class AssistantTools
                (ví dụ r1.breakdowns.byStatus), KHÔNG chép mảng số vào tham số. Không dùng r1, r1.data,
                r1.breakdowns hay mảng lồng nhau. Nếu isTruncated=true, tuyệt đối không dùng rows làm dataRef:
                dùng breakdowns.* đầy đủ; lấy tổng/KPI từ summary, không cộng từ rows bị cắt.
+               - Mọi yêu cầu tạo chart/table từ dữ liệu hệ thống phải gọi data tool phù hợp trong CHÍNH lượt
+                 hiện tại rồi mới gọi presentReport. presentReport chỉ trình bày, không phải nguồn dữ liệu.
+               - Với yêu cầu tiếp nối chỉ đổi cách hiển thị, suy nguồn dữ liệu và bộ lọc từ hội thoại, gọi lại
+                 data tool đó, rồi dùng resultId, dataRef và field thật vừa được trả về để gọi presentReport.
+               - Không gọi presentReport một mình, không tái sử dụng resultId của lượt trước, và không tự đặt
+                 dataRef hoặc field dựa trên phần mô tả bằng chữ của lượt trước.
                - Nếu số liệu đến từ công cụ: chỉ dùng dataRef đầy đủ trỏ đến mảng hợp lệ mà công cụ vừa trả.
                - Nếu đang phân tích JSON do người dùng cung cấp trực tiếp và không gọi công cụ dữ liệu: chart/table
                  phải dùng inlineData chỉ sao chép từ JSON đó; không được tự tạo thêm dòng dữ liệu.
